@@ -291,6 +291,20 @@
   --hue-ink: var(--color-rose-ink);
 }
 
+/*
+ * People tones for the 404 illustration: two warm brown skin tones (each with a deeper shade for the
+ * far leg) and hair. Hand-picked to sit on every palette ground, Night included, so they are one
+ * set for all palettes and are not palette roles. A second `@theme static` block keeps them out of
+ * the role list that `themes.test.ts` checks.
+ */
+@theme static {
+  --color-skin-1: #c58b5e;
+  --color-skin-1-deep: #a8704a;
+  --color-skin-2: #8f5a3c;
+  --color-skin-2-deep: #744630;
+  --color-skin-hair: #4f3a30;
+}
+
 @theme inline {
   --color-hue: var(--hue-bg);
   --color-hue-ink: var(--hue-ink);
@@ -380,6 +394,8 @@
   }
   html {
     @apply font-sans;
+    /* Reserve the scrollbar's width so one appearing never shifts the page sideways. */
+    scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
   }
   body {
@@ -669,6 +685,26 @@
 @media (prefers-reduced-motion: reduce) {
   .week-reveal {
     animation-name: stagger-fade;
+  }
+}
+
+/*
+ * The 404 scene's class blocks settle in once: a scale from .88 with a fade, 45ms later per block
+ * (`--k`), the missing slot last. Only exists when motion is allowed, so reduced motion gets the
+ * finished scene at once.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .nf-pop {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nf-pop 420ms var(--ease-ui-out) backwards;
+    animation-delay: calc(80ms + var(--k, 0) * 45ms);
+  }
+}
+@keyframes nf-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
   }
 }
 
