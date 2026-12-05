@@ -1,43 +1,189 @@
 import { z } from "zod";
-import { contacts, id, instant, postStatus } from "./common";
 
-// Stub. Weekdays and departure times are Asia/Dhaka local values.
+/**
+ * SHARED: Zod schemas for the Rides & Bus module.
+ * One definition, used by the Hono validators (server) AND the typed fetchers (client).
+ * Input schemas = what the client sends. View schemas = what the API returns.
+ */
 
-export const vehicleType = z.enum(["bike", "car", "suv", "bus"]);
-export const weekday = z.enum(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+// ---------- Rules shared by client forms and server validation ----------
+export const RIDE_FARE_MIN = 10;
+export const RIDE_FARE_MAX = 5000;
+export const RIDE_NOTE_MAX = 120;
+export const RIDE_MESSAGE_MAX = 500;
+export const RIDE_OFFER_MAX_SEATS = { bike: 1, car: 4 } as const;
+/** How far ahead a ride can be scheduled. */
+export const RIDE_SCHEDULE_MAX_DAYS = 7;
 
-const rideBase = z.object({
-  pickup: z.string(),
-  destination: z.string(),
-  vehicle: vehicleType,
-  totalSeats: z.number().int().positive(),
-  pricePerSeatTaka: z.number().int().nonnegative(),
-  notes: z.string().optional(),
-  contacts,
+// ---------- Enums ----------
+export const rideType = z.enum(["bike", "car", "shared"]);
+export const timingMode = z.enum(["now", "schedule"]);
+export const vehicleKind = z.enum(["bike", "car"]);
+export const requestStatus = z.enum(["pending", "matched", "cancelled", "expired"]);
+export const bidStatus = z.enum(["pending", "accepted", "declined"]);
+export const offerStatus = z.enum(["open", "full", "cancelled", "completed"]);
+export const tripStatus = z.enum(["matched", "driver_arriving", "in_progress", "completed", "cancelled"]);
+
+export type RideType = z.infer<typeof rideType>;
+export type VehicleKind = z.infer<typeof vehicleKind>;
+export type TripStatus = z.infer<typeof tripStatus>;
+
+const fare = z.number().int().min(RIDE_FARE_MIN).max(RIDE_FARE_MAX);
+const place = z.object({
+  label: z.string().trim().min(2).max(80),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+const epoch = z.number().int().nonnegative();
+
+// ---------- Inputs (client -> server) ----------
+export const createRequestInput = z
+  .object({
+    pickup: place,
+    destination: place,
+    rideType,
+    timingMode,
+    scheduledAt: epoch.optional(),
+    offeredFareBdt: fare,
+  })
+  .refine((v) => v.timingMode === "now" || v.scheduledAt !== undefined, {
+    message: "Pick a date and time for a scheduled ride.",
+    path: ["scheduledAt"],
+  });
+
+export const createBidInput = z.object({
+  counterFareBdt: fare,
+  note: z.string().trim().max(RIDE_NOTE_MAX).optional(),
 });
 
-export const rideInput = z.discriminatedUnion("kind", [
-  rideBase.extend({ kind: z.literal("one_off"), departsAt: instant }),
-  rideBase.extend({
-    kind: z.literal("recurring"),
-    days: z.array(weekday).min(1),
-    departureTime: z.string(),
-    endsOn: z.string(),
-  }),
-]);
-
-export const rideFeedQuery = z.object({
-  q: z.string().optional(),
-  vehicle: vehicleType.optional(),
-  date: z.string().optional(),
-  day: weekday.optional(),
-  cursor: z.string().optional(),
+export const createOfferInput = z.object({
+  origin: place,
+  destination: place,
+  vehicleType: vehicleKind,
+  seatsTotal: z.number().int().min(1).max(4),
+  departureAt: epoch,
+  perSeatFareBdt: fare,
+  note: z.string().trim().max(RIDE_NOTE_MAX).optional(),
 });
 
-/** Feed item: no contact details. */
-export const rideSummary = rideBase.omit({ contacts: true }).extend({
-  id,
-  kind: z.enum(["one_off", "recurring"]),
-  seatsRemaining: z.number().int().nonnegative(),
-  status: postStatus,
+export const updateVehicleInput = z.object({
+  vehicleType: vehicleKind,
+  vehicleModel: z.string().trim().min(2).max(40),
+  plateNumber: z.string().trim().min(4).max(30),
 });
+
+export const tripStatusInput = z.object({
+  status: z.enum(["driver_arriving", "in_progress", "completed", "cancelled"]),
+});
+
+export const sendMessageInput = z.object({
+  body: z.string().trim().min(1).max(RIDE_MESSAGE_MAX),
+});
+
+// ---------- Views (server -> client) ----------
+export const profileView = z.object({
+  id: z.number(),
+  name: z.string(),
+  studentId: z.string(),
+  email: z.string(),
+  phone: z.string(),
+  vehicleType: vehicleKind.nullable(),
+  vehicleModel: z.string().nullable(),
+  plateNumber: z.string().nullable(),
+  rating: z.number(),
+});
+
+const personView = z.object({ id: z.number(), name: z.string(), rating: z.number() });
+const driverView = personView.extend({
+  vehicleType: vehicleKind.nullable(),
+  vehicleModel: z.string().nullable(),
+  plateNumber: z.string().nullable(),
+});
+/** Only ever sent to the other side of a CONFIRMED ride. */
+const contactView = driverView.extend({ phone: z.string() });
+
+export const bidView = z.object({
+  id: z.number(),
+  requestId: z.number(),
+  driver: driverView,
+  counterFareBdt: z.number(),
+  note: z.string().nullable(),
+  status: bidStatus,
+  createdAt: epoch,
+});
+
+export const requestView = z.object({
+  id: z.number(),
+  passenger: personView,
+  pickup: place,
+  destination: place,
+  distanceKm: z.number(),
+  rideType,
+  timingMode,
+  scheduledAt: epoch.nullable(),
+  offeredFareBdt: z.number(),
+  status: requestStatus,
+  createdAt: epoch,
+  expiresAt: epoch,
+  /** The calling driver's own bid on this request, if any (driver feed). */
+  myBid: bidView.nullable(),
+  /** All bids on this request (passenger's own request only; empty elsewhere). */
+  bids: z.array(bidView),
+});
+
+export const myBidView = bidView.extend({ request: requestView });
+
+export const offerView = z.object({
+  id: z.number(),
+  driver: driverView,
+  origin: place,
+  destination: place,
+  distanceKm: z.number(),
+  vehicleType: vehicleKind,
+  seatsTotal: z.number(),
+  seatsAvailable: z.number(),
+  departureAt: epoch,
+  perSeatFareBdt: z.number(),
+  note: z.string().nullable(),
+  status: offerStatus,
+});
+
+export const tripView = z.object({
+  id: z.number(),
+  requestId: z.number().nullable(),
+  offerId: z.number().nullable(),
+  myRole: z.enum(["passenger", "driver"]),
+  rideType,
+  pickup: place,
+  destination: place,
+  distanceKm: z.number(),
+  scheduledAt: epoch.nullable(),
+  agreedFareBdt: z.number(),
+  status: tripStatus,
+  cancelledBy: z.number().nullable(),
+  passenger: contactView.pick({ id: true, name: true, rating: true, phone: true }),
+  driver: contactView,
+  createdAt: epoch,
+  updatedAt: epoch,
+});
+
+export const messageView = z.object({
+  id: z.number(),
+  rideId: z.number(),
+  senderId: z.number(),
+  body: z.string(),
+  createdAt: epoch,
+});
+
+export const okView = z.object({ ok: z.literal(true) });
+export const tripRefView = z.object({ ok: z.literal(true), rideId: z.number() });
+
+export type Profile = z.infer<typeof profileView>;
+export type RequestView = z.infer<typeof requestView>;
+export type BidView = z.infer<typeof bidView>;
+export type MyBidView = z.infer<typeof myBidView>;
+export type OfferView = z.infer<typeof offerView>;
+export type TripView = z.infer<typeof tripView>;
+export type MessageView = z.infer<typeof messageView>;
+export type CreateRequestInput = z.infer<typeof createRequestInput>;
+export type CreateOfferInput = z.infer<typeof createOfferInput>;
