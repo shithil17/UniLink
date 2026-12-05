@@ -1,28 +1,56 @@
 import { z } from "zod";
-import { courseCodeInput } from "./courses";
 import { letterGrade } from "./attempts";
+import { courseCodeInput } from "./courses";
+
+export const cgpaProfileInputSchema = z.object({
+  priorCredits: z.number().int().min(0).max(200),
+  priorCgpa: z.number().min(0).max(4),
+});
+
+export const cgpaTargetInputSchema = z.object({
+  targetCgpa: z.number().min(2).max(4),
+});
+
+export const cgpaAttemptInputSchema = z.object({
+  courseCode: courseCodeInput,
+  courseTitle: z.string().trim().min(1).max(120),
+  term: z.string().trim().min(1).max(40),
+  grade: letterGrade,
+  gradePoint: z.number().min(0).max(4),
+  credits: z.number().int().min(0).max(10),
+  faculty: z.string().trim().max(80).default(""),
+  retakeStatus: z.string().trim().min(1).max(40),
+});
+
+export const cgpaEnrollInputSchema = z.object({
+  code: courseCodeInput,
+  title: z.string().trim().min(1).max(120),
+  credits: z.number().int().min(0).max(10),
+  section: z.number().int().min(1).max(99).default(1),
+  faculty: z.string().trim().max(80).default(""),
+  schedule: z.string().trim().max(120).default(""),
+  room: z.string().trim().max(60).default(""),
+  term: z.string().trim().min(1).max(40).default("Fall 2026"),
+});
 
 export const retakeComparisonSchema = z.object({
-  courseCode: courseCodeInput,
-  currentGrade: letterGrade,
-  targetGrade: letterGrade,
-  priorCgpa: z.number().min(0).max(4).nullable().optional(),
-  priorCredits: z.number().min(0).nullable().optional(),
+  retakeCourseCode: courseCodeInput,
+  retakeCredits: z.number().int().min(1).max(10),
+  retakeCurrentGrade: letterGrade,
+  retakeCurrentGp: z.number().min(0).max(4),
+  retakeTargetGrade: letterGrade,
+  retakeTargetGp: z.number().min(0).max(4),
+  newCourseCode: courseCodeInput,
+  newCredits: z.number().int().min(1).max(10),
+  newExpectedGrade: letterGrade,
+  newExpectedGp: z.number().min(0).max(4),
+  retakeGain: z.number(),
+  newCourseGain: z.number(),
+  winner: z.enum(["Retake", "New Course", "Tie"]),
 });
 
-export const cgpaLabStateSchema = z.object({
-  userId: z.number().int().positive(),
-  priorCgpa: z.number().min(0).max(4).nullable(),
-  comparisons: z.array(
-    z.object({
-      id: z.number().int().positive(),
-      courseCode: z.string(),
-      currentGrade: letterGrade,
-      targetGrade: letterGrade,
-      updatedAt: z.number().int(),
-    }),
-  ),
-});
-
+export type CgpaProfileInput = z.infer<typeof cgpaProfileInputSchema>;
+export type CgpaTargetInput = z.infer<typeof cgpaTargetInputSchema>;
+export type CgpaAttemptInput = z.infer<typeof cgpaAttemptInputSchema>;
+export type CgpaEnrollInput = z.infer<typeof cgpaEnrollInputSchema>;
 export type RetakeComparisonInput = z.infer<typeof retakeComparisonSchema>;
-export type CgpaLabState = z.infer<typeof cgpaLabStateSchema>;

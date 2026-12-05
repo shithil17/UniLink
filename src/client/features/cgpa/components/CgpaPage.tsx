@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, type ChangeEvent, type FormEvent } from "react";
-
+import { toast } from "@/lib/toast";
 interface Attempt {
   id: string;
   course_code: string;
@@ -184,7 +184,7 @@ export default function CgpaPage() {
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    void fetchDashboardData();
   }, []);
 
   const allTerms = useMemo(() => {
@@ -261,11 +261,13 @@ export default function CgpaPage() {
       if (res.ok) {
         setIsBaselineModalOpen(false);
         await fetchDashboardData();
+        toast("Baseline saved.");
       } else {
-        alert("Failed to save baseline into database.");
+        toast.error("Failed to save baseline into database.");
       }
     } catch (err) {
       console.error("Error saving baseline:", err);
+      toast.error("Failed to save baseline into database.");
     }
   };
 
@@ -433,7 +435,7 @@ export default function CgpaPage() {
       const parsed = parseFloat(text);
       if (!isNaN(parsed) && parsed >= 2.0 && parsed <= 4.0) {
         setTargetCgpa(parsed);
-        fetch("/api/cgpa/target", {
+        void fetch("/api/cgpa/target", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ targetCgpa: parsed }),
@@ -475,7 +477,7 @@ export default function CgpaPage() {
     });
 
     if (res.ok) {
-      fetchDashboardData();
+      void fetchDashboardData();
       setCourseCode("");
       setCourseTitle("");
       setFaculty("");
@@ -485,7 +487,7 @@ export default function CgpaPage() {
 
   const handleDeleteAttempt = async (id: string) => {
     const res = await fetch(`/api/cgpa/attempt/${id}`, { method: "DELETE" });
-    if (res.ok) fetchDashboardData();
+    if (res.ok) void fetchDashboardData();
   };
 
   const handleEnrollCourse = async (e: FormEvent) => {
@@ -510,7 +512,7 @@ export default function CgpaPage() {
     });
 
     if (res.ok) {
-      fetchDashboardData();
+      void fetchDashboardData();
       setEnCode("");
       setEnTitle("");
       setEnFaculty("");
@@ -520,7 +522,7 @@ export default function CgpaPage() {
 
   const handleDropCourse = async (id: string) => {
     const res = await fetch(`/api/cgpa/enroll/${id}`, { method: "DELETE" });
-    if (res.ok) fetchDashboardData();
+    if (res.ok) void fetchDashboardData();
   };
 
   // Real low-grade attempts from DB (< B+) for optional 1-click fill into Option A (Zero dummy data)
@@ -699,7 +701,7 @@ export default function CgpaPage() {
 
   const handleDeleteComparison = async (id: string) => {
     const res = await fetch(`/api/cgpa/retake-comparison/${id}`, { method: "DELETE" });
-    if (res.ok) fetchDashboardData();
+    if (res.ok) void fetchDashboardData();
   };
 
   const filteredAttempts = attempts.filter((a) => {
@@ -1176,11 +1178,19 @@ export default function CgpaPage() {
                     const val = parseFloat(e.target.value);
                     setTargetCgpa(val);
                     setTargetInputVal(val.toFixed(2));
-                    fetch("/api/cgpa/target", {
+                    void fetch("/api/cgpa/target", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ targetCgpa: val }),
-                    });
+                    })
+                      .then((res) => {
+                        if (!res.ok) {
+                          toast.error("Failed to update target CGPA.");
+                        }
+                      })
+                      .catch(() => {
+                        toast.error("Failed to update target CGPA.");
+                      });
                   }}
                   className="w-full mt-4 accent-teal-600 cursor-pointer"
                 />

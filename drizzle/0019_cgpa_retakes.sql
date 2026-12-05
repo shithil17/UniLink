@@ -1,9 +1,10 @@
 -- CGPA & Retake ROI Lab module tables (after 0018_ban_reason.sql)
 -- Prefixed with `cgpa_` to avoid table collision with course map's `attempts` table.
+-- Every user-owned row requires an explicit authenticated `user_id`.
 
 CREATE TABLE IF NOT EXISTS `cgpa_attempts` (
   `id` text PRIMARY KEY NOT NULL,
-  `user_id` text DEFAULT 'default_user',
+  `user_id` text NOT NULL,
   `course_code` text NOT NULL,
   `course_title` text NOT NULL,
   `term` text NOT NULL,
@@ -15,9 +16,11 @@ CREATE TABLE IF NOT EXISTS `cgpa_attempts` (
   `created_at` text DEFAULT CURRENT_TIMESTAMP
 );
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `cgpa_attempts_user_idx` ON `cgpa_attempts` (`user_id`);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `cgpa_enrolled_courses` (
   `id` text PRIMARY KEY NOT NULL,
-  `user_id` text DEFAULT 'default_user',
+  `user_id` text NOT NULL,
   `code` text NOT NULL,
   `title` text NOT NULL,
   `credits` integer DEFAULT 3 NOT NULL,
@@ -29,14 +32,20 @@ CREATE TABLE IF NOT EXISTS `cgpa_enrolled_courses` (
   `created_at` text DEFAULT CURRENT_TIMESTAMP
 );
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `cgpa_enrolled_courses_user_idx` ON `cgpa_enrolled_courses` (`user_id`);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `cgpa_user_goals` (
   `id` text PRIMARY KEY NOT NULL,
+  `user_id` text NOT NULL,
   `target_cgpa` real DEFAULT 3.5 NOT NULL,
   `updated_at` text DEFAULT CURRENT_TIMESTAMP
 );
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `cgpa_user_goals_user_idx` ON `cgpa_user_goals` (`user_id`);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `cgpa_user_profile` (
-  `id` text PRIMARY KEY DEFAULT 'default_user' NOT NULL,
+  `id` text PRIMARY KEY NOT NULL,
+  `user_id` text NOT NULL,
   `name` text DEFAULT '' NOT NULL,
   `student_id` text DEFAULT '' NOT NULL,
   `department` text DEFAULT 'CSE' NOT NULL,
@@ -47,9 +56,11 @@ CREATE TABLE IF NOT EXISTS `cgpa_user_profile` (
   `updated_at` text DEFAULT CURRENT_TIMESTAMP
 );
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `cgpa_user_profile_user_idx` ON `cgpa_user_profile` (`user_id`);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `retake_comparisons` (
   `id` text PRIMARY KEY NOT NULL,
-  `user_id` text DEFAULT 'default_user',
+  `user_id` text NOT NULL,
   `retake_course_code` text NOT NULL,
   `retake_credits` integer NOT NULL,
   `retake_current_grade` text NOT NULL,
@@ -65,3 +76,5 @@ CREATE TABLE IF NOT EXISTS `retake_comparisons` (
   `winner` text NOT NULL,
   `created_at` text DEFAULT CURRENT_TIMESTAMP
 );
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `retake_comparisons_user_idx` ON `retake_comparisons` (`user_id`);
