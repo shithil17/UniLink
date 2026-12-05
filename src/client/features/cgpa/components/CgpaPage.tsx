@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type ChangeEvent, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, type ChangeEvent, type FormEvent } from "react";
 
 interface Attempt {
   id: string;
@@ -44,25 +44,33 @@ interface RetakeComparison {
   new_expected_gp: number;
   retake_gain: number;
   new_course_gain: number;
-  winner: 'Retake' | 'New Course' | 'Tie';
+  winner: "Retake" | "New Course" | "Tie";
 }
 
-type SubTab = 'overview' | 'retake_lab';
+type SubTab = "overview" | "retake_lab";
 
 const STANDARD_CALENDAR_TERMS = [
-  'Spring 2023', 'Summer 2023', 'Fall 2023',
-  'Spring 2024', 'Summer 2024', 'Fall 2024',
-  'Spring 2025', 'Summer 2025', 'Fall 2025',
-  'Spring 2026', 'Summer 2026', 'Fall 2026'
+  "Spring 2023",
+  "Summer 2023",
+  "Fall 2023",
+  "Spring 2024",
+  "Summer 2024",
+  "Fall 2024",
+  "Spring 2025",
+  "Summer 2025",
+  "Fall 2025",
+  "Spring 2026",
+  "Summer 2026",
+  "Fall 2026",
 ];
 
-const TARGET_PRESETS = [3.00, 3.30, 3.50, 3.75, 4.00];
+const TARGET_PRESETS = [3.0, 3.3, 3.5, 3.75, 4.0];
 
 // NSU Policy (FR-GPA-2): Retake allowed only below B+ (3.30)
-const RETAKE_ELIGIBLE_GRADES = ['B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F'];
+const RETAKE_ELIGIBLE_GRADES = ["B", "B-", "C+", "C", "C-", "D+", "D", "F"];
 
 const formatTerm = (raw: string): string => {
-  if (!raw) return '';
+  if (!raw) return "";
   const cleaned = raw.trim();
   const match = cleaned.match(/^([a-zA-Z]+)\s*(\d{4})$/);
   if (match) {
@@ -74,13 +82,13 @@ const formatTerm = (raw: string): string => {
 };
 
 export default function CgpaPage() {
-  const [activeTab, setActiveTab] = useState<SubTab>('overview');
+  const [activeTab, setActiveTab] = useState<SubTab>("overview");
 
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [currentCourses, setCurrentCourses] = useState<CurrentCourse[]>([]);
-  const [targetCgpa, setTargetCgpa] = useState<number>(3.50);
-  const [targetInputVal, setTargetInputVal] = useState<string>('3.50');
-  const [activeTerm, setActiveTerm] = useState<string>('Fall 2026');
+  const [targetCgpa, setTargetCgpa] = useState<number>(3.5);
+  const [targetInputVal, setTargetInputVal] = useState<string>("3.50");
+  const [activeTerm, setActiveTerm] = useState<string>("Fall 2026");
   const [profile, setProfile] = useState<ProfileState>({ prior_credits: 0, prior_cgpa: 0 });
   const [userCreatedTerms, setUserCreatedTerms] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,54 +97,63 @@ export default function CgpaPage() {
   const [retakeComparisons, setRetakeComparisons] = useState<RetakeComparison[]>([]);
 
   // Retake vs. New Course Comparator inputs (All start empty)
-  const [cmpRetakeCode, setCmpRetakeCode] = useState<string>('');
-  const [cmpRetakeCredits, setCmpRetakeCredits] = useState<string>('');
-  const [cmpRetakeCurrentGrade, setCmpRetakeCurrentGrade] = useState<string>('');
-  const [cmpRetakeTargetGrade, setCmpRetakeTargetGrade] = useState<string>('');
-  const [cmpNewCode, setCmpNewCode] = useState<string>('');
-  const [cmpNewCredits, setCmpNewCredits] = useState<string>('');
-  const [cmpNewGrade, setCmpNewGrade] = useState<string>('');
-  const [cmpError, setCmpError] = useState<string>('');
-  const [cmpSuccess, setCmpSuccess] = useState<string>('');
+  const [cmpRetakeCode, setCmpRetakeCode] = useState<string>("");
+  const [cmpRetakeCredits, setCmpRetakeCredits] = useState<string>("");
+  const [cmpRetakeCurrentGrade, setCmpRetakeCurrentGrade] = useState<string>("");
+  const [cmpRetakeTargetGrade, setCmpRetakeTargetGrade] = useState<string>("");
+  const [cmpNewCode, setCmpNewCode] = useState<string>("");
+  const [cmpNewCredits, setCmpNewCredits] = useState<string>("");
+  const [cmpNewGrade, setCmpNewGrade] = useState<string>("");
+  const [cmpError, setCmpError] = useState<string>("");
+  const [cmpSuccess, setCmpSuccess] = useState<string>("");
 
   // Modals & UI states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [isCustomTermModalOpen, setIsCustomTermModalOpen] = useState(false);
   const [isBaselineModalOpen, setIsBaselineModalOpen] = useState(false);
-  const [customTermInput, setCustomTermInput] = useState('');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [customTermInput, setCustomTermInput] = useState("");
+  const [searchFilter, setSearchFilter] = useState("");
 
   // Baseline Form state
-  const [baseCreditsInput, setBaseCreditsInput] = useState<string>('');
-  const [baseCgpaInput, setBaseCgpaInput] = useState<string>('');
+  const [baseCreditsInput, setBaseCreditsInput] = useState<string>("");
+  const [baseCgpaInput, setBaseCgpaInput] = useState<string>("");
 
   // Attempt Form State
-  const [courseCode, setCourseCode] = useState('');
-  const [courseTitle, setCourseTitle] = useState('');
-  const [term, setTerm] = useState('Fall 2026');
-  const [grade, setGrade] = useState('A');
+  const [courseCode, setCourseCode] = useState("");
+  const [courseTitle, setCourseTitle] = useState("");
+  const [term, setTerm] = useState("Fall 2026");
+  const [grade, setGrade] = useState("A");
   const [credits, setCredits] = useState(3);
-  const [faculty, setFaculty] = useState('');
+  const [faculty, setFaculty] = useState("");
 
   // Enroll Form State
-  const [enCode, setEnCode] = useState('');
-  const [enTitle, setEnTitle] = useState('');
+  const [enCode, setEnCode] = useState("");
+  const [enTitle, setEnTitle] = useState("");
   const [enCredits, setEnCredits] = useState(3);
   const [enSection, setEnSection] = useState(1);
-  const [enFaculty, setEnFaculty] = useState('');
-  const [enSchedule, setEnSchedule] = useState('ST 09:40 AM - 11:10 AM');
-  const [enRoom, setEnRoom] = useState('SAC 402');
+  const [enFaculty, setEnFaculty] = useState("");
+  const [enSchedule, setEnSchedule] = useState("ST 09:40 AM - 11:10 AM");
+  const [enRoom, setEnRoom] = useState("SAC 402");
 
   const gradePoints: Record<string, number> = {
-    'A': 4.0, 'A-': 3.7, 'B+': 3.3, 'B': 3.0, 'B-': 2.7,
-    'C+': 2.3, 'C': 2.0, 'C-': 1.7, 'D+': 1.3, 'D': 1.0, 'F': 0.0
+    A: 4.0,
+    "A-": 3.7,
+    "B+": 3.3,
+    B: 3.0,
+    "B-": 2.7,
+    "C+": 2.3,
+    C: 2.0,
+    "C-": 1.7,
+    "D+": 1.3,
+    D: 1.0,
+    F: 0.0,
   };
 
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/cgpa/dashboard-data');
+      const res = await fetch("/api/cgpa/dashboard-data");
       if (res.ok) {
         const data = await res.json();
         setAttempts(data.attempts || []);
@@ -153,14 +170,14 @@ export default function CgpaPage() {
           setProfile({
             prior_credits: priorC,
             prior_cgpa: priorG,
-            department: data.profile.department || 'CSE'
+            department: data.profile.department || "CSE",
           });
-          setBaseCreditsInput(priorC > 0 ? String(priorC) : '');
-          setBaseCgpaInput(priorG > 0 ? String(priorG) : '');
+          setBaseCreditsInput(priorC > 0 ? String(priorC) : "");
+          setBaseCgpaInput(priorG > 0 ? String(priorG) : "");
         }
       }
     } catch (err) {
-      console.error('Failed to load DB data:', err);
+      console.error("Failed to load DB data:", err);
     } finally {
       setLoading(false);
     }
@@ -173,26 +190,26 @@ export default function CgpaPage() {
   const allTerms = useMemo(() => {
     const termsMap = new Map<string, string>();
 
-    STANDARD_CALENDAR_TERMS.forEach(t => {
+    STANDARD_CALENDAR_TERMS.forEach((t) => {
       const formatted = formatTerm(t);
       termsMap.set(formatted.toLowerCase(), formatted);
     });
 
-    attempts.forEach(a => {
+    attempts.forEach((a) => {
       if (a.term) {
         const formatted = formatTerm(a.term);
         termsMap.set(formatted.toLowerCase(), formatted);
       }
     });
 
-    currentCourses.forEach(c => {
+    currentCourses.forEach((c) => {
       if (c.term) {
         const formatted = formatTerm(c.term);
         termsMap.set(formatted.toLowerCase(), formatted);
       }
     });
 
-    userCreatedTerms.forEach(t => {
+    userCreatedTerms.forEach((t) => {
       const formatted = formatTerm(t);
       termsMap.set(formatted.toLowerCase(), formatted);
     });
@@ -205,8 +222,8 @@ export default function CgpaPage() {
     const seasonRank: Record<string, number> = { spring: 1, summer: 2, fall: 3 };
 
     return Array.from(termsMap.values()).sort((a, b) => {
-      const [seasonA, yearA] = a.split(' ');
-      const [seasonB, yearB] = b.split(' ');
+      const [seasonA, yearA] = a.split(" ");
+      const [seasonB, yearB] = b.split(" ");
       if (yearA !== yearB) {
         return (parseInt(yearA) || 0) - (parseInt(yearB) || 0);
       }
@@ -219,10 +236,10 @@ export default function CgpaPage() {
     if (!customTermInput.trim()) return;
 
     const formatted = formatTerm(customTermInput.trim());
-    setUserCreatedTerms(prev => [...prev, formatted]);
+    setUserCreatedTerms((prev) => [...prev, formatted]);
     setActiveTerm(formatted);
     setTerm(formatted);
-    setCustomTermInput('');
+    setCustomTermInput("");
     setIsCustomTermModalOpen(false);
   };
 
@@ -232,81 +249,87 @@ export default function CgpaPage() {
     const cleanCgpa = parseFloat(baseCgpaInput.trim()) || 0.0;
 
     try {
-      const res = await fetch('/api/cgpa/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/cgpa/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           priorCredits: cleanCredits,
-          priorCgpa: cleanCgpa
-        })
+          priorCgpa: cleanCgpa,
+        }),
       });
 
       if (res.ok) {
         setIsBaselineModalOpen(false);
         await fetchDashboardData();
       } else {
-        alert('Failed to save baseline into database.');
+        alert("Failed to save baseline into database.");
       }
     } catch (err) {
-      console.error('Error saving baseline:', err);
+      console.error("Error saving baseline:", err);
     }
   };
 
   const activeTermCourses = useMemo(() => {
     const currentActiveFormatted = formatTerm(activeTerm).toLowerCase();
-    return currentCourses.filter(c => {
+    return currentCourses.filter((c) => {
       if (!c.term) return true;
       return formatTerm(c.term).toLowerCase() === currentActiveFormatted;
     });
   }, [currentCourses, activeTerm]);
 
   // Unified CGPA calculation
-  const { currentCgpa, totalCredits, semesterProgression, recommendedRetakes, potentialBoost } = useMemo(() => {
-    let earnedPoints = (profile.prior_credits || 0) * (profile.prior_cgpa || 0);
-    let earnedCredits = profile.prior_credits || 0;
-    const termMap: Record<string, { totalPoints: number; totalCredits: number }> = {};
-    const retakesList: Attempt[] = [];
+  const { currentCgpa, totalCredits, semesterProgression, recommendedRetakes, potentialBoost } =
+    useMemo(() => {
+      let earnedPoints = (profile.prior_credits || 0) * (profile.prior_cgpa || 0);
+      let earnedCredits = profile.prior_credits || 0;
+      const termMap: Record<string, { totalPoints: number; totalCredits: number }> = {};
+      const retakesList: Attempt[] = [];
 
-    attempts.forEach(a => {
-      earnedPoints += a.grade_point * a.credits;
-      earnedCredits += a.credits;
-      if (a.grade_point < 3.0) {
-        retakesList.push(a);
-      }
+      attempts.forEach((a) => {
+        earnedPoints += a.grade_point * a.credits;
+        earnedCredits += a.credits;
+        if (a.grade_point < 3.0) {
+          retakesList.push(a);
+        }
 
-      const formattedTermName = formatTerm(a.term);
-      if (!termMap[formattedTermName]) {
-        termMap[formattedTermName] = { totalPoints: 0, totalCredits: 0 };
-      }
-      termMap[formattedTermName].totalPoints += a.grade_point * a.credits;
-      termMap[formattedTermName].totalCredits += a.credits;
-    });
+        const formattedTermName = formatTerm(a.term);
+        if (!termMap[formattedTermName]) {
+          termMap[formattedTermName] = { totalPoints: 0, totalCredits: 0 };
+        }
+        termMap[formattedTermName].totalPoints += a.grade_point * a.credits;
+        termMap[formattedTermName].totalCredits += a.credits;
+      });
 
-    const cgpa = earnedCredits > 0 ? (earnedPoints / earnedCredits).toFixed(2) : '0.00';
+      const cgpa = earnedCredits > 0 ? (earnedPoints / earnedCredits).toFixed(2) : "0.00";
 
-    const terms = Object.keys(termMap);
-    const progression = terms.map((t, idx) => ({
-      sem: t,
-      gpa: Number((termMap[t].totalPoints / termMap[t].totalCredits).toFixed(2)),
-      x: 30 + (idx * (460 / Math.max(terms.length - 1, 1))),
-      y: 120 - Math.min(Math.max(((termMap[t].totalPoints / termMap[t].totalCredits) / 4.0) * 100, 20), 100)
-    }));
+      const terms = Object.keys(termMap);
+      const progression = terms.map((t, idx) => ({
+        sem: t,
+        gpa: Number((termMap[t].totalPoints / termMap[t].totalCredits).toFixed(2)),
+        x: 30 + idx * (460 / Math.max(terms.length - 1, 1)),
+        y:
+          120 -
+          Math.min(
+            Math.max((termMap[t].totalPoints / termMap[t].totalCredits / 4.0) * 100, 20),
+            100,
+          ),
+      }));
 
-    let hypotheticalPoints = earnedPoints;
-    retakesList.forEach(r => {
-      hypotheticalPoints += (4.0 - r.grade_point) * r.credits;
-    });
-    const boostedCgpa = earnedCredits > 0 ? (hypotheticalPoints / earnedCredits) : 0;
-    const boostDiff = (boostedCgpa - Number(cgpa)).toFixed(2);
+      let hypotheticalPoints = earnedPoints;
+      retakesList.forEach((r) => {
+        hypotheticalPoints += (4.0 - r.grade_point) * r.credits;
+      });
+      const boostedCgpa = earnedCredits > 0 ? hypotheticalPoints / earnedCredits : 0;
+      const boostDiff = (boostedCgpa - Number(cgpa)).toFixed(2);
 
-    return {
-      currentCgpa: Number(cgpa),
-      totalCredits: earnedCredits,
-      semesterProgression: progression,
-      recommendedRetakes: retakesList,
-      potentialBoost: Number(boostDiff) > 0 ? `+${boostDiff}` : '+0.00'
-    };
-  }, [attempts, profile]);
+      return {
+        currentCgpa: Number(cgpa),
+        totalCredits: earnedCredits,
+        semesterProgression: progression,
+        recommendedRetakes: retakesList,
+        potentialBoost: Number(boostDiff) > 0 ? `+${boostDiff}` : "+0.00",
+      };
+    }, [attempts, profile]);
 
   const enrolledCreditsCount = useMemo(() => {
     return activeTermCourses.reduce((sum, c) => sum + c.credits, 0);
@@ -315,14 +338,14 @@ export default function CgpaPage() {
   // Target required GPA calculation
   const { requiredGpaNum, requiredGpaSubtext, isAchievable } = useMemo(() => {
     const nextCredits = enrolledCreditsCount > 0 ? enrolledCreditsCount : 9;
-    const neededPoints = (targetCgpa * (totalCredits + nextCredits)) - (currentCgpa * totalCredits);
+    const neededPoints = targetCgpa * (totalCredits + nextCredits) - currentCgpa * totalCredits;
     const req = neededPoints / nextCredits;
 
     if (totalCredits === 0 && enrolledCreditsCount === 0) {
       return {
         requiredGpaNum: 0,
-        requiredGpaSubtext: 'Use Fast Baseline Setup or Enrol Course to start planning.',
-        isAchievable: true
+        requiredGpaSubtext: "Use Fast Baseline Setup or Enrol Course to start planning.",
+        isAchievable: true,
       };
     }
 
@@ -330,59 +353,60 @@ export default function CgpaPage() {
       return {
         requiredGpaNum: req,
         requiredGpaSubtext: `Impossible in this term (Needs ${req.toFixed(2)} > 4.00)`,
-        isAchievable: false
+        isAchievable: false,
       };
     }
 
     if (req <= 0) {
       return {
         requiredGpaNum: 0,
-        requiredGpaSubtext: 'Target already achieved! Passing grades are sufficient.',
-        isAchievable: true
+        requiredGpaSubtext: "Target already achieved! Passing grades are sufficient.",
+        isAchievable: true,
       };
     }
 
     return {
       requiredGpaNum: req,
       requiredGpaSubtext: `Or if achievable: ${req.toFixed(2)} GPA needed across ${nextCredits} credits`,
-      isAchievable: true
+      isAchievable: true,
     };
   }, [targetCgpa, currentCgpa, totalCredits, enrolledCreditsCount]);
 
   // Minimum grade planner
   const { courseGradePlan, maxPossibleCgpa } = useMemo(() => {
-    if (activeTermCourses.length === 0) return { courseGradePlan: [], maxPossibleCgpa: currentCgpa };
+    if (activeTermCourses.length === 0)
+      return { courseGradePlan: [], maxPossibleCgpa: currentCgpa };
 
     const totalTermCredits = activeTermCourses.reduce((sum, c) => sum + c.credits, 0);
-    const maxPoints = (currentCgpa * totalCredits) + (4.0 * totalTermCredits);
+    const maxPoints = currentCgpa * totalCredits + 4.0 * totalTermCredits;
     const maxCgpa = (maxPoints / (totalCredits + totalTermCredits)).toFixed(2);
 
-    const plan = activeTermCourses.map(course => {
+    const plan = activeTermCourses.map((course) => {
       if (!isAchievable) {
         return {
           code: course.code,
           title: course.title,
           credits: course.credits,
-          minGrade: 'Target: A (Aim for max)',
-          badgeColor: 'text-amber-700 bg-amber-50/80 border-amber-200/80 shadow-xs'
+          minGrade: "Target: A (Aim for max)",
+          badgeColor: "text-amber-700 bg-amber-50/80 border-amber-200/80 shadow-xs",
         };
       }
 
-      let recommendedLetter = 'A';
-      if (requiredGpaNum <= 2.0) recommendedLetter = 'C';
-      else if (requiredGpaNum <= 2.3) recommendedLetter = 'C+';
-      else if (requiredGpaNum <= 2.7) recommendedLetter = 'B-';
-      else if (requiredGpaNum <= 3.0) recommendedLetter = 'B';
-      else if (requiredGpaNum <= 3.3) recommendedLetter = 'B+';
-      else if (requiredGpaNum <= 3.7) recommendedLetter = 'A-';
-      else recommendedLetter = 'A';
+      let recommendedLetter = "A";
+      if (requiredGpaNum <= 2.0) recommendedLetter = "C";
+      else if (requiredGpaNum <= 2.3) recommendedLetter = "C+";
+      else if (requiredGpaNum <= 2.7) recommendedLetter = "B-";
+      else if (requiredGpaNum <= 3.0) recommendedLetter = "B";
+      else if (requiredGpaNum <= 3.3) recommendedLetter = "B+";
+      else if (requiredGpaNum <= 3.7) recommendedLetter = "A-";
+      else recommendedLetter = "A";
 
       return {
         code: course.code,
         title: course.title,
         credits: course.credits,
         minGrade: `Target: ${recommendedLetter}`,
-        badgeColor: 'text-teal-700 bg-teal-50/80 border-teal-200/80 shadow-xs'
+        badgeColor: "text-teal-700 bg-teal-50/80 border-teal-200/80 shadow-xs",
       };
     });
 
@@ -395,24 +419,24 @@ export default function CgpaPage() {
     const clamped = Math.min(Math.max(val, 2.0), 4.0);
     setTargetCgpa(clamped);
     setTargetInputVal(clamped.toFixed(2));
-    await fetch('/api/cgpa/target', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetCgpa: clamped })
+    await fetch("/api/cgpa/target", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetCgpa: clamped }),
     });
   };
 
   const handleManualTargetChange = (e: ChangeEvent<HTMLInputElement>) => {
     const text = e.target.value;
-    if (text === '' || /^\d*\.?\d*$/.test(text)) {
+    if (text === "" || /^\d*\.?\d*$/.test(text)) {
       setTargetInputVal(text);
       const parsed = parseFloat(text);
       if (!isNaN(parsed) && parsed >= 2.0 && parsed <= 4.0) {
         setTargetCgpa(parsed);
-        fetch('/api/cgpa/target', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetCgpa: parsed })
+        fetch("/api/cgpa/target", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetCgpa: parsed }),
         });
       }
     }
@@ -430,7 +454,8 @@ export default function CgpaPage() {
     if (!courseCode.trim()) return;
 
     const gp = gradePoints[grade] ?? 0;
-    const retakeStatus = gp < 2.0 ? 'High-impact' : gp <= 2.5 ? 'Moderate' : gp < 3.3 ? 'Eligible' : 'Not recommended';
+    const retakeStatus =
+      gp < 2.0 ? "High-impact" : gp <= 2.5 ? "Moderate" : gp < 3.3 ? "Eligible" : "Not recommended";
 
     const payload = {
       courseCode: courseCode.toUpperCase(),
@@ -439,27 +464,27 @@ export default function CgpaPage() {
       grade,
       gradePoint: gp,
       credits: Number(credits),
-      faculty: faculty.toUpperCase() || 'TBA',
-      retakeStatus
+      faculty: faculty.toUpperCase() || "TBA",
+      retakeStatus,
     };
 
-    const res = await fetch('/api/cgpa/attempt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+    const res = await fetch("/api/cgpa/attempt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
 
     if (res.ok) {
       fetchDashboardData();
-      setCourseCode('');
-      setCourseTitle('');
-      setFaculty('');
+      setCourseCode("");
+      setCourseTitle("");
+      setFaculty("");
       setIsModalOpen(false);
     }
   };
 
   const handleDeleteAttempt = async (id: string) => {
-    const res = await fetch(`/api/cgpa/attempt/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/cgpa/attempt/${id}`, { method: "DELETE" });
     if (res.ok) fetchDashboardData();
   };
 
@@ -472,29 +497,29 @@ export default function CgpaPage() {
       title: enTitle || enCode.toUpperCase(),
       credits: Number(enCredits),
       section: Number(enSection),
-      faculty: enFaculty.toUpperCase() || 'TBA',
+      faculty: enFaculty.toUpperCase() || "TBA",
       schedule: enSchedule,
-      room: enRoom || 'TBA',
-      term: formatTerm(activeTerm)
+      room: enRoom || "TBA",
+      term: formatTerm(activeTerm),
     };
 
-    const res = await fetch('/api/cgpa/enroll', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+    const res = await fetch("/api/cgpa/enroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
 
     if (res.ok) {
       fetchDashboardData();
-      setEnCode('');
-      setEnTitle('');
-      setEnFaculty('');
+      setEnCode("");
+      setEnTitle("");
+      setEnFaculty("");
       setIsEnrollModalOpen(false);
     }
   };
 
   const handleDropCourse = async (id: string) => {
-    const res = await fetch(`/api/cgpa/enroll/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/cgpa/enroll/${id}`, { method: "DELETE" });
     if (res.ok) fetchDashboardData();
   };
 
@@ -537,7 +562,7 @@ export default function CgpaPage() {
         retakeGain: 0,
         newCourseProjected: currentCgpa,
         newCourseGain: 0,
-        winner: 'Tie' as 'Retake' | 'New Course' | 'Tie',
+        winner: "Tie" as "Retake" | "New Course" | "Tie",
         diff: 0,
         multiplier: null as string | null,
       };
@@ -553,9 +578,9 @@ export default function CgpaPage() {
     const newCourseProjected = (basePoints + nGp * nCr) / (totalCredits + nCr);
     const newCourseGain = newCourseProjected - currentCgpa;
 
-    let winner: 'Retake' | 'New Course' | 'Tie' = 'Tie';
-    if (retakeGain > newCourseGain + 0.00001) winner = 'Retake';
-    else if (newCourseGain > retakeGain + 0.00001) winner = 'New Course';
+    let winner: "Retake" | "New Course" | "Tie" = "Tie";
+    if (retakeGain > newCourseGain + 0.00001) winner = "Retake";
+    else if (newCourseGain > retakeGain + 0.00001) winner = "New Course";
 
     const diff = Math.abs(retakeGain - newCourseGain);
     const multiplier =
@@ -583,8 +608,8 @@ export default function CgpaPage() {
 
   // Top Summary Card Stats based on real saved comparisons in D1 SQLite
   const comparisonSummary = useMemo(() => {
-    const retakeWins = retakeComparisons.filter((c) => c.winner === 'Retake').length;
-    const newCourseWins = retakeComparisons.filter((c) => c.winner === 'New Course').length;
+    const retakeWins = retakeComparisons.filter((c) => c.winner === "Retake").length;
+    const newCourseWins = retakeComparisons.filter((c) => c.winner === "New Course").length;
     const bestGain = retakeComparisons.reduce((max, c) => {
       const top = Math.max(Number(c.retake_gain) || 0, Number(c.new_course_gain) || 0);
       return top > max ? top : max;
@@ -608,20 +633,20 @@ export default function CgpaPage() {
     if (RETAKE_ELIGIBLE_GRADES.includes(attempt.grade)) {
       setCmpRetakeCurrentGrade(attempt.grade);
     }
-    setCmpRetakeTargetGrade('');
-    setCmpError('');
+    setCmpRetakeTargetGrade("");
+    setCmpError("");
   };
 
   const handleSaveComparison = async (e: FormEvent) => {
     e.preventDefault();
-    setCmpError('');
-    setCmpSuccess('');
+    setCmpError("");
+    setCmpSuccess("");
 
     if (!liveComparison.isReady || !cmpRetakeCode.trim() || !cmpNewCode.trim()) {
       setCmpError(
         totalCredits === 0
-          ? 'Please set Fast Baseline Setup or add past attempts first.'
-          : 'Please complete all fields for both Option A and Option B.'
+          ? "Please set Fast Baseline Setup or add past attempts first."
+          : "Please complete all fields for both Option A and Option B.",
       );
       return;
     }
@@ -643,41 +668,45 @@ export default function CgpaPage() {
     };
 
     try {
-      const res = await fetch('/api/cgpa/retake-comparison', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/cgpa/retake-comparison", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const result = await res.json();
 
       if (res.ok && result.success) {
         await fetchDashboardData();
-        setCmpSuccess(`${payload.retakeCourseCode} vs ${payload.newCourseCode} saved into retake_comparisons table.`);
-        setCmpRetakeCode('');
-        setCmpRetakeCredits('');
-        setCmpRetakeCurrentGrade('');
-        setCmpRetakeTargetGrade('');
-        setCmpNewCode('');
-        setCmpNewCredits('');
-        setCmpNewGrade('');
-        setTimeout(() => setCmpSuccess(''), 3500);
+        setCmpSuccess(
+          `${payload.retakeCourseCode} vs ${payload.newCourseCode} saved into retake_comparisons table.`,
+        );
+        setCmpRetakeCode("");
+        setCmpRetakeCredits("");
+        setCmpRetakeCurrentGrade("");
+        setCmpRetakeTargetGrade("");
+        setCmpNewCode("");
+        setCmpNewCredits("");
+        setCmpNewGrade("");
+        setTimeout(() => setCmpSuccess(""), 3500);
       } else {
-        setCmpError(result.error || 'Failed to save comparison.');
+        setCmpError(result.error || "Failed to save comparison.");
       }
     } catch (err) {
-      console.error('Save comparison error:', err);
-      setCmpError('Network error while connecting to backend.');
+      console.error("Save comparison error:", err);
+      setCmpError("Network error while connecting to backend.");
     }
   };
 
   const handleDeleteComparison = async (id: string) => {
-    const res = await fetch(`/api/cgpa/retake-comparison/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/cgpa/retake-comparison/${id}`, { method: "DELETE" });
     if (res.ok) fetchDashboardData();
   };
 
-  const filteredAttempts = attempts.filter(a => {
-    return a.course_code.toLowerCase().includes(searchFilter.toLowerCase()) ||
-           a.course_title.toLowerCase().includes(searchFilter.toLowerCase());
+  const filteredAttempts = attempts.filter((a) => {
+    return (
+      a.course_code.toLowerCase().includes(searchFilter.toLowerCase()) ||
+      a.course_title.toLowerCase().includes(searchFilter.toLowerCase())
+    );
   });
 
   if (loading) {
@@ -691,14 +720,17 @@ export default function CgpaPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-7xl mx-auto text-slate-800 bg-[#F8FAFC] min-h-screen font-sans">
-      
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80">
         <div>
-          <span className="text-[11px] uppercase tracking-widest text-teal-600 font-extrabold">COMPANION</span>
-          <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mt-0.5">CGPA & retakes</h1>
+          <span className="text-[11px] uppercase tracking-widest text-teal-600 font-extrabold">
+            COMPANION
+          </span>
+          <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mt-0.5">
+            CGPA & retakes
+          </h1>
         </div>
-        
+
         {/* Actions Bar */}
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
@@ -712,7 +744,7 @@ export default function CgpaPage() {
             <select
               value={formatTerm(activeTerm)}
               onChange={(e) => {
-                if (e.target.value === '__custom__') {
+                if (e.target.value === "__custom__") {
                   setIsCustomTermModalOpen(true);
                 } else {
                   setActiveTerm(e.target.value);
@@ -721,19 +753,21 @@ export default function CgpaPage() {
               }}
               className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pr-1"
             >
-              {allTerms.map(t => (
+              {allTerms.map((t) => (
                 <option key={t} value={t} className="bg-white text-slate-800">
                   {t}
                 </option>
               ))}
-              <option disabled className="bg-slate-50 text-slate-400">──────────</option>
+              <option disabled className="bg-slate-50 text-slate-400">
+                ──────────
+              </option>
               <option value="__custom__" className="bg-white text-teal-600 font-bold">
                 + Add New / Custom Semester...
               </option>
             </select>
           </div>
 
-          <button 
+          <button
             onClick={() => setIsEnrollModalOpen(true)}
             className="bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm"
           >
@@ -745,22 +779,22 @@ export default function CgpaPage() {
       {/* Sub-Navigation Pill Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-slate-200/70 scrollbar-none">
         <button
-          onClick={() => setActiveTab('overview')}
+          onClick={() => setActiveTab("overview")}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'overview'
-              ? 'bg-white text-teal-800 border border-teal-200/80 shadow-[0_2px_8px_rgba(13,148,136,0.08)] ring-1 ring-teal-500/10'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-white/80'
+            activeTab === "overview"
+              ? "bg-white text-teal-800 border border-teal-200/80 shadow-[0_2px_8px_rgba(13,148,136,0.08)] ring-1 ring-teal-500/10"
+              : "text-slate-500 hover:text-slate-800 hover:bg-white/80"
           }`}
         >
           <span>📊</span> Overview
         </button>
 
         <button
-          onClick={() => setActiveTab('retake_lab')}
+          onClick={() => setActiveTab("retake_lab")}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'retake_lab'
-              ? 'bg-white text-teal-800 border border-teal-200/80 shadow-[0_2px_8px_rgba(13,148,136,0.08)] ring-1 ring-teal-500/10'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-white/80'
+            activeTab === "retake_lab"
+              ? "bg-white text-teal-800 border border-teal-200/80 shadow-[0_2px_8px_rgba(13,148,136,0.08)] ring-1 ring-teal-500/10"
+              : "text-slate-500 hover:text-slate-800 hover:bg-white/80"
           }`}
         >
           <span>🔥</span> Retake ROI Lab
@@ -768,19 +802,21 @@ export default function CgpaPage() {
       </div>
 
       {/* TAB 1: OVERVIEW & DASHBOARD */}
-      {activeTab === 'overview' && (
+      {activeTab === "overview" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
           {/* Left Column (2 Cols) */}
           <div className="lg:col-span-2 space-y-6">
-
             {/* Academic Standing Card */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)] relative overflow-hidden">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 items-center">
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">CURRENT CUMULATIVE</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    CURRENT CUMULATIVE
+                  </span>
                   <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-5xl md:text-6xl font-black text-slate-900 tracking-tight">{currentCgpa.toFixed(2)}</span>
+                    <span className="text-5xl md:text-6xl font-black text-slate-900 tracking-tight">
+                      {currentCgpa.toFixed(2)}
+                    </span>
                     <span className="text-xs text-slate-400 font-bold">/ 4.00</span>
                   </div>
                 </div>
@@ -791,38 +827,58 @@ export default function CgpaPage() {
                       Curriculum credits: {totalCredits} completed
                     </span>
                     <span className="text-[11px] text-slate-400 font-medium block">
-                      ({profile.prior_credits || 0} baseline + {totalCredits - (profile.prior_credits || 0)} courses)
+                      ({profile.prior_credits || 0} baseline +{" "}
+                      {totalCredits - (profile.prior_credits || 0)} courses)
                     </span>
                   </div>
                   <div className="pt-1">
-                    <span className="text-[11px] text-slate-400 block font-medium">Enrolled Term Load:</span>
-                    <span className="text-xs text-slate-700 font-semibold">{enrolledCreditsCount} Credits ({formatTerm(activeTerm)})</span>
+                    <span className="text-[11px] text-slate-400 block font-medium">
+                      Enrolled Term Load:
+                    </span>
+                    <span className="text-xs text-slate-700 font-semibold">
+                      {enrolledCreditsCount} Credits ({formatTerm(activeTerm)})
+                    </span>
                   </div>
                 </div>
 
                 <div className="space-y-1 sm:text-right border-l sm:border-l-0 border-slate-100 sm:pl-0">
-                  <span className="text-[11px] text-slate-400 block font-semibold uppercase">Degree Progress:</span>
-                  <span className="text-sm font-extrabold text-slate-800">{totalCredits} <span className="text-slate-400 font-normal">/ 130 credits</span></span>
+                  <span className="text-[11px] text-slate-400 block font-semibold uppercase">
+                    Degree Progress:
+                  </span>
+                  <span className="text-sm font-extrabold text-slate-800">
+                    {totalCredits} <span className="text-slate-400 font-normal">/ 130 credits</span>
+                  </span>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
-                    <div className="bg-teal-600 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min((totalCredits/130)*100, 100)}%` }}></div>
+                    <div
+                      className="bg-teal-600 h-full rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min((totalCredits / 130) * 100, 100)}%` }}
+                    ></div>
                   </div>
                 </div>
               </div>
 
               {/* Tuition Waiver Banner */}
-              <div className={`mt-5 rounded-2xl p-3.5 flex items-center justify-between border ${
-                currentCgpa >= 3.50 ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900' : 'bg-slate-50 border-slate-200/80 text-slate-600'
-              }`}>
+              <div
+                className={`mt-5 rounded-2xl p-3.5 flex items-center justify-between border ${
+                  currentCgpa >= 3.5
+                    ? "bg-emerald-50/70 border-emerald-200/80 text-emerald-900"
+                    : "bg-slate-50 border-slate-200/80 text-slate-600"
+                }`}
+              >
                 <div className="flex items-center gap-2.5">
                   <span className="text-emerald-700 text-sm font-black">ⓘ</span>
                   <span className="text-xs font-semibold">
                     Waiver threshold: Maintain ≥ 3.50 CGPA
                   </span>
                 </div>
-                <span className={`text-[10px] font-black px-3 py-1 rounded-lg border uppercase tracking-wider ${
-                  currentCgpa >= 3.50 ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-slate-200 text-slate-600 border-slate-300'
-                }`}>
-                  {currentCgpa >= 3.50 ? 'ELIGIBLE' : 'NOT ELIGIBLE'}
+                <span
+                  className={`text-[10px] font-black px-3 py-1 rounded-lg border uppercase tracking-wider ${
+                    currentCgpa >= 3.5
+                      ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                      : "bg-slate-200 text-slate-600 border-slate-300"
+                  }`}
+                >
+                  {currentCgpa >= 3.5 ? "ELIGIBLE" : "NOT ELIGIBLE"}
                 </span>
               </div>
             </div>
@@ -832,7 +888,10 @@ export default function CgpaPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
-                    Current Semester Enrolled Courses <span className="text-slate-400 font-medium">({formatTerm(activeTerm)} • {enrolledCreditsCount} Credits Enrolled)</span>
+                    Current Semester Enrolled Courses{" "}
+                    <span className="text-slate-400 font-medium">
+                      ({formatTerm(activeTerm)} • {enrolledCreditsCount} Credits Enrolled)
+                    </span>
                   </h3>
                 </div>
                 <button
@@ -845,20 +904,40 @@ export default function CgpaPage() {
 
               {activeTermCourses.length === 0 ? (
                 <div className="py-10 text-center text-slate-400 text-xs">
-                  No enrolled courses for <strong className="text-slate-600">{formatTerm(activeTerm)}</strong>. Click <strong className="text-teal-600 cursor-pointer" onClick={() => setIsEnrollModalOpen(true)}>+ Add enrolled course</strong> to register your active courses.
+                  No enrolled courses for{" "}
+                  <strong className="text-slate-600">{formatTerm(activeTerm)}</strong>. Click{" "}
+                  <strong
+                    className="text-teal-600 cursor-pointer"
+                    onClick={() => setIsEnrollModalOpen(true)}
+                  >
+                    + Add enrolled course
+                  </strong>{" "}
+                  to register your active courses.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
                   {activeTermCourses.map((c) => (
-                    <div key={c.id} className="bg-[#FAFBFD] border border-slate-200/80 p-4 rounded-2xl flex flex-col justify-between hover:border-teal-300 transition-all shadow-2xs">
+                    <div
+                      key={c.id}
+                      className="bg-[#FAFBFD] border border-slate-200/80 p-4 rounded-2xl flex flex-col justify-between hover:border-teal-300 transition-all shadow-2xs"
+                    >
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-black text-slate-900">{c.code} Sec {c.section}</span>
+                          <span className="text-sm font-black text-slate-900">
+                            {c.code} Sec {c.section}
+                          </span>
                         </div>
-                        <h4 className="text-xs font-semibold text-slate-700 mt-1 line-clamp-1">{c.title}</h4>
+                        <h4 className="text-xs font-semibold text-slate-700 mt-1 line-clamp-1">
+                          {c.title}
+                        </h4>
                         <div className="mt-3 space-y-1 text-[11px] text-slate-500">
-                          <div>Faculty: <strong className="text-slate-800">{c.faculty}</strong> &nbsp; {c.credits} Credits</div>
-                          <div className="font-mono text-[10px] text-slate-600">⏰ {c.schedule}</div>
+                          <div>
+                            Faculty: <strong className="text-slate-800">{c.faculty}</strong> &nbsp;{" "}
+                            {c.credits} Credits
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-600">
+                            ⏰ {c.schedule}
+                          </div>
                           <div className="text-[10px]">📍 Room: {c.room}</div>
                         </div>
                       </div>
@@ -883,12 +962,20 @@ export default function CgpaPage() {
 
               {semesterProgression.length === 0 ? (
                 <div className="py-8 text-slate-500 text-xs">
-                  <p>Add completed term attempts below to generate your semester progression curve.</p>
-                  <p className="text-slate-400 text-[11px] mt-1">Or chart showing past semester's data. Since baseline was used, we keep a nice clean curve or single starting point.</p>
+                  <p>
+                    Add completed term attempts below to generate your semester progression curve.
+                  </p>
+                  <p className="text-slate-400 text-[11px] mt-1">
+                    Or chart showing past semester's data. Since baseline was used, we keep a nice
+                    clean curve or single starting point.
+                  </p>
                   {profile.prior_credits > 0 && (
                     <div className="mt-4 flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
-                      <span className="text-xs text-teal-800 font-bold">Baseline: {profile.prior_cgpa} CGPA ({profile.prior_credits} credits completed)</span>
+                      <span className="text-xs text-teal-800 font-bold">
+                        Baseline: {profile.prior_cgpa} CGPA ({profile.prior_credits} credits
+                        completed)
+                      </span>
                     </div>
                   )}
                 </div>
@@ -906,14 +993,28 @@ export default function CgpaPage() {
                         strokeWidth="3"
                         strokeLinecap="round"
                         strokeLinejoin="round"
-                        points={semesterProgression.map(p => `${p.x},${p.y}`).join(' ')}
+                        points={semesterProgression.map((p) => `${p.x},${p.y}`).join(" ")}
                       />
                     )}
 
                     {semesterProgression.map((pt, idx) => (
                       <g key={idx}>
-                        <circle cx={pt.x} cy={pt.y} r="5" fill="#ffffff" stroke="#0D9488" strokeWidth="3" />
-                        <text x={pt.x} y={pt.y - 10} fill="#334155" fontSize="10" textAnchor="middle" fontWeight="bold">
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="5"
+                          fill="#ffffff"
+                          stroke="#0D9488"
+                          strokeWidth="3"
+                        />
+                        <text
+                          x={pt.x}
+                          y={pt.y - 10}
+                          fill="#334155"
+                          fontSize="10"
+                          textAnchor="middle"
+                          fontWeight="bold"
+                        >
                           {pt.gpa}
                         </text>
                         <text x={pt.x} y="135" fill="#64748B" fontSize="9" textAnchor="middle">
@@ -971,7 +1072,9 @@ export default function CgpaPage() {
                         <tr key={item.id} className="hover:bg-slate-50/70 transition">
                           <td className="py-3 font-bold text-slate-900">
                             {item.course_code}
-                            <span className="block text-[11px] font-medium text-slate-500">{item.course_title}</span>
+                            <span className="block text-[11px] font-medium text-slate-500">
+                              {item.course_title}
+                            </span>
                           </td>
                           <td className="py-3 text-slate-600">{formatTerm(item.term)}</td>
                           <td className="py-3">
@@ -981,17 +1084,22 @@ export default function CgpaPage() {
                           </td>
                           <td className="py-3 text-slate-600 font-semibold">{item.faculty}</td>
                           <td className="py-3">
-                            <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                              item.retake_status === 'High-impact' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
-                              item.retake_status === 'Moderate' ? 'bg-cyan-50 text-cyan-800 border border-cyan-200' :
-                              item.retake_status === 'Eligible' ? 'bg-blue-50 text-blue-800 border border-blue-200' :
-                              'bg-slate-100 text-slate-600 border border-slate-200'
-                            }`}>
+                            <span
+                              className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                                item.retake_status === "High-impact"
+                                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                  : item.retake_status === "Moderate"
+                                    ? "bg-cyan-50 text-cyan-800 border border-cyan-200"
+                                    : item.retake_status === "Eligible"
+                                      ? "bg-blue-50 text-blue-800 border border-blue-200"
+                                      : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
                               {item.retake_status}
                             </span>
                           </td>
                           <td className="py-3 text-right">
-                            <button 
+                            <button
                               onClick={() => handleDeleteAttempt(item.id)}
                               className="text-slate-400 hover:text-rose-600 font-bold text-xs p-1"
                             >
@@ -1009,30 +1117,39 @@ export default function CgpaPage() {
 
           {/* Right Column (1 Col) - What-If & Targets */}
           <div className="space-y-6">
-            
             {/* What-If Simulator */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <span className="text-[10px] font-black text-slate-400 tracking-wider uppercase">WHAT-IF SIMULATOR</span>
+              <span className="text-[10px] font-black text-slate-400 tracking-wider uppercase">
+                WHAT-IF SIMULATOR
+              </span>
               <h3 className="text-base font-black text-slate-900 mt-0.5">Set your next target</h3>
-              
+
               <div className="mt-4 bg-[#FAFBFD] border border-slate-200/80 p-5 rounded-2xl">
                 <div className="flex items-center justify-between gap-3">
                   <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
                     <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
                       <circle cx="18" cy="18" r="14" fill="none" stroke="#E2E8F0" strokeWidth="3" />
-                      <circle 
-                        cx="18" cy="18" r="14" fill="none" 
-                        stroke="#0D9488" strokeWidth="3" 
+                      <circle
+                        cx="18"
+                        cy="18"
+                        r="14"
+                        fill="none"
+                        stroke="#0D9488"
+                        strokeWidth="3"
                         strokeDasharray={`${gaugePercent}, 100`}
-                        strokeLinecap="round" 
+                        strokeLinecap="round"
                       />
                     </svg>
-                    <span className="absolute text-[10px] font-black text-teal-800">{Math.round(gaugePercent)}%</span>
+                    <span className="absolute text-[10px] font-black text-teal-800">
+                      {Math.round(gaugePercent)}%
+                    </span>
                   </div>
 
                   {/* Manual Editable Target CGPA Box */}
                   <div className="text-right">
-                    <span className="text-[11px] text-slate-500 font-medium block mb-1">Target CGPA (2.00 - 4.00)</span>
+                    <span className="text-[11px] text-slate-500 font-medium block mb-1">
+                      Target CGPA (2.00 - 4.00)
+                    </span>
                     <div className="inline-flex items-center bg-white border border-teal-300 focus-within:border-teal-600 rounded-xl px-2.5 py-1 shadow-2xs">
                       <span className="text-teal-600 text-xs font-bold mr-1">🎯</span>
                       <input
@@ -1059,10 +1176,10 @@ export default function CgpaPage() {
                     const val = parseFloat(e.target.value);
                     setTargetCgpa(val);
                     setTargetInputVal(val.toFixed(2));
-                    fetch('/api/cgpa/target', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ targetCgpa: val })
+                    fetch("/api/cgpa/target", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ targetCgpa: val }),
                     });
                   }}
                   className="w-full mt-4 accent-teal-600 cursor-pointer"
@@ -1079,8 +1196,8 @@ export default function CgpaPage() {
                         onClick={() => handleUpdateTarget(preset)}
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border transition ${
                           Math.abs(targetCgpa - preset) < 0.01
-                            ? 'bg-slate-900 text-white border-slate-900 font-black shadow-xs'
-                            : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200/90'
+                            ? "bg-slate-900 text-white border-slate-900 font-black shadow-xs"
+                            : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/90"
                         }`}
                       >
                         {preset.toFixed(2)}
@@ -1093,32 +1210,41 @@ export default function CgpaPage() {
               {/* Target Status Banner */}
               <div className="mt-4 p-3.5 bg-rose-50/70 border border-rose-200/80 rounded-2xl">
                 <span className="text-xs text-rose-800 font-black block">
-                  {requiredGpaNum > 0 ? `${requiredGpaNum.toFixed(2)} GPA needed across ${enrolledCreditsCount || 9} credits` : 'Target Calculated'}
+                  {requiredGpaNum > 0
+                    ? `${requiredGpaNum.toFixed(2)} GPA needed across ${enrolledCreditsCount || 9} credits`
+                    : "Target Calculated"}
                 </span>
-                <p className="text-[11px] text-rose-700 font-medium mt-1">
-                  {requiredGpaSubtext}
-                </p>
+                <p className="text-[11px] text-rose-700 font-medium mt-1">{requiredGpaSubtext}</p>
               </div>
 
               {/* TARGET GRADE PER COURSE */}
               <div className="mt-6 pt-4 border-t border-slate-100">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">TARGET GRADE PER COURSE</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  TARGET GRADE PER COURSE
+                </span>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  {isAchievable 
+                  {isAchievable
                     ? `Minimum grade needed in each active course to hit ${targetCgpa.toFixed(2)}:`
                     : `Target ${targetCgpa.toFixed(2)} is mathematically impossible in ${enrolledCreditsCount} credits (Max possible: ${maxPossibleCgpa} with straight A's):`}
                 </p>
 
                 {courseGradePlan.length === 0 ? (
                   <div className="py-4 text-center text-slate-400 text-[11px]">
-                    Enrol courses for <strong className="text-slate-600">{formatTerm(activeTerm)}</strong> to generate target grade requirements.
+                    Enrol courses for{" "}
+                    <strong className="text-slate-600">{formatTerm(activeTerm)}</strong> to generate
+                    target grade requirements.
                   </div>
                 ) : (
                   <div className="space-y-2 mt-3 text-xs">
                     {courseGradePlan.map((c) => (
-                      <div key={c.code} className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                      <div
+                        key={c.code}
+                        className="flex items-center justify-between py-1.5 border-b border-slate-100"
+                      >
                         <span className="font-bold text-slate-800">{c.code}</span>
-                        <span className={`font-bold text-xs px-2.5 py-0.5 rounded-lg border ${c.badgeColor}`}>
+                        <span
+                          className={`font-bold text-xs px-2.5 py-0.5 rounded-lg border ${c.badgeColor}`}
+                        >
                           {c.minGrade}
                         </span>
                       </div>
@@ -1130,9 +1256,11 @@ export default function CgpaPage() {
 
             {/* Recommended Retakes */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <span className="text-[10px] font-black text-slate-400 tracking-wider uppercase">SMART PRIORITY PLANNER</span>
+              <span className="text-[10px] font-black text-slate-400 tracking-wider uppercase">
+                SMART PRIORITY PLANNER
+              </span>
               <h3 className="text-sm font-black text-slate-900 mt-0.5">Recommended Retakes</h3>
-              
+
               {recommendedRetakes.length === 0 ? (
                 <div className="py-4 text-slate-400 text-xs">
                   Great job! No low-grade courses found eligible for retake.
@@ -1140,7 +1268,10 @@ export default function CgpaPage() {
               ) : (
                 <div className="space-y-2 mt-3">
                   {recommendedRetakes.slice(0, 3).map((r) => (
-                    <div key={r.id} className="p-3 bg-[#FAFBFD] border border-slate-200/80 rounded-xl flex items-center justify-between text-xs">
+                    <div
+                      key={r.id}
+                      className="p-3 bg-[#FAFBFD] border border-slate-200/80 rounded-xl flex items-center justify-between text-xs"
+                    >
                       <div>
                         <span className="font-bold text-slate-800">{r.course_code}</span>
                         <span className="text-slate-500 text-[11px] ml-2">Grade: {r.grade}</span>
@@ -1155,24 +1286,25 @@ export default function CgpaPage() {
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-bold text-slate-700 block">Potential CGPA Boost</span>
-                  <span className="text-[10px] text-slate-400 font-medium">If low grades retaken with 'A'</span>
+                  <span className="text-xs font-bold text-slate-700 block">
+                    Potential CGPA Boost
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    If low grades retaken with 'A'
+                  </span>
                 </div>
                 <span className="text-xl font-black text-teal-600">{potentialBoost}</span>
               </div>
             </div>
           </div>
-
         </div>
       )}
 
       {/* TAB 2: 🔥 RETAKE ROI LAB (Decision Comparator Only) */}
-      {activeTab === 'retake_lab' && (
+      {activeTab === "retake_lab" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
           {/* Left Column (2 Cols): Top Summary + Retake vs. New Course Comparator */}
           <div className="lg:col-span-2 space-y-6">
-
             {/* Top ROI Summary Card (Exact Overview Academic Standing Card Style) */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)] relative overflow-hidden">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 items-center">
@@ -1182,7 +1314,7 @@ export default function CgpaPage() {
                   </span>
                   <div className="flex items-baseline gap-2 mt-1">
                     <span className="text-5xl md:text-6xl font-black text-slate-900 tracking-tight">
-                      {totalCredits > 0 ? comparisonSummary.bestProjected.toFixed(2) : '0.00'}
+                      {totalCredits > 0 ? comparisonSummary.bestProjected.toFixed(2) : "0.00"}
                     </span>
                     <span className="text-xs text-teal-700 font-extrabold bg-teal-50 px-2 py-0.5 rounded-lg border border-teal-200/80">
                       +{comparisonSummary.bestGain.toFixed(2)}
@@ -1200,9 +1332,12 @@ export default function CgpaPage() {
                     </span>
                   </div>
                   <div className="pt-1">
-                    <span className="text-[11px] text-slate-400 block font-medium">Saved Scenarios:</span>
+                    <span className="text-[11px] text-slate-400 block font-medium">
+                      Saved Scenarios:
+                    </span>
                     <span className="text-xs text-slate-700 font-semibold">
-                      {comparisonSummary.totalSaved} comparison{comparisonSummary.totalSaved === 1 ? '' : 's'}
+                      {comparisonSummary.totalSaved} comparison
+                      {comparisonSummary.totalSaved === 1 ? "" : "s"}
                     </span>
                   </div>
                 </div>
@@ -1212,7 +1347,8 @@ export default function CgpaPage() {
                     Comparator Results:
                   </span>
                   <span className="text-sm font-extrabold text-slate-900 block">
-                    Retake Wins: <span className="text-teal-600">{comparisonSummary.retakeWins}</span>
+                    Retake Wins:{" "}
+                    <span className="text-teal-600">{comparisonSummary.retakeWins}</span>
                   </span>
                   <span className="text-[11px] text-slate-500 block font-medium">
                     New Course Wins: {comparisonSummary.newCourseWins}
@@ -1224,34 +1360,34 @@ export default function CgpaPage() {
               <div
                 className={`mt-5 rounded-2xl p-3.5 flex items-center justify-between gap-3 border ${
                   comparisonSummary.bestProjected >= 3.5
-                    ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
-                    : 'bg-slate-50 border-slate-200/80 text-slate-600'
+                    ? "bg-emerald-50/70 border-emerald-200/80 text-emerald-900"
+                    : "bg-slate-50 border-slate-200/80 text-slate-600"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <span className="text-emerald-700 text-sm font-black">ⓘ</span>
                   <span className="text-xs font-semibold">
                     {totalCredits === 0
-                      ? 'Set your Fast Baseline Setup or add past attempts first to compare real CGPA lift.'
+                      ? "Set your Fast Baseline Setup or add past attempts first to compare real CGPA lift."
                       : comparisonSummary.unlocksWaiver
-                      ? 'Your best saved scenario crosses the 3.50 tuition waiver threshold.'
-                      : comparisonSummary.bestProjected >= 3.5
-                      ? 'Waiver threshold protected: Projected CGPA stays ≥ 3.50.'
-                      : `Need +${(3.5 - comparisonSummary.bestProjected).toFixed(2)} more CGPA to reach the 3.50 waiver threshold.`}
+                        ? "Your best saved scenario crosses the 3.50 tuition waiver threshold."
+                        : comparisonSummary.bestProjected >= 3.5
+                          ? "Waiver threshold protected: Projected CGPA stays ≥ 3.50."
+                          : `Need +${(3.5 - comparisonSummary.bestProjected).toFixed(2)} more CGPA to reach the 3.50 waiver threshold.`}
                   </span>
                 </div>
                 <span
                   className={`text-[10px] font-black px-3 py-1 rounded-lg border uppercase tracking-wider shrink-0 ${
                     comparisonSummary.bestProjected >= 3.5
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'bg-slate-200 text-slate-600 border-slate-300'
+                      ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                      : "bg-slate-200 text-slate-600 border-slate-300"
                   }`}
                 >
                   {comparisonSummary.unlocksWaiver
-                    ? 'UNLOCKS WAIVER'
+                    ? "UNLOCKS WAIVER"
                     : comparisonSummary.bestProjected >= 3.5
-                    ? 'ELIGIBLE'
-                    : 'NOT ELIGIBLE'}
+                      ? "ELIGIBLE"
+                      : "NOT ELIGIBLE"}
                 </span>
               </div>
             </div>
@@ -1275,7 +1411,9 @@ export default function CgpaPage() {
               {/* Optional 1-click fill ONLY if real low-grade attempts exist in DB */}
               {eligibleAttemptsFromDb.length > 0 && (
                 <div className="mt-4 flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] text-slate-500 font-semibold">Fill Option A from your attempts:</span>
+                  <span className="text-[11px] text-slate-500 font-semibold">
+                    Fill Option A from your attempts:
+                  </span>
                   {eligibleAttemptsFromDb.map((a) => (
                     <button
                       key={a.id}
@@ -1294,16 +1432,16 @@ export default function CgpaPage() {
                   {/* Option A: Retake Course Inputs */}
                   <div
                     className={`p-5 rounded-2xl border transition space-y-3 ${
-                      liveComparison.isReady && liveComparison.winner === 'Retake'
-                        ? 'bg-teal-50/40 border-teal-300 shadow-2xs'
-                        : 'bg-[#FAFBFD] border-slate-200/80'
+                      liveComparison.isReady && liveComparison.winner === "Retake"
+                        ? "bg-teal-50/40 border-teal-300 shadow-2xs"
+                        : "bg-[#FAFBFD] border-slate-200/80"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black uppercase tracking-wider text-teal-700">
                         OPTION A • RETAKE COURSE
                       </span>
-                      {liveComparison.isReady && liveComparison.winner === 'Retake' && (
+                      {liveComparison.isReady && liveComparison.winner === "Retake" && (
                         <span className="text-[10px] font-black bg-teal-600 text-white px-2 py-0.5 rounded-md">
                           HIGHER ROI
                         </span>
@@ -1312,7 +1450,9 @@ export default function CgpaPage() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Course Code</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Course Code
+                        </label>
                         <input
                           type="text"
                           placeholder="e.g. ENG103"
@@ -1323,7 +1463,9 @@ export default function CgpaPage() {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Credits</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Credits
+                        </label>
                         <input
                           type="number"
                           min="1"
@@ -1339,12 +1481,14 @@ export default function CgpaPage() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Current Grade</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Current Grade
+                        </label>
                         <select
                           value={cmpRetakeCurrentGrade}
                           onChange={(e) => {
                             setCmpRetakeCurrentGrade(e.target.value);
-                            setCmpRetakeTargetGrade('');
+                            setCmpRetakeTargetGrade("");
                           }}
                           className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 mt-1 focus:outline-none focus:border-teal-600 font-semibold cursor-pointer"
                           required
@@ -1358,7 +1502,9 @@ export default function CgpaPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Target Grade</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Target Grade
+                        </label>
                         <select
                           value={cmpRetakeTargetGrade}
                           onChange={(e) => setCmpRetakeTargetGrade(e.target.value)}
@@ -1368,7 +1514,11 @@ export default function CgpaPage() {
                         >
                           <option value="">Select</option>
                           {Object.keys(gradePoints)
-                            .filter((g) => !cmpRetakeCurrentGrade || gradePoints[g] > gradePoints[cmpRetakeCurrentGrade])
+                            .filter(
+                              (g) =>
+                                !cmpRetakeCurrentGrade ||
+                                gradePoints[g] > gradePoints[cmpRetakeCurrentGrade],
+                            )
                             .map((g) => (
                               <option key={g} value={g}>
                                 {g} ({gradePoints[g].toFixed(1)})
@@ -1380,13 +1530,17 @@ export default function CgpaPage() {
 
                     <div className="pt-3 border-t border-slate-200/70 flex items-end justify-between">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Projected CGPA</span>
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                          Projected CGPA
+                        </span>
                         <span className="text-2xl font-black text-slate-900">
-                          {liveComparison.isReady ? liveComparison.retakeProjected.toFixed(3) : '—'}
+                          {liveComparison.isReady ? liveComparison.retakeProjected.toFixed(3) : "—"}
                         </span>
                       </div>
                       <span className="text-xs font-black text-teal-700">
-                        {liveComparison.isReady ? `+${liveComparison.retakeGain.toFixed(3)} lift` : 'Waiting for input'}
+                        {liveComparison.isReady
+                          ? `+${liveComparison.retakeGain.toFixed(3)} lift`
+                          : "Waiting for input"}
                       </span>
                     </div>
                   </div>
@@ -1394,16 +1548,16 @@ export default function CgpaPage() {
                   {/* Option B: New Course Inputs */}
                   <div
                     className={`p-5 rounded-2xl border transition space-y-3 ${
-                      liveComparison.isReady && liveComparison.winner === 'New Course'
-                        ? 'bg-teal-50/40 border-teal-300 shadow-2xs'
-                        : 'bg-[#FAFBFD] border-slate-200/80'
+                      liveComparison.isReady && liveComparison.winner === "New Course"
+                        ? "bg-teal-50/40 border-teal-300 shadow-2xs"
+                        : "bg-[#FAFBFD] border-slate-200/80"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                         OPTION B • NEW COURSE
                       </span>
-                      {liveComparison.isReady && liveComparison.winner === 'New Course' && (
+                      {liveComparison.isReady && liveComparison.winner === "New Course" && (
                         <span className="text-[10px] font-black bg-slate-900 text-white px-2 py-0.5 rounded-md">
                           HIGHER ROI
                         </span>
@@ -1412,7 +1566,9 @@ export default function CgpaPage() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Course Code</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Course Code
+                        </label>
                         <input
                           type="text"
                           placeholder="e.g. CSE445"
@@ -1423,7 +1579,9 @@ export default function CgpaPage() {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-500 font-bold uppercase block">Credits</label>
+                        <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                          Credits
+                        </label>
                         <input
                           type="number"
                           min="1"
@@ -1438,7 +1596,9 @@ export default function CgpaPage() {
                     </div>
 
                     <div>
-                      <label className="text-[10px] text-slate-500 font-bold uppercase block">Expected Grade</label>
+                      <label className="text-[10px] text-slate-500 font-bold uppercase block">
+                        Expected Grade
+                      </label>
                       <select
                         value={cmpNewGrade}
                         onChange={(e) => setCmpNewGrade(e.target.value)}
@@ -1456,23 +1616,27 @@ export default function CgpaPage() {
 
                     <div className="pt-3 border-t border-slate-200/70 flex items-end justify-between">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Projected CGPA</span>
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                          Projected CGPA
+                        </span>
                         <span className="text-2xl font-black text-slate-900">
-                          {liveComparison.isReady ? liveComparison.newCourseProjected.toFixed(3) : '—'}
+                          {liveComparison.isReady
+                            ? liveComparison.newCourseProjected.toFixed(3)
+                            : "—"}
                         </span>
                       </div>
                       <span
                         className={`text-xs font-black ${
                           !liveComparison.isReady
-                            ? 'text-slate-400'
+                            ? "text-slate-400"
                             : liveComparison.newCourseGain >= 0
-                            ? 'text-slate-700'
-                            : 'text-rose-600'
+                              ? "text-slate-700"
+                              : "text-rose-600"
                         }`}
                       >
                         {liveComparison.isReady
-                          ? `${liveComparison.newCourseGain >= 0 ? '+' : ''}${liveComparison.newCourseGain.toFixed(3)} lift`
-                          : 'Waiting for input'}
+                          ? `${liveComparison.newCourseGain >= 0 ? "+" : ""}${liveComparison.newCourseGain.toFixed(3)} lift`
+                          : "Waiting for input"}
                       </span>
                     </div>
                   </div>
@@ -1483,19 +1647,45 @@ export default function CgpaPage() {
                   <div className="text-xs text-slate-700 leading-relaxed">
                     <strong className="text-slate-900 font-black">Verdict: </strong>
                     {totalCredits === 0 ? (
-                      <span>Set your Fast Baseline Setup or add past attempts first to compare CGPA lift.</span>
-                    ) : !liveComparison.isReady ? (
-                      <span>Fill in both Option A (Retake) and Option B (New Course) to compute the mathematical winner.</span>
-                    ) : liveComparison.winner === 'Retake' ? (
                       <span>
-                        Retaking <strong className="text-teal-700">{cmpRetakeCode.trim().toUpperCase() || 'Option A'}</strong> beats taking <strong className="text-slate-900">{cmpNewCode.trim().toUpperCase() || 'Option B'}</strong> by{' '}
-                        <strong className="text-teal-700">+{liveComparison.diff.toFixed(3)} CGPA</strong>
-                        {liveComparison.multiplier ? ` (${liveComparison.multiplier}x stronger impact)` : ''}.
+                        Set your Fast Baseline Setup or add past attempts first to compare CGPA
+                        lift.
                       </span>
-                    ) : liveComparison.winner === 'New Course' ? (
+                    ) : !liveComparison.isReady ? (
                       <span>
-                        Taking new course <strong className="text-slate-900">{cmpNewCode.trim().toUpperCase() || 'Option B'}</strong> beats retaking by{' '}
-                        <strong className="text-teal-700">+{liveComparison.diff.toFixed(3)} CGPA</strong>.
+                        Fill in both Option A (Retake) and Option B (New Course) to compute the
+                        mathematical winner.
+                      </span>
+                    ) : liveComparison.winner === "Retake" ? (
+                      <span>
+                        Retaking{" "}
+                        <strong className="text-teal-700">
+                          {cmpRetakeCode.trim().toUpperCase() || "Option A"}
+                        </strong>{" "}
+                        beats taking{" "}
+                        <strong className="text-slate-900">
+                          {cmpNewCode.trim().toUpperCase() || "Option B"}
+                        </strong>{" "}
+                        by{" "}
+                        <strong className="text-teal-700">
+                          +{liveComparison.diff.toFixed(3)} CGPA
+                        </strong>
+                        {liveComparison.multiplier
+                          ? ` (${liveComparison.multiplier}x stronger impact)`
+                          : ""}
+                        .
+                      </span>
+                    ) : liveComparison.winner === "New Course" ? (
+                      <span>
+                        Taking new course{" "}
+                        <strong className="text-slate-900">
+                          {cmpNewCode.trim().toUpperCase() || "Option B"}
+                        </strong>{" "}
+                        beats retaking by{" "}
+                        <strong className="text-teal-700">
+                          +{liveComparison.diff.toFixed(3)} CGPA
+                        </strong>
+                        .
                       </span>
                     ) : (
                       <span>Both options yield the exact same CGPA impact.</span>
@@ -1534,12 +1724,20 @@ export default function CgpaPage() {
 
               <div className="mt-4 bg-[#FAFBFD] border border-slate-200/80 p-4 rounded-2xl grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Retake Wins</span>
-                  <span className="text-base font-black text-teal-600">{comparisonSummary.retakeWins}</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                    Retake Wins
+                  </span>
+                  <span className="text-base font-black text-teal-600">
+                    {comparisonSummary.retakeWins}
+                  </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">New Course Wins</span>
-                  <span className="text-base font-black text-slate-900">{comparisonSummary.newCourseWins}</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                    New Course Wins
+                  </span>
+                  <span className="text-base font-black text-slate-900">
+                    {comparisonSummary.newCourseWins}
+                  </span>
                 </div>
               </div>
 
@@ -1552,7 +1750,7 @@ export default function CgpaPage() {
 
                 {retakeComparisons.length === 0 ? (
                   <div className="py-8 px-3 text-center text-slate-400 text-xs bg-[#FAFBFD] rounded-2xl border border-dashed border-slate-200">
-                    No comparisons saved yet. Fill Option A and Option B on the left and click{' '}
+                    No comparisons saved yet. Fill Option A and Option B on the left and click{" "}
                     <strong className="text-slate-700">+ Save Comparison</strong>.
                   </div>
                 ) : (
@@ -1564,27 +1762,33 @@ export default function CgpaPage() {
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black text-slate-900">{cmp.retake_course_code}</span>
+                            <span className="text-xs font-black text-slate-900">
+                              {cmp.retake_course_code}
+                            </span>
                             <span className="text-[10px] text-slate-400 font-bold">vs</span>
-                            <span className="text-xs font-black text-slate-800">{cmp.new_course_code}</span>
+                            <span className="text-xs font-black text-slate-800">
+                              {cmp.new_course_code}
+                            </span>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                cmp.winner === 'Retake'
-                                  ? 'bg-teal-50 text-teal-800 border-teal-200/80'
-                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                                cmp.winner === "Retake"
+                                  ? "bg-teal-50 text-teal-800 border-teal-200/80"
+                                  : "bg-slate-100 text-slate-700 border-slate-200"
                               }`}
                             >
                               {cmp.winner}
                             </span>
                           </div>
                           <span className="block text-[10px] text-slate-500 font-medium">
-                            Retake ({cmp.retake_credits} Cr): {cmp.retake_current_grade} → {cmp.retake_target_grade}
+                            Retake ({cmp.retake_credits} Cr): {cmp.retake_current_grade} →{" "}
+                            {cmp.retake_target_grade}
                           </span>
                           <span className="block text-[10px] text-slate-500 font-medium">
                             New ({cmp.new_credits} Cr): Expected {cmp.new_expected_grade}
                           </span>
                           <span className="block text-[10px] font-mono font-bold text-teal-700">
-                            +{Number(cmp.retake_gain).toFixed(3)} vs {Number(cmp.new_course_gain) >= 0 ? '+' : ''}
+                            +{Number(cmp.retake_gain).toFixed(3)} vs{" "}
+                            {Number(cmp.new_course_gain) >= 0 ? "+" : ""}
                             {Number(cmp.new_course_gain).toFixed(3)} CGPA
                           </span>
                         </div>
@@ -1611,14 +1815,25 @@ export default function CgpaPage() {
               </span>
               <h3 className="text-sm font-black text-slate-900 mt-0.5">Grading & Retake Rules</h3>
               <ul className="mt-3 space-y-2 text-[11px] text-slate-600 font-medium leading-relaxed">
-                <li>• Retakes are allowed only while the best grade is below <strong className="text-slate-800">B+ (3.30)</strong>.</li>
-                <li>• Only the <strong className="text-slate-800">best grade</strong> counts; course credits are counted once.</li>
-                <li>• <strong className="text-slate-800">F (0.0)</strong> counts in CGPA but earns 0 graduation credits.</li>
-                <li>• <strong className="text-slate-800">I / W</strong> grades are excluded and never block a retake.</li>
+                <li>
+                  • Retakes are allowed only while the best grade is below{" "}
+                  <strong className="text-slate-800">B+ (3.30)</strong>.
+                </li>
+                <li>
+                  • Only the <strong className="text-slate-800">best grade</strong> counts; course
+                  credits are counted once.
+                </li>
+                <li>
+                  • <strong className="text-slate-800">F (0.0)</strong> counts in CGPA but earns 0
+                  graduation credits.
+                </li>
+                <li>
+                  • <strong className="text-slate-800">I / W</strong> grades are excluded and never
+                  block a retake.
+                </li>
               </ul>
             </div>
           </div>
-
         </div>
       )}
 
@@ -1628,7 +1843,12 @@ export default function CgpaPage() {
           <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-sm p-6 shadow-xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-black text-slate-900">⚡ Fast Baseline Setup</h3>
-              <button onClick={() => setIsBaselineModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+              <button
+                onClick={() => setIsBaselineModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleSaveBaseline} className="mt-4 space-y-4">
@@ -1640,11 +1860,13 @@ export default function CgpaPage() {
                   pattern="[0-9]*"
                   placeholder="e.g. 96"
                   value={baseCreditsInput}
-                  onChange={(e) => setBaseCreditsInput(e.target.value.replace(/[^0-9]/g, ''))}
+                  onChange={(e) => setBaseCreditsInput(e.target.value.replace(/[^0-9]/g, ""))}
                   className="w-full bg-[#FAFBFD] border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 mt-1.5 focus:outline-none focus:border-teal-600 font-bold"
                   required
                 />
-                <span className="text-[11px] text-slate-400 mt-1 block font-medium">Total credits completed up to previous semester.</span>
+                <span className="text-[11px] text-slate-400 mt-1 block font-medium">
+                  Total credits completed up to previous semester.
+                </span>
               </div>
 
               <div>
@@ -1656,14 +1878,16 @@ export default function CgpaPage() {
                   value={baseCgpaInput}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                    if (val === "" || /^\d*\.?\d*$/.test(val)) {
                       setBaseCgpaInput(val);
                     }
                   }}
                   className="w-full bg-[#FAFBFD] border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 mt-1.5 focus:outline-none focus:border-teal-600 font-bold"
                   required
                 />
-                <span className="text-[11px] text-slate-400 mt-1 block font-medium">Your recorded cumulative GPA.</span>
+                <span className="text-[11px] text-slate-400 mt-1 block font-medium">
+                  Your recorded cumulative GPA.
+                </span>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -1692,7 +1916,12 @@ export default function CgpaPage() {
           <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-md p-6 shadow-xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-black text-slate-900">Add Academic Attempt</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleAddAttempt} className="mt-4 space-y-4">
@@ -1727,8 +1956,10 @@ export default function CgpaPage() {
                     onChange={(e) => setGrade(e.target.value)}
                     className="w-full bg-[#FAFBFD] border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 mt-1 focus:outline-none focus:border-teal-600 font-semibold"
                   >
-                    {Object.keys(gradePoints).map(g => (
-                      <option key={g} value={g}>{g} ({gradePoints[g]})</option>
+                    {Object.keys(gradePoints).map((g) => (
+                      <option key={g} value={g}>
+                        {g} ({gradePoints[g]})
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1763,8 +1994,10 @@ export default function CgpaPage() {
                     onChange={(e) => setTerm(e.target.value)}
                     className="w-full bg-[#FAFBFD] border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 mt-1 focus:outline-none focus:border-teal-600 font-semibold"
                   >
-                    {allTerms.map(t => (
-                      <option key={t} value={t}>{t}</option>
+                    {allTerms.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1795,8 +2028,15 @@ export default function CgpaPage() {
         <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-md p-6 shadow-xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-black text-slate-900">Enroll In {formatTerm(activeTerm)}</h3>
-              <button onClick={() => setIsEnrollModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+              <h3 className="text-base font-black text-slate-900">
+                Enroll In {formatTerm(activeTerm)}
+              </h3>
+              <button
+                onClick={() => setIsEnrollModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleEnrollCourse} className="mt-4 space-y-4">
@@ -1905,7 +2145,12 @@ export default function CgpaPage() {
           <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-sm p-6 shadow-xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-black text-slate-900">Add Custom Semester</h3>
-              <button onClick={() => setIsCustomTermModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+              <button
+                onClick={() => setIsCustomTermModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleCreateCustomTerm} className="mt-4 space-y-4">
@@ -1920,7 +2165,9 @@ export default function CgpaPage() {
                   autoFocus
                   required
                 />
-                <p className="text-[11px] text-slate-400 mt-1 font-medium">This will be added to your active semester options list.</p>
+                <p className="text-[11px] text-slate-400 mt-1 font-medium">
+                  This will be added to your active semester options list.
+                </p>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -1942,7 +2189,6 @@ export default function CgpaPage() {
           </div>
         </div>
       )}
-
     </div>
   );
 }
