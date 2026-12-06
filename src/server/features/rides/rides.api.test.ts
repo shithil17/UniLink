@@ -42,8 +42,8 @@ async function createActor(
 ): Promise<Actor> {
   const user = await createTestUser(db(), { role: "student" });
   const token = await createTestSession(db(), user.id);
-  const res = await call("GET", "/users", { token, rideUserId: 0 });
-  const rideUserId = res.json[0].id as number;
+  const res = await call("GET", "/me", { token, rideUserId: 0 });
+  const rideUserId = res.json.id as number;
   await env.DB.prepare("UPDATE ride_users SET phone = ? WHERE id = ?")
     .bind(phone, rideUserId)
     .run();
@@ -94,12 +94,12 @@ beforeEach(async () => {
   });
 });
 
-describe("rides API: identity and seed data", () => {
-  it("lists the signed-in student's profile", async () => {
-    const res = await call("GET", "/users", TANVIR);
+describe("rides API: identity", () => {
+  it("returns the signed-in student's profile", async () => {
+    const res = await call("GET", "/me", TANVIR);
     expect(res.status).toBe(200);
-    expect(res.json).toHaveLength(1);
-    expect(res.json[0]).toHaveProperty("phone", "01700000001");
+    expect(res.json).toHaveProperty("id", TANVIR.rideUserId);
+    expect(res.json).toHaveProperty("phone", "01700000001");
   });
 
   it("rejects calls when signed out", async () => {

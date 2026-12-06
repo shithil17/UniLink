@@ -1,24 +1,15 @@
 /**
- * FRONTEND / SESSION: which pre-seeded student is "logged in", and Passenger vs Driver mode.
- * Both are remembered in localStorage so a refresh keeps you where you were.
- * Swap this for real auth later: `active` should come from the signed-in user instead.
+ * FRONTEND / SESSION: the signed-in student's ride profile, and Passenger vs Driver mode.
+ * Mode and per-user hidden/dismissed lists are remembered in localStorage so a refresh keeps you
+ * where you were.
  */
 import { useQuery } from "@tanstack/react-query";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Profile } from "../../../shared/schemas/rides";
 import { ridesApi } from "./api";
 
 export type RideMode = "passenger" | "driver";
 
-const USER_KEY = "unilink-rides-user";
 const MODE_KEY = "unilink-rides-mode";
 const hiddenKey = (userId: number) => `unilink-rides-hidden-${userId}`;
 const dismissedKey = (userId: number) => `unilink-rides-dismissed-${userId}`;
@@ -47,11 +38,9 @@ function readIds(key: string): number[] {
 }
 
 interface RideSession {
-  profiles: Profile[];
   active: Profile | null;
   loading: boolean;
   failed: boolean;
-  setActiveId: (id: number) => void;
   mode: RideMode;
   setMode: (m: RideMode) => void;
   /** Requests this driver tapped Decline on (hidden for them only; nothing is sent to the server). */
@@ -65,22 +54,16 @@ interface RideSession {
 const Ctx = createContext<RideSession | null>(null);
 
 export function RideSessionProvider({ children }: { children: ReactNode }) {
-  const users = useQuery({
-    queryKey: ["rides", "users"],
-    queryFn: ridesApi.users,
+  const me = useQuery({
+    queryKey: ["rides", "me"],
+    queryFn: ridesApi.me,
     staleTime: 60_000,
-  });
-  const profiles = useMemo(() => users.data ?? [], [users.data]);
-
-  const [activeId, setActiveIdState] = useState<number | null>(() => {
-    const n = Number(read(USER_KEY));
-    return Number.isInteger(n) && n > 0 ? n : null;
   });
   const [mode, setModeState] = useState<RideMode>(() =>
     read(MODE_KEY) === "driver" ? "driver" : "passenger",
   );
 
-  const active = profiles.find((p) => p.id === activeId) ?? profiles[0] ?? null;
+  const active = me.data ?? null;
 
   const [hiddenRequests, setHidden] = useState<number[]>([]);
   const [dismissedTrips, setDismissed] = useState<number[]>([]);
@@ -91,10 +74,6 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
     setDismissed(readIds(dismissedKey(activeUserId)));
   }, [activeUserId]);
 
-  const setActiveId = useCallback((id: number) => {
-    setActiveIdState(id);
-    write(USER_KEY, String(id));
-  }, []);
   const setMode = useCallback((m: RideMode) => {
     setModeState(m);
     write(MODE_KEY, m);
@@ -123,11 +102,9 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value: RideSession = {
-    profiles,
     active,
-    loading: users.isPending,
-    failed: users.isError,
-    setActiveId,
+    loading: me.isPending,
+    failed: me.isError,
     mode,
     setMode,
     hiddenRequests,

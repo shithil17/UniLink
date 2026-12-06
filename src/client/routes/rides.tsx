@@ -63,22 +63,18 @@ function RidesBody() {
         <div className="mx-auto max-w-xl">
           <RidesHeader />
           {loading ? (
-            <p className="py-10 text-center text-sm text-ride-muted">Loading student profiles…</p>
+            <p className="py-10 text-center text-sm text-ride-muted">Loading your ride profile…</p>
           ) : (
             <div className="rounded-2xl border border-ride-warn-line bg-ride-warn-bg p-4 text-sm text-ride-warn-ink">
-              <p className="font-bold">Could not load student profiles.</p>
-              <p className="mt-1 text-xs">
-                The database may not be set up yet. Stop the server and run <code>pnpm dev</code>{" "}
-                again (it creates and seeds the local database automatically), or run{" "}
-                <code>pnpm db:setup</code>.
-              </p>
+              <p className="font-bold">Could not load your ride profile.</p>
+              <p className="mt-1 text-xs">Check your connection and reload the page.</p>
             </div>
           )}
         </div>
       </div>
     );
   }
-  // `key` resets all per-student screen state when you switch profile.
+  // `key` resets all per-student screen state when the signed-in student changes.
   return <Workspace key={active.id} user={active} />;
 }
 

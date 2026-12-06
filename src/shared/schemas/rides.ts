@@ -184,12 +184,9 @@ export const messageView = z.object({
 });
 
 export const okView = z.object({ ok: z.literal(true) });
-export const tripRefView = z.object({ ok: z.literal(true), rideId: z.number() });
 
 export type Profile = z.infer<typeof profileView>;
 export type RequestView = z.infer<typeof requestView>;
-export type BidView = z.infer<typeof bidView>;
-export type MyBidView = z.infer<typeof myBidView>;
 export type OfferView = z.infer<typeof offerView>;
 export type TripView = z.infer<typeof tripView>;
 export type MessageView = z.infer<typeof messageView>;

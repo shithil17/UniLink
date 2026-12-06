@@ -1,5 +1,3 @@
--- The earlier prototype `rides` table (seat-listing stub) is replaced by the confirmed-trips table below.
-DROP TABLE IF EXISTS `rides`;--> statement-breakpoint
 CREATE TABLE `ride_bids` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`request_id` integer NOT NULL,

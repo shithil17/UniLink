@@ -5,8 +5,6 @@ import { rideUsers } from "../../db/schema";
 import type { SessionUser } from "../../middleware/types";
 import { createRidesRepo, RideError, type RidesRepo } from "../../repos/rides";
 
-export const RIDE_USER_HEADER = "x-ride-user";
-
 export type RideEnv = {
   Bindings: Env;
   Variables: { user: SessionUser | null; userId: number; repo: RidesRepo };

@@ -1,7 +1,7 @@
 /**
  * FRONTEND / API: typed fetchers for /api/rides/*.
- * Every call sends the active student's id in the X-Ride-User header (the backend's identity seam)
- * and validates the response with the shared Zod schemas.
+ * The server identifies the student from the session cookie; every response is validated with the
+ * shared Zod schemas.
  */
 import { z } from "zod";
 import { ApiError, OfflineError } from "@/lib/api";
@@ -28,7 +28,6 @@ const rideIdResult = z.object({ ok: z.literal(true), rideId: z.number() });
 async function call<T extends z.ZodType>(
   method: "GET" | "POST" | "PATCH",
   path: string,
-  userId: number | null,
   schema: T,
   body?: unknown,
 ): Promise<z.infer<T>> {
@@ -38,7 +37,6 @@ async function call<T extends z.ZodType>(
       method,
       headers: {
         accept: "application/json",
-        ...(userId === null ? {} : { "x-ride-user": String(userId) }),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -53,43 +51,41 @@ async function call<T extends z.ZodType>(
 }
 
 export const ridesApi = {
-  // profiles
-  users: () => call("GET", "/users", null, z.array(profileView)),
-  updateVehicle: (u: number, input: z.infer<typeof updateVehicleInput>) =>
-    call("PATCH", "/me/vehicle", u, profileView, input),
+  // profile
+  me: () => call("GET", "/me", profileView),
+  updateVehicle: (input: z.infer<typeof updateVehicleInput>) =>
+    call("PATCH", "/me/vehicle", profileView, input),
 
   // passenger
-  createRequest: (u: number, input: z.input<typeof createRequestInput>) =>
-    call("POST", "/requests", u, idResult, input),
-  myRequest: (u: number) => call("GET", "/requests/mine", u, requestView.nullable()),
-  cancelRequest: (u: number, id: number) => call("POST", `/requests/${id}/cancel`, u, okView),
-  acceptBid: (u: number, bidId: number) => call("POST", `/bids/${bidId}/accept`, u, rideIdResult),
-  declineBid: (u: number, bidId: number) => call("POST", `/bids/${bidId}/decline`, u, okView),
+  createRequest: (input: z.input<typeof createRequestInput>) =>
+    call("POST", "/requests", idResult, input),
+  myRequest: () => call("GET", "/requests/mine", requestView.nullable()),
+  cancelRequest: (id: number) => call("POST", `/requests/${id}/cancel`, okView),
+  acceptBid: (bidId: number) => call("POST", `/bids/${bidId}/accept`, rideIdResult),
+  declineBid: (bidId: number) => call("POST", `/bids/${bidId}/decline`, okView),
 
   // driver
-  openRequests: (u: number, type?: RideType) =>
-    call("GET", `/requests/open${type ? `?type=${type}` : ""}`, u, z.array(requestView)),
-  acceptRequest: (u: number, id: number) => call("POST", `/requests/${id}/accept`, u, rideIdResult),
-  placeBid: (u: number, id: number, input: z.input<typeof createBidInput>) =>
-    call("POST", `/requests/${id}/bids`, u, idResult, input),
-  myBids: (u: number) => call("GET", "/bids/mine", u, z.array(myBidView)),
+  openRequests: (type?: RideType) =>
+    call("GET", `/requests/open${type ? `?type=${type}` : ""}`, z.array(requestView)),
+  acceptRequest: (id: number) => call("POST", `/requests/${id}/accept`, rideIdResult),
+  placeBid: (id: number, input: z.input<typeof createBidInput>) =>
+    call("POST", `/requests/${id}/bids`, idResult, input),
+  myBids: () => call("GET", "/bids/mine", z.array(myBidView)),
 
   // offers
-  offers: (u: number, mine: boolean) =>
-    call("GET", `/offers${mine ? "?mine=1" : ""}`, u, z.array(offerView)),
-  createOffer: (u: number, input: z.input<typeof createOfferInput>) =>
-    call("POST", "/offers", u, idResult, input),
-  cancelOffer: (u: number, id: number) => call("POST", `/offers/${id}/cancel`, u, okView),
-  bookSeat: (u: number, id: number) => call("POST", `/offers/${id}/book`, u, rideIdResult),
+  offers: (mine: boolean) => call("GET", `/offers${mine ? "?mine=1" : ""}`, z.array(offerView)),
+  createOffer: (input: z.input<typeof createOfferInput>) =>
+    call("POST", "/offers", idResult, input),
+  cancelOffer: (id: number) => call("POST", `/offers/${id}/cancel`, okView),
+  bookSeat: (id: number) => call("POST", `/offers/${id}/book`, rideIdResult),
 
   // trips + chat
-  currentTrips: (u: number) => call("GET", "/trips/current", u, z.array(tripView)),
-  setTripStatus: (u: number, id: number, status: z.infer<typeof tripStatusInput>["status"]) =>
-    call("POST", `/trips/${id}/status`, u, okView, { status }),
-  rateTrip: (u: number, id: number, rating: number) =>
-    call("POST", `/trips/${id}/rate`, u, okView, { rating }),
-  messages: (u: number, tripId: number, after: number) =>
-    call("GET", `/trips/${tripId}/messages?after=${after}`, u, z.array(messageView)),
-  sendMessage: (u: number, tripId: number, body: z.infer<typeof sendMessageInput>["body"]) =>
-    call("POST", `/trips/${tripId}/messages`, u, messageView, { body }),
+  currentTrips: () => call("GET", "/trips/current", z.array(tripView)),
+  setTripStatus: (id: number, status: z.infer<typeof tripStatusInput>["status"]) =>
+    call("POST", `/trips/${id}/status`, okView, { status }),
+  rateTrip: (id: number, rating: number) => call("POST", `/trips/${id}/rate`, okView, { rating }),
+  messages: (tripId: number, after: number) =>
+    call("GET", `/trips/${tripId}/messages?after=${after}`, z.array(messageView)),
+  sendMessage: (tripId: number, body: z.infer<typeof sendMessageInput>["body"]) =>
+    call("POST", `/trips/${tripId}/messages`, messageView, { body }),
 };

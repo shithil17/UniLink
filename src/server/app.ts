@@ -29,9 +29,7 @@ export const app = new Hono<AppEnv>()
   .route("/push", pushRoutes)
   .route("/reports", reportRoutes)
   .route("/resources", resourceRoutes)
-  .route("/resources", resourceRoutes)
   .route("/rides", ridesRoutes)
-  .route("/mod", modRoutes)
   .route("/mod", modRoutes)
   .route("/admin", adminRoutes);
 

@@ -179,11 +179,6 @@ export function createRidesRepo(d1: D1Database) {
 
   // ------------------------------------------------------------ users
 
-  async function listProfiles() {
-    const rows = await db.select().from(rideUsers).orderBy(asc(rideUsers.id));
-    return rows.map(profileOf);
-  }
-
   async function getProfile(id: number) {
     const [u] = await db.select().from(rideUsers).where(eq(rideUsers.id, id)).limit(1);
     return u ? profileOf(u) : null;
@@ -831,7 +826,6 @@ export function createRidesRepo(d1: D1Database) {
   }
 
   return {
-    listProfiles,
     getProfile,
     updateVehicle,
     createRequest,

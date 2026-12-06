@@ -12,7 +12,7 @@ import {
 /**
  * DATABASE: Rides & Bus module (6 tables).
  *
- *   ride_users      pre-seeded student profiles (passenger and/or driver)
+ *   ride_users      ride profile per signed-in student (passenger and/or driver)
  *   ride_requests   passenger demand ("I need a ride, I offer ৳X")
  *   ride_bids       driver counter-fares on a request
  *   ride_offers     proactive driver supply (seat sharing)
@@ -20,8 +20,8 @@ import {
  *   ride_messages   in-trip chat
  *
  * Times are UTC epoch ms. Money is whole BDT (integer). Coordinates are WGS84 degrees.
- * `ride_users` is separate from the auth `users` table on purpose: the rides module runs on
- * pre-seeded profiles until real auth is wired in (see src/server/features/rides/identity.ts).
+ * `ride_users` is separate from the auth `users` table on purpose: a profile is created on first
+ * use from the session user (see src/server/features/rides/identity.ts).
  */
 
 export const rideUsers = sqliteTable("ride_users", {

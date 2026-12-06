@@ -1,7 +1,7 @@
 /**
  * BACKEND / HTTP: Rides & Bus API, mounted at /api/rides (see src/server/app.ts).
  * Handlers only validate input (shared Zod schemas) and call the repo; SQL is in repos/rides.ts.
- * Every route acts as the student named in the X-Ride-User header (see identity.ts).
+ * Every route acts as the signed-in student, resolved from the session (see identity.ts).
  */
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -51,13 +51,8 @@ export const ridesRoutes = new Hono<RideEnv>()
     return c.json({ error: "server_error", message: "Something went wrong. Try again." }, 500);
   })
 
-  // Profile switcher list needs no identity: it is how you pick one.
   .use("*", withRideUser)
 
-  .get("/users", async (c) => {
-    const me = await c.var.repo.getProfile(c.var.userId);
-    return c.json(me ? [me] : []);
-  })
   // ---------------------------------------------------------------- me
   .get("/me", async (c) => c.json(await c.var.repo.getProfile(c.var.userId)))
   .patch(
