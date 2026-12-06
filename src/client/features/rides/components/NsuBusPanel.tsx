@@ -4,11 +4,26 @@ import { Bus, MapPin } from "lucide-react";
 export const NSU_BUS_PORTAL_URL = "https://transport.northsouth.edu/stoppage";
 
 const NSU_BUS_ROUTES = [
-  { name: "Route 1: Uttara & Airport", stoppages: "Uttara House Building, Azampur, Airport, Khilkhet" },
-  { name: "Route 2: Mirpur & Farmgate", stoppages: "Mirpur 10, Kazipara, Shewrapara, Agargaon, Farmgate" },
-  { name: "Route 3: Dhanmondi & Mohammadpur", stoppages: "Dhanmondi 27, Asad Gate, Mohammadpur Bus Stand, Shyamoli" },
-  { name: "Route 4: Old Dhaka & Azimpur", stoppages: "Azimpur, Palashi, Chankharpul, Kakrail, Malibagh" },
-  { name: "Route 5: Gazipur & Tongi", stoppages: "Gazipur Chowrasta, Board Bazar, Cherag Ali, Tongi Station" },
+  {
+    name: "Route 1: Uttara & Airport",
+    stoppages: "Uttara House Building, Azampur, Airport, Khilkhet",
+  },
+  {
+    name: "Route 2: Mirpur & Farmgate",
+    stoppages: "Mirpur 10, Kazipara, Shewrapara, Agargaon, Farmgate",
+  },
+  {
+    name: "Route 3: Dhanmondi & Mohammadpur",
+    stoppages: "Dhanmondi 27, Asad Gate, Mohammadpur Bus Stand, Shyamoli",
+  },
+  {
+    name: "Route 4: Old Dhaka & Azimpur",
+    stoppages: "Azimpur, Palashi, Chankharpul, Kakrail, Malibagh",
+  },
+  {
+    name: "Route 5: Gazipur & Tongi",
+    stoppages: "Gazipur Chowrasta, Board Bazar, Cherag Ali, Tongi Station",
+  },
 ];
 
 export function NsuBusPanel() {
@@ -18,7 +33,9 @@ export function NsuBusPanel() {
         <span className="flex items-center gap-1.5 text-xs font-bold text-ride-ink">
           <Bus className="h-4 w-4 text-ride-coral" /> NSU Bus Routes &amp; Stoppages
         </span>
-        <span className="rounded-full bg-ride-coral/10 px-2 py-0.5 text-[10px] font-bold text-ride-coral">Official</span>
+        <span className="rounded-full bg-ride-coral/10 px-2 py-0.5 text-[10px] font-bold text-ride-coral">
+          Official
+        </span>
       </div>
       <div className="max-h-48 space-y-2 overflow-y-auto pr-1 text-xs">
         {NSU_BUS_ROUTES.map((route) => (

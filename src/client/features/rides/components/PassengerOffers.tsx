@@ -13,7 +13,9 @@ export function PassengerOffers({ userId }: { userId: number }) {
     <section className={cardClass} aria-label="Shared ride offers">
       <div>
         <SectionTitle>Rides heading your way</SectionTitle>
-        <p className="mt-1 text-xs text-ride-muted">Drivers going your direction share seats and split the cost. Book one tap, no bidding.</p>
+        <p className="mt-1 text-xs text-ride-muted">
+          Drivers going your direction share seats and split the cost. Book one tap, no bidding.
+        </p>
       </div>
       {list.map((o) => (
         <OfferCard
@@ -21,7 +23,12 @@ export function PassengerOffers({ userId }: { userId: number }) {
           offer={o}
           showDriver
           action={
-            <button type="button" disabled={bookSeat.isPending} onClick={() => bookSeat.mutate(o.id)} className={primaryBtn}>
+            <button
+              type="button"
+              disabled={bookSeat.isPending}
+              onClick={() => bookSeat.mutate(o.id)}
+              className={primaryBtn}
+            >
               Book a seat · ৳{o.perSeatFareBdt}
             </button>
           }

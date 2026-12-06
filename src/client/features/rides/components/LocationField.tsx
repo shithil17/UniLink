@@ -131,7 +131,9 @@ export function LocationField({ label, place, onChange, placeholder }: Props) {
         )}
       </div>
       {unresolved && !focused && (
-        <p className="mt-1 text-[11px] font-semibold text-ride-coral">Pick a suggestion or tap the map.</p>
+        <p className="mt-1 text-[11px] font-semibold text-ride-coral">
+          Pick a suggestion or tap the map.
+        </p>
       )}
       {focused && (allMatches.length > 0 || searching) && (
         <ul className="absolute z-[1100] mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-ride-line bg-ride-card py-1 shadow-lg">

@@ -192,3 +192,21 @@ export const limits = {
     cooldownMs: HOUR,
   },
 } as const;
+export const rideLimits = {
+  // ceiling: an "I want a ride now" request with no taker stops showing to drivers after this. Revisit if students say requests vanish too fast.
+  nowRequestTtlMs: 45 * MINUTE,
+  // ceiling: a scheduled request stays open this long past its pickup time before expiring.
+  scheduledGraceMs: 30 * MINUTE,
+  // ceiling: a driver can carry this many shared-ride passengers at once. Bike and car rides are one at a time.
+  sharedPassengerCap: 3,
+  // ceiling: an offer must depart at least this far ahead of "now" to be listed (small slack for clock drift).
+  offerPastSlackMs: 5 * MINUTE,
+  // ceiling: the trip chat returns at most this many messages per poll. Revisit if trips get chattier.
+  chatPageSize: 200,
+  // ceiling: feeds return at most this many rows. Revisit with real traffic (D1 row-read limit).
+  feedSize: 50,
+  // ceiling: a driver/passenger sees recent trips only, so the history query stays small.
+  tripHistorySize: 10,
+  // ceiling: a completed or cancelled trip stays on screen this long so both sides see the outcome. Revisit if people miss the result.
+  finishedTripVisibleMs: 10 * MINUTE,
+} as const;

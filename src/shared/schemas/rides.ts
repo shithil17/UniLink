@@ -22,7 +22,13 @@ export const vehicleKind = z.enum(["bike", "car"]);
 export const requestStatus = z.enum(["pending", "matched", "cancelled", "expired"]);
 export const bidStatus = z.enum(["pending", "accepted", "declined"]);
 export const offerStatus = z.enum(["open", "full", "cancelled", "completed"]);
-export const tripStatus = z.enum(["matched", "driver_arriving", "in_progress", "completed", "cancelled"]);
+export const tripStatus = z.enum([
+  "matched",
+  "driver_arriving",
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
 
 export type RideType = z.infer<typeof rideType>;
 export type VehicleKind = z.infer<typeof vehicleKind>;
@@ -75,7 +81,9 @@ export const updateVehicleInput = z.object({
 export const tripStatusInput = z.object({
   status: z.enum(["driver_arriving", "in_progress", "completed", "cancelled"]),
 });
-
+export const rateTripInput = z.object({
+  rating: z.number().int().min(1).max(5),
+});
 export const sendMessageInput = z.object({
   body: z.string().trim().min(1).max(RIDE_MESSAGE_MAX),
 });

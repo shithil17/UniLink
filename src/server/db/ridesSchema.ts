@@ -124,7 +124,10 @@ export const rideOffers = sqliteTable(
     index("ride_offers_feed_idx").on(t.status, t.departureAt),
     index("ride_offers_driver_idx").on(t.driverId, t.status),
     // Seat counter: a single guarded UPDATE decrements it, the CHECK is the backstop.
-    check("ride_offers_seats_chk", sql`${t.seatsAvailable} >= 0 AND ${t.seatsAvailable} <= ${t.seatsTotal}`),
+    check(
+      "ride_offers_seats_chk",
+      sql`${t.seatsAvailable} >= 0 AND ${t.seatsAvailable} <= ${t.seatsTotal}`,
+    ),
   ],
 );
 

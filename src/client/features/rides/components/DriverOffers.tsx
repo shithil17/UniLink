@@ -1,12 +1,24 @@
-/**
+﻿/**
  * FRONTEND / DRIVER: publish a Ride Offer (seat sharing) and manage the ones already published.
  * Passengers see open offers on their screen and can book a seat at the per-seat fare.
  */
 import { Minus, Plus, Share2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { dhakaDate, dhakaToEpoch, roadKm, suggestFare, type Place } from "../../../../shared/rideGeo";
-import { RIDE_FARE_MAX, RIDE_FARE_MIN, RIDE_NOTE_MAX, RIDE_OFFER_MAX_SEATS, type Profile } from "../../../../shared/schemas/rides";
+import {
+  dhakaDate,
+  dhakaToEpoch,
+  roadKm,
+  suggestFare,
+  type Place,
+} from "../../../../shared/rideGeo";
+import {
+  RIDE_FARE_MAX,
+  RIDE_FARE_MIN,
+  RIDE_NOTE_MAX,
+  RIDE_OFFER_MAX_SEATS,
+  type Profile,
+} from "../../../../shared/schemas/rides";
 import { useOffers, useRideActions } from "../hooks";
 import { LocationField } from "./LocationField";
 import { OfferCard } from "./OfferCard";
@@ -87,21 +99,36 @@ export function DriverOffers({ user }: { user: Profile }) {
         <div>
           <p className="text-[10px] font-bold tracking-widest text-ride-coral">SHARE A RIDE</p>
           <h2 className="text-xl font-bold text-ride-ink">Your ride offers</h2>
-          <p className="mt-1 text-xs text-ride-muted">Heading somewhere? Publish it and let students book a seat.</p>
+          <p className="mt-1 text-xs text-ride-muted">
+            Heading somewhere? Publish it and let students book a seat.
+          </p>
         </div>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex shrink-0 items-center gap-1.5 rounded-xl bg-ride-ink px-3 py-2 text-xs font-bold text-white hover:bg-ride-ink-hover"
+          className="flex shrink-0 items-center gap-1.5 rounded-xl bg-ride-ink px-3 py-2 text-xs font-bold text-ride-card hover:bg-ride-ink-hover"
         >
           <Share2 className="h-4 w-4" /> {open ? "Close" : "Offer a ride"}
         </button>
       </div>
 
       {open && (
-        <form onSubmit={submit} className="space-y-3 rounded-2xl border border-ride-line bg-ride-bg p-3.5">
-          <LocationField label="From" place={origin} onChange={setOrigin} placeholder="Where do you start?" />
-          <LocationField label="To" place={destination} onChange={setDestination} placeholder="Where are you going?" />
+        <form
+          onSubmit={submit}
+          className="space-y-3 rounded-2xl border border-ride-line bg-ride-bg p-3.5"
+        >
+          <LocationField
+            label="From"
+            place={origin}
+            onChange={setOrigin}
+            placeholder="Where do you start?"
+          />
+          <LocationField
+            label="To"
+            place={destination}
+            onChange={setDestination}
+            placeholder="Where are you going?"
+          />
 
           <div className="flex rounded-xl bg-ride-chip p-1">
             {(
@@ -128,31 +155,52 @@ export function DriverOffers({ user }: { user: Profile }) {
                     key={label}
                     type="button"
                     onClick={() => setDay(i)}
-                    className={`rounded-xl border py-2 text-[11px] font-bold ${day === i ? "border-ride-ink bg-ride-ink text-white" : "border-ride-line bg-ride-card text-ride-muted"}`}
+                    className={`rounded-xl border py-2 text-[11px] font-bold ${day === i ? "border-ride-ink bg-ride-ink text-ride-card" : "border-ride-line bg-ride-card text-ride-muted"}`}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Departure time" className={inputClass + " w-28"} required />
+              <input
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                aria-label="Departure time"
+                className={inputClass + " w-28"}
+                required
+              />
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-ride-muted">Seats offered</label>
+              <label className="mb-1 block text-xs font-semibold text-ride-muted">
+                Seats offered
+              </label>
               <div className="flex items-center gap-2">
-                <button type="button" aria-label="Fewer seats" onClick={() => setSeats((s) => Math.max(1, s - 1))} className="flex h-10 w-10 items-center justify-center rounded-xl bg-ride-chip text-ride-ink">
+                <button
+                  type="button"
+                  aria-label="Fewer seats"
+                  onClick={() => setSeats((s) => Math.max(1, s - 1))}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-ride-chip text-ride-ink"
+                >
                   <Minus className="h-4 w-4" />
                 </button>
                 <span className="w-6 text-center text-sm font-bold text-ride-ink">{seats}</span>
-                <button type="button" aria-label="More seats" onClick={() => setSeats((s) => Math.min(maxSeats, s + 1))} className="flex h-10 w-10 items-center justify-center rounded-xl bg-ride-chip text-ride-ink">
+                <button
+                  type="button"
+                  aria-label="More seats"
+                  onClick={() => setSeats((s) => Math.min(maxSeats, s + 1))}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-ride-chip text-ride-ink"
+                >
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-ride-muted">Fare per seat (৳)</label>
+              <label className="mb-1 block text-xs font-semibold text-ride-muted">
+                Fare per seat (৳)
+              </label>
               <input
                 type="number"
                 inputMode="numeric"
@@ -165,10 +213,23 @@ export function DriverOffers({ user }: { user: Profile }) {
             </div>
           </div>
           <p className="text-[11px] text-ride-muted">
-            {km !== null ? `${km} km · suggested ৳${suggested} per seat` : "Pick a route to see a suggested fare."} Your {vehicle} fits up to {maxSeats} passenger{maxSeats > 1 ? "s" : ""}.
+            {km !== null
+              ? `${km} km · suggested ৳${suggested} per seat`
+              : "Pick a route to see a suggested fare."}{" "}
+            Your {vehicle} fits up to {maxSeats} passenger{maxSeats > 1 ? "s" : ""}.
           </p>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={RIDE_NOTE_MAX} placeholder="Optional note (e.g. leaving from Gate 2)" className={inputClass + " text-xs"} />
-          <button type="submit" disabled={actions.createOffer.isPending} className={primaryBtn + " py-3 text-sm"}>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={RIDE_NOTE_MAX}
+            placeholder="Optional note (e.g. leaving from Gate 2)"
+            className={inputClass + " text-xs"}
+          />
+          <button
+            type="submit"
+            disabled={actions.createOffer.isPending}
+            className={primaryBtn + " py-3 text-sm"}
+          >
             Publish ride offer
           </button>
         </form>
@@ -184,12 +245,18 @@ export function DriverOffers({ user }: { user: Profile }) {
               showDriver={false}
               action={
                 o.seatsAvailable === o.seatsTotal ? (
-                  <button type="button" disabled={actions.cancelOffer.isPending} onClick={() => actions.cancelOffer.mutate(o.id)} className={outlineBtn}>
+                  <button
+                    type="button"
+                    disabled={actions.cancelOffer.isPending}
+                    onClick={() => actions.cancelOffer.mutate(o.id)}
+                    className={outlineBtn}
+                  >
                     Cancel offer
                   </button>
                 ) : (
                   <p className="text-[11px] font-semibold text-ride-ok-ink">
-                    {o.seatsTotal - o.seatsAvailable} passenger(s) booked. Find them in your active trips above.
+                    {o.seatsTotal - o.seatsAvailable} passenger(s) booked. Find them in your active
+                    trips above.
                   </p>
                 )
               }

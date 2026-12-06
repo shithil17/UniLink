@@ -90,8 +90,13 @@ function useAction<A, R>(fn: (arg: A) => Promise<R>, success?: string) {
 export function useRideActions(userId: number) {
   const qc = useQueryClient();
   return {
-    createRequest: useAction((i: Parameters<typeof ridesApi.createRequest>[1]) => ridesApi.createRequest(userId, i)),
-    cancelRequest: useAction((id: number) => ridesApi.cancelRequest(userId, id), "Request cancelled"),
+    createRequest: useAction((i: Parameters<typeof ridesApi.createRequest>[1]) =>
+      ridesApi.createRequest(userId, i),
+    ),
+    cancelRequest: useAction(
+      (id: number) => ridesApi.cancelRequest(userId, id),
+      "Request cancelled",
+    ),
     acceptBid: useAction((bidId: number) => ridesApi.acceptBid(userId, bidId), "Ride confirmed!"),
     declineBid: useAction((bidId: number) => ridesApi.declineBid(userId, bidId)),
     acceptRequest: useAction((id: number) => ridesApi.acceptRequest(userId, id), "Ride confirmed!"),
@@ -100,17 +105,30 @@ export function useRideActions(userId: number) {
         ridesApi.placeBid(userId, a.id, { counterFareBdt: a.counterFareBdt, note: a.note }),
       "Counter-fare sent",
     ),
-    createOffer: useAction((i: Parameters<typeof ridesApi.createOffer>[1]) => ridesApi.createOffer(userId, i), "Ride offer published"),
+    createOffer: useAction(
+      (i: Parameters<typeof ridesApi.createOffer>[1]) => ridesApi.createOffer(userId, i),
+      "Ride offer published",
+    ),
     cancelOffer: useAction((id: number) => ridesApi.cancelOffer(userId, id), "Offer cancelled"),
     bookSeat: useAction((id: number) => ridesApi.bookSeat(userId, id), "Seat booked!"),
-    setTripStatus: useAction((a: { id: number; status: Parameters<typeof ridesApi.setTripStatus>[2] }) =>
-      ridesApi.setTripStatus(userId, a.id, a.status),
+    setTripStatus: useAction(
+      (a: { id: number; status: Parameters<typeof ridesApi.setTripStatus>[2] }) =>
+        ridesApi.setTripStatus(userId, a.id, a.status),
+    ),
+    rateTrip: useAction(
+      (a: { id: number; rating: number }) => ridesApi.rateTrip(userId, a.id, a.rating),
+      "Rating submitted!",
     ),
     sendMessage: useMutation({
-      mutationFn: (a: { tripId: number; body: string }) => ridesApi.sendMessage(userId, a.tripId, a.body),
-      onSuccess: (_m, a) => void qc.invalidateQueries({ queryKey: ["rides", userId, "messages", a.tripId] }),
+      mutationFn: (a: { tripId: number; body: string }) =>
+        ridesApi.sendMessage(userId, a.tripId, a.body),
+      onSuccess: (_m, a) =>
+        void qc.invalidateQueries({ queryKey: ["rides", userId, "messages", a.tripId] }),
       onError: (err) => toast.error(errorMessage(err)),
     }),
-    updateVehicle: useAction((i: Parameters<typeof ridesApi.updateVehicle>[1]) => ridesApi.updateVehicle(userId, i), "Vehicle saved"),
+    updateVehicle: useAction(
+      (i: Parameters<typeof ridesApi.updateVehicle>[1]) => ridesApi.updateVehicle(userId, i),
+      "Vehicle saved",
+    ),
   };
 }

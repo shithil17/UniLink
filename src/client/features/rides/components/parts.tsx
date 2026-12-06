@@ -1,4 +1,4 @@
-/** FRONTEND: tiny shared building blocks for the Rides screens. */
+﻿/** FRONTEND: tiny shared building blocks for the Rides screens. */
 import type { ReactNode } from "react";
 import { initials } from "../format";
 
@@ -18,7 +18,13 @@ export function Rating({ value }: { value: number }) {
   return <span className="text-[10px] font-semibold text-ride-muted">{value.toFixed(1)} ★</span>;
 }
 
-export function Pill({ children, tone = "coral" }: { children: ReactNode; tone?: "coral" | "warn" | "ok" | "muted" }) {
+export function Pill({
+  children,
+  tone = "coral",
+}: {
+  children: ReactNode;
+  tone?: "coral" | "warn" | "ok" | "muted";
+}) {
   const tones = {
     coral: "bg-ride-coral/10 text-ride-coral",
     warn: "bg-ride-warn-bg text-ride-warn-ink",
@@ -26,11 +32,21 @@ export function Pill({ children, tone = "coral" }: { children: ReactNode; tone?:
     muted: "bg-ride-chip text-ride-muted",
   } as const;
   return (
-    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${tones[tone]}`}>{children}</span>
+    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${tones[tone]}`}>
+      {children}
+    </span>
   );
 }
 
-export function RouteBox({ pickup, destination, extra }: { pickup: string; destination: string; extra?: ReactNode }) {
+export function RouteBox({
+  pickup,
+  destination,
+  extra,
+}: {
+  pickup: string;
+  destination: string;
+  extra?: ReactNode;
+}) {
   return (
     <div className="space-y-1 rounded-xl border border-ride-line bg-ride-card p-2.5 text-xs text-ride-body">
       <p>
@@ -55,7 +71,7 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
 
 export const cardClass = "space-y-4 rounded-3xl border border-ride-line bg-ride-card p-5 shadow-sm";
 export const primaryBtn =
-  "flex w-full items-center justify-center gap-1.5 rounded-xl bg-ride-ink py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-ride-ink-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
+  "flex w-full items-center justify-center gap-1.5 rounded-xl bg-ride-ink py-2.5 text-xs font-bold text-ride-card shadow-sm transition-all hover:bg-ride-ink-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
 export const outlineBtn =
   "flex w-full items-center justify-center gap-1.5 rounded-xl border border-ride-coral/30 bg-ride-card py-2.5 text-xs font-bold text-ride-coral transition-all hover:bg-ride-coral/5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
 export const inputClass =

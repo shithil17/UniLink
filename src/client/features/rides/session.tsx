@@ -4,7 +4,15 @@
  * Swap this for real auth later: `active` should come from the signed-in user instead.
  */
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Profile } from "../../../shared/schemas/rides";
 import { ridesApi } from "./api";
 
@@ -57,14 +65,20 @@ interface RideSession {
 const Ctx = createContext<RideSession | null>(null);
 
 export function RideSessionProvider({ children }: { children: ReactNode }) {
-  const users = useQuery({ queryKey: ["rides", "users"], queryFn: ridesApi.users, staleTime: 60_000 });
+  const users = useQuery({
+    queryKey: ["rides", "users"],
+    queryFn: ridesApi.users,
+    staleTime: 60_000,
+  });
   const profiles = useMemo(() => users.data ?? [], [users.data]);
 
   const [activeId, setActiveIdState] = useState<number | null>(() => {
     const n = Number(read(USER_KEY));
     return Number.isInteger(n) && n > 0 ? n : null;
   });
-  const [mode, setModeState] = useState<RideMode>(() => (read(MODE_KEY) === "driver" ? "driver" : "passenger"));
+  const [mode, setModeState] = useState<RideMode>(() =>
+    read(MODE_KEY) === "driver" ? "driver" : "passenger",
+  );
 
   const active = profiles.find((p) => p.id === activeId) ?? profiles[0] ?? null;
 

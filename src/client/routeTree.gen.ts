@@ -15,6 +15,7 @@ import { Route as CoursesRouteImport } from './routes/courses'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ModRouteImport } from './routes/mod'
+import { Route as RidesRouteImport } from './routes/rides'
 import { Route as RoutineRouteImport } from './routes/routine'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
@@ -58,6 +59,11 @@ const LoginRoute = LoginRouteImport.update({
 const ModRoute = ModRouteImport.update({
   id: '/mod',
   path: '/mod',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RidesRoute = RidesRouteImport.update({
+  id: '/rides',
+  path: '/rides',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RoutineRoute = RoutineRouteImport.update({
@@ -138,6 +144,7 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
   '/mod': typeof ModRouteWithChildren
+  '/rides': typeof RidesRoute
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/courses': typeof CoursesRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
+  '/rides': typeof RidesRoute
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
   '/mod': typeof ModRouteWithChildren
+  '/rides': typeof RidesRoute
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/login'
     | '/mod'
+    | '/rides'
     | '/routine'
     | '/settings'
     | '/signup'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/courses'
     | '/inbox'
     | '/login'
+    | '/rides'
     | '/routine'
     | '/settings'
     | '/signup'
@@ -249,6 +260,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/login'
     | '/mod'
+    | '/rides'
     | '/routine'
     | '/settings'
     | '/signup'
@@ -272,6 +284,7 @@ export interface RootRouteChildren {
   InboxRoute: typeof InboxRoute
   LoginRoute: typeof LoginRoute
   ModRoute: typeof ModRouteWithChildren
+  RidesRoute: typeof RidesRoute
   RoutineRoute: typeof RoutineRoute
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
@@ -322,6 +335,13 @@ declare module '@tanstack/react-router' {
       path: '/mod'
       fullPath: '/mod'
       preLoaderRoute: typeof ModRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rides': {
+      id: '/rides'
+      path: '/rides'
+      fullPath: '/rides'
+      preLoaderRoute: typeof RidesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/routine': {
@@ -456,6 +476,7 @@ const rootRouteChildren: RootRouteChildren = {
   InboxRoute: InboxRoute,
   LoginRoute: LoginRoute,
   ModRoute: ModRouteWithChildren,
+  RidesRoute: RidesRoute,
   RoutineRoute: RoutineRoute,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,

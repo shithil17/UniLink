@@ -1,10 +1,21 @@
-/**
+﻿/**
  * FRONTEND / PASSENGER: the ride request form.
  * Route (pickup/destination) is owned by the page so the map and form stay in sync.
  * Fare starts at a distance-based suggestion that the passenger can raise or lower: that offer is
  * what drivers see, and they can accept it or counter-bid.
  */
-import { Bike, Bus, Calendar, Car, Clock, ExternalLink, Loader2, Minus, Plus, Users } from "lucide-react";
+import {
+  Bike,
+  Bus,
+  Calendar,
+  Car,
+  Clock,
+  ExternalLink,
+  Loader2,
+  Minus,
+  Plus,
+  Users,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
@@ -96,16 +107,15 @@ export function RideForm({
     if (rideKind) setFare(suggestFare(rideKind, km ?? 0));
   }, [rideKind, km]);
 
-  const nudgeFare = (d: number) => setFare((f) => Math.min(RIDE_FARE_MAX, Math.max(RIDE_FARE_MIN, f + d)));
+  const nudgeFare = (d: number) =>
+    setFare((f) => Math.min(RIDE_FARE_MAX, Math.max(RIDE_FARE_MIN, f + d)));
 
   /** The chosen pickup moment as a UTC instant (Dhaka wall clock). */
   function scheduledEpoch(day: QuickDate, hour24: number, min: number, now = Date.now()) {
     const d = dhakaDate(now, day);
     return dhakaToEpoch(d.year, d.month, d.day, hour24, min);
   }
-  const chosen = isCustomTime
-    ? { hour24: to24h(hour, period), minute }
-    : parseSlot(slot);
+  const chosen = isCustomTime ? { hour24: to24h(hour, period), minute } : parseSlot(slot);
   const scheduledAt = scheduledEpoch(quickDate, chosen.hour24, chosen.minute);
   const slotInPast = useMemo(
     () => (s: string) => {
@@ -144,11 +154,23 @@ export function RideForm({
   return (
     <div className="rounded-3xl border border-ride-line bg-ride-card p-5 shadow-sm">
       <form onSubmit={submit} className="space-y-4">
-        <LocationField label="Pickup Location" place={pickup} onChange={onPickupChange} placeholder="Enter pickup location" />
-        <LocationField label="Destination" place={destination} onChange={onDestinationChange} placeholder="Enter destination" />
+        <LocationField
+          label="Pickup Location"
+          place={pickup}
+          onChange={onPickupChange}
+          placeholder="Enter pickup location"
+        />
+        <LocationField
+          label="Destination"
+          place={destination}
+          onChange={onDestinationChange}
+          placeholder="Enter destination"
+        />
 
         <div>
-          <label className="mb-2 block text-xs font-semibold text-ride-muted">Select Ride Type</label>
+          <label className="mb-2 block text-xs font-semibold text-ride-muted">
+            Select Ride Type
+          </label>
           <div className="grid grid-cols-4 gap-2">
             {VEHICLES.map(({ id, label, Icon, price }) => {
               const selected = vehicleType === id;
@@ -160,13 +182,19 @@ export function RideForm({
                   aria-pressed={selected}
                   className={`flex flex-col items-center justify-center rounded-2xl border px-1 py-3 transition-all ${
                     selected
-                      ? "border-ride-ink bg-ride-ink text-white shadow-md"
+                      ? "border-ride-ink bg-ride-ink text-ride-card shadow-md"
                       : "border-ride-line bg-ride-card text-ride-muted hover:bg-ride-bg"
                   }`}
                 >
-                  <Icon className={`mb-1 h-5 w-5 ${selected ? "text-white" : "text-ride-ink"}`} />
+                  <Icon
+                    className={`mb-1 h-5 w-5 ${selected ? "text-ride-card" : "text-ride-ink"}`}
+                  />
                   <span className="text-[12px] font-bold">{label}</span>
-                  <span className={`text-[10px] ${selected ? "text-white/75" : "text-ride-faint"}`}>{price}</span>
+                  <span
+                    className={`text-[10px] ${selected ? "text-ride-card/75" : "text-ride-faint"}`}
+                  >
+                    {price}
+                  </span>
                 </button>
               );
             })}
@@ -175,7 +203,9 @@ export function RideForm({
 
         {!isBus ? (
           <div>
-            <label className="mb-1 block text-xs font-semibold text-ride-muted">Offer Your Fare (BDT)</label>
+            <label className="mb-1 block text-xs font-semibold text-ride-muted">
+              Offer Your Fare (BDT)
+            </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -186,7 +216,9 @@ export function RideForm({
                 <Minus className="h-5 w-5" />
               </button>
               <div className="relative flex-1">
-                <span className="absolute top-1/2 left-3.5 -translate-y-1/2 text-sm font-bold text-ride-muted">৳</span>
+                <span className="absolute top-1/2 left-3.5 -translate-y-1/2 text-sm font-bold text-ride-muted">
+                  ৳
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -212,7 +244,8 @@ export function RideForm({
                 : km !== null
                   ? `${km} km${route?.isFallback ? " (approx.)" : " by road"} · suggested ৳${suggested}`
                   : "Choose a route to see a suggested fare"}
-              {rideKind === "shared" ? " per seat" : ""}. Drivers can accept this or counter with their own fare.
+              {rideKind === "shared" ? " per seat" : ""}. Drivers can accept this or counter with
+              their own fare.
             </p>
           </div>
         ) : (
@@ -255,7 +288,7 @@ export function RideForm({
                         onClick={() => setQuickDate(d.id)}
                         className={`rounded-xl border py-2 text-xs font-bold transition-all ${
                           quickDate === d.id
-                            ? "border-ride-ink bg-ride-ink text-white"
+                            ? "border-ride-ink bg-ride-ink text-ride-card"
                             : "border-ride-line bg-ride-card text-ride-muted"
                         }`}
                       >
@@ -293,7 +326,7 @@ export function RideForm({
                           onClick={() => setSlot(t)}
                           className={`rounded-xl border py-2 text-[11px] font-bold transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
                             slot === t
-                              ? "border-ride-ink bg-ride-ink text-white"
+                              ? "border-ride-ink bg-ride-ink text-ride-card"
                               : "border-ride-line bg-ride-card text-ride-muted"
                           }`}
                         >
@@ -303,20 +336,32 @@ export function RideForm({
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2 rounded-2xl border border-ride-line bg-ride-card p-2.5">
-                      <Stepper label="Hour" value={hour} onMinus={() => setHour((h) => (h <= 1 ? 12 : h - 1))} onPlus={() => setHour((h) => (h >= 12 ? 1 : h + 1))} />
+                      <Stepper
+                        label="Hour"
+                        value={hour}
+                        onMinus={() => setHour((h) => (h <= 1 ? 12 : h - 1))}
+                        onPlus={() => setHour((h) => (h >= 12 ? 1 : h + 1))}
+                      />
                       <span className="pt-3 text-lg font-bold text-ride-ink">:</span>
-                      <Stepper label="Minute" value={minute} onMinus={() => setMinute((m) => (m <= 0 ? 55 : m - 5))} onPlus={() => setMinute((m) => (m >= 55 ? 0 : m + 5))} />
+                      <Stepper
+                        label="Minute"
+                        value={minute}
+                        onMinus={() => setMinute((m) => (m <= 0 ? 55 : m - 5))}
+                        onPlus={() => setMinute((m) => (m >= 55 ? 0 : m + 5))}
+                      />
                       <button
                         type="button"
                         onClick={() => setPeriod((p) => (p === "AM" ? "PM" : "AM"))}
-                        className="mt-3 rounded-lg bg-ride-ink px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-ride-ink-hover"
+                        className="mt-3 rounded-lg bg-ride-ink px-3 py-1.5 text-xs font-bold text-ride-card shadow-sm hover:bg-ride-ink-hover"
                       >
                         {period}
                       </button>
                     </div>
                   )}
                 </div>
-                <p className="text-[11px] font-semibold text-ride-body">Pickup: {formatDhaka(scheduledAt)}</p>
+                <p className="text-[11px] font-semibold text-ride-body">
+                  Pickup: {formatDhaka(scheduledAt)}
+                </p>
               </div>
             )}
           </div>
@@ -325,7 +370,7 @@ export function RideForm({
         <button
           type="submit"
           disabled={actions.createRequest.isPending}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-ride-ink py-3.5 text-sm font-bold text-white shadow-md transition-all hover:bg-ride-ink-hover disabled:opacity-60"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-ride-ink py-3.5 text-sm font-bold text-ride-card shadow-md transition-all hover:bg-ride-ink-hover disabled:opacity-60"
         >
           {actions.createRequest.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           {isBus ? (
@@ -343,16 +388,36 @@ export function RideForm({
   );
 }
 
-function Stepper({ label, value, onMinus, onPlus }: { label: string; value: number; onMinus: () => void; onPlus: () => void }) {
+function Stepper({
+  label,
+  value,
+  onMinus,
+  onPlus,
+}: {
+  label: string;
+  value: number;
+  onMinus: () => void;
+  onPlus: () => void;
+}) {
   return (
     <div className="flex flex-1 flex-col items-center">
       <span className="mb-1 text-[10px] font-bold text-ride-muted">{label}</span>
       <div className="flex w-full items-center justify-center gap-1">
-        <button type="button" onClick={onMinus} aria-label={`Decrease ${label}`} className="h-8 w-8 rounded-lg bg-ride-chip text-sm font-bold text-ride-ink hover:bg-ride-line">
+        <button
+          type="button"
+          onClick={onMinus}
+          aria-label={`Decrease ${label}`}
+          className="h-8 w-8 rounded-lg bg-ride-chip text-sm font-bold text-ride-ink hover:bg-ride-line"
+        >
           -
         </button>
         <span className="w-8 text-center text-sm font-bold text-ride-ink">{pad(value)}</span>
-        <button type="button" onClick={onPlus} aria-label={`Increase ${label}`} className="h-8 w-8 rounded-lg bg-ride-chip text-sm font-bold text-ride-ink hover:bg-ride-line">
+        <button
+          type="button"
+          onClick={onPlus}
+          aria-label={`Increase ${label}`}
+          className="h-8 w-8 rounded-lg bg-ride-chip text-sm font-bold text-ride-ink hover:bg-ride-line"
+        >
           +
         </button>
       </div>

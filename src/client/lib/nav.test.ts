@@ -17,7 +17,7 @@ describe("mainTabs", () => {
   it("puts Materials in the phone bar and Routine and Settings in More for a student", () => {
     const tabs = mainTabs(student);
     expect(labels(tabs.filter((t) => t.inBar))).toEqual(["Home", "Courses", "Materials", "Inbox"]);
-    expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Routine", "Settings"]);
+    expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Rides", "Routine", "Settings"]);
   });
 
   it("gives mods and admins a Mod tab in More, and keeps their Routine", () => {
@@ -29,7 +29,7 @@ describe("mainTabs", () => {
         "Materials",
         "Inbox",
       ]);
-      expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Routine", "Mod", "Settings"]);
+      expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Rides", "Routine", "Mod", "Settings"]);
     }
   });
 

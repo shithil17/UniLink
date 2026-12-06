@@ -11,6 +11,7 @@ import { modRoutes } from "./features/mod/routes";
 import { reportRoutes } from "./features/mod/reportRoutes";
 import { pushRoutes } from "./features/push/routes";
 import { resourceRoutes } from "./features/resources/routes";
+import { ridesRoutes } from "./features/rides/routes";
 import { sessionLoader } from "./middleware/session";
 import type { AppEnv } from "./middleware/types";
 
@@ -28,6 +29,9 @@ export const app = new Hono<AppEnv>()
   .route("/push", pushRoutes)
   .route("/reports", reportRoutes)
   .route("/resources", resourceRoutes)
+  .route("/resources", resourceRoutes)
+  .route("/rides", ridesRoutes)
+  .route("/mod", modRoutes)
   .route("/mod", modRoutes)
   .route("/admin", adminRoutes);
 

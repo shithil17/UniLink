@@ -1,37 +1,61 @@
-/**
- * FRONTEND / HEADER: logo, Passenger <-> Rider/Driver switch, and the pre-seeded student profile picker.
- * Everything the app does (requests, bids, calls, chat) uses the active profile's stored name and phone.
- */
-import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+﻿import { useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
 import { useRideSession } from "../session";
-import { Avatar } from "./parts";
+import { Avatar, Rating } from "./parts";
 
 export function RidesHeader() {
-  const { mode, setMode, profiles, active, setActiveId } = useRideSession();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const { mode, setMode, active } = useRideSession();
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
+  const [editing, setEditing] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasPhone = Boolean(active?.phone && active.phone !== "Not set");
+
+  const startEdit = () => {
+    setPhone(hasPhone && active ? active.phone : "");
+    setError(null);
+    setEditing(true);
+  };
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = phone.trim();
+    if (cleaned.length < 6) {
+      setError("Enter a valid phone number.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/rides/me/phone", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: cleaned }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(data.message ?? "Could not save phone number.");
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["rides", "users"] });
+      setEditing(false);
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <header className="mb-4 space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center">
           <div className="mr-2 flex h-8 w-8 items-center justify-center rounded-lg bg-ride-ink">
-            <span className="font-bold text-white">U</span>
+            <span className="font-bold text-ride-card">U</span>
           </div>
           <span className="text-lg font-bold text-ride-ink">
             UniLink <span className="text-ride-coral">Rides &amp; Bus</span>
@@ -61,51 +85,60 @@ export function RidesHeader() {
       </div>
 
       {active && (
-        <div ref={box} className="relative">
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-haspopup="listbox"
-            aria-expanded={open}
-            className="flex w-full items-center gap-2.5 rounded-2xl border border-ride-line bg-ride-card px-3 py-2 text-left shadow-sm"
-          >
+        <div className="rounded-2xl border border-ride-line bg-ride-card px-3 py-2 shadow-sm">
+          <div className="flex w-full items-center gap-2.5">
             <Avatar name={active.name} size={32} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold text-ride-ink">{active.name}</span>
+              <span className="flex items-center gap-1.5 truncate text-sm font-bold text-ride-ink">
+                <span className="truncate">{active.name}</span>
+                <Rating value={active.rating} />
+              </span>
               <span className="block truncate text-[11px] text-ride-muted">
-                Signed in as this student · {active.phone}
+                {hasPhone ? `Signed in · ${active.phone}` : "Signed in"}
               </span>
             </span>
-            <span className="text-[11px] font-bold text-ride-coral">Switch</span>
-            <ChevronDown className={`h-4 w-4 text-ride-muted transition-transform ${open ? "rotate-180" : ""}`} />
-          </button>
+            {!editing && (
+              <button
+                type="button"
+                onClick={startEdit}
+                className="shrink-0 rounded-full bg-ride-chip px-2.5 py-1 text-[11px] font-bold text-ride-coral hover:opacity-85"
+              >
+                {hasPhone ? "Edit" : "+ Add phone"}
+              </button>
+            )}
+          </div>
 
-          {open && (
-            <ul role="listbox" aria-label="Student profiles" className="absolute z-[1200] mt-1 max-h-80 w-full overflow-y-auto rounded-2xl border border-ride-line bg-ride-card py-1 shadow-xl">
-              {profiles.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={p.id === active.id}
-                    onClick={() => {
-                      setActiveId(p.id);
-                      setOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-ride-chip"
-                  >
-                    <Avatar name={p.name} size={30} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-ride-ink">{p.name}</span>
-                      <span className="block truncate text-[11px] text-ride-muted">
-                        {p.vehicleType ? `${p.vehicleType === "bike" ? "Bike" : "Car"} driver · ${p.vehicleModel}` : "Passenger"} · ID {p.studentId}
-                      </span>
-                    </span>
-                    {p.id === active.id && <Check className="h-4 w-4 text-ride-ink" />}
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {editing && (
+            <form
+              onSubmit={handleSave}
+              className="mt-2.5 flex flex-col gap-1.5 border-t border-ride-line pt-2.5"
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g. 017XXXXXXXX"
+                  autoFocus
+                  className="min-w-0 flex-1 rounded-xl border border-ride-line bg-ride-bg px-2.5 py-1.5 text-xs text-ride-ink outline-none focus:border-ride-coral"
+                />
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-ride-coral px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="rounded-xl px-2 py-1.5 text-xs font-semibold text-ride-muted hover:text-ride-ink"
+                >
+                  Cancel
+                </button>
+              </div>
+              {error && <p className="text-[11px] text-red-500">{error}</p>}
+            </form>
           )}
         </div>
       )}

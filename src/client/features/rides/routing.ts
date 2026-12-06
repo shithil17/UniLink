@@ -17,7 +17,11 @@ export interface RoadRoute {
   isFallback: boolean;
 }
 
-async function fetchOsrmRoute(pickup: Place, destination: Place, signal?: AbortSignal): Promise<RoadRoute> {
+async function fetchOsrmRoute(
+  pickup: Place,
+  destination: Place,
+  signal?: AbortSignal,
+): Promise<RoadRoute> {
   const fallback: RoadRoute = {
     coords: [
       [pickup.lat, pickup.lng],
@@ -36,7 +40,11 @@ async function fetchOsrmRoute(pickup: Place, destination: Place, signal?: AbortS
 
     const data = (await res.json()) as {
       code?: string;
-      routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[];
+      routes?: {
+        distance: number;
+        duration: number;
+        geometry: { coordinates: [number, number][] };
+      }[];
     };
 
     const best = data.routes?.[0];

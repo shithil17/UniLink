@@ -3,7 +3,7 @@ import type { Me } from "../../shared/schemas/auth";
 type Role = Me["role"];
 
 export type MainTab = {
-  to: "/" | "/courses" | "/resources" | "/routine" | "/inbox" | "/mod" | "/settings";
+  to: "/" | "/courses" | "/resources" | "/rides" | "/routine" | "/inbox" | "/mod" | "/settings";
   label: string;
   /** On the phone tab bar. The rest sit in the bar's More sheet; the desktop rail shows them all. */
   inBar: boolean;
@@ -14,6 +14,12 @@ export type MainTab = {
 const homeTab: MainTab = { to: "/", label: "Home", inBar: true };
 const coursesTab: MainTab = { to: "/courses", label: "Courses", inBar: true };
 const materialsTab: MainTab = { to: "/resources", label: "Materials", inBar: true };
+const ridesTab: MainTab = {
+  to: "/rides",
+  label: "Rides",
+  inBar: false,
+  hint: "Campus carpool and shared rides",
+};
 const routineTab: MainTab = {
   to: "/routine",
   label: "Routine",
@@ -47,8 +53,8 @@ export function mainTabs(
 ): MainTab[] {
   if (!user || user.mustChangePassword) return [];
   return user.role === "student"
-    ? [homeTab, coursesTab, materialsTab, routineTab, inboxTab, settingsTab]
-    : [homeTab, coursesTab, materialsTab, routineTab, inboxTab, modTab, settingsTab];
+    ? [homeTab, coursesTab, materialsTab, ridesTab, routineTab, inboxTab, settingsTab]
+    : [homeTab, coursesTab, materialsTab, ridesTab, routineTab, inboxTab, modTab, settingsTab];
 }
 
 function isInside(to: MainTab["to"], pathname: string) {

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * FRONTEND / CHAT: in-trip messaging between the matched passenger and driver.
  * Messages live in the ride_messages table; new ones arrive by polling (see hooks.ts).
  */
@@ -8,9 +8,22 @@ import { RIDE_MESSAGE_MAX } from "../../../../shared/schemas/rides";
 import { clock } from "../format";
 import { useRideActions, useTripMessages } from "../hooks";
 
-const QUICK_REPLIES = ["I'm at NSU Gate 2", "Wearing a black helmet", "On my way", "Where are you?"];
+const QUICK_REPLIES = [
+  "I'm at NSU Gate 2",
+  "Wearing a black helmet",
+  "On my way",
+  "Where are you?",
+];
 
-export function TripChat({ userId, tripId, canSend }: { userId: number; tripId: number; canSend: boolean }) {
+export function TripChat({
+  userId,
+  tripId,
+  canSend,
+}: {
+  userId: number;
+  tripId: number;
+  canSend: boolean;
+}) {
   const messages = useTripMessages(userId, tripId, true);
   const { sendMessage } = useRideActions(userId);
   const [draft, setDraft] = useState("");
@@ -41,7 +54,9 @@ export function TripChat({ userId, tripId, canSend }: { userId: number; tripId: 
       >
         {list.length === 0 && (
           <p className="py-4 text-center text-xs text-ride-muted">
-            {canSend ? "No messages yet. Say hi and share where you are." : "No messages on this trip."}
+            {canSend
+              ? "No messages yet. Say hi and share where you are."
+              : "No messages on this trip."}
           </p>
         )}
         {list.map((m) => {
@@ -50,11 +65,17 @@ export function TripChat({ userId, tripId, canSend }: { userId: number; tripId: 
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div
                 className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-sm ${
-                  mine ? "rounded-br-md bg-ride-ink text-white" : "rounded-bl-md border border-ride-line bg-ride-card text-ride-ink"
+                  mine
+                    ? "rounded-br-md bg-ride-ink text-ride-card"
+                    : "rounded-bl-md border border-ride-line bg-ride-card text-ride-ink"
                 }`}
               >
                 <p className="break-words">{m.body}</p>
-                <p className={`mt-0.5 text-[10px] ${mine ? "text-white/60" : "text-ride-faint"}`}>{clock(m.createdAt)}</p>
+                <p
+                  className={`mt-0.5 text-[10px] ${mine ? "text-ride-card/60" : "text-ride-faint"}`}
+                >
+                  {clock(m.createdAt)}
+                </p>
               </div>
             </div>
           );
@@ -89,9 +110,13 @@ export function TripChat({ userId, tripId, canSend }: { userId: number; tripId: 
               type="submit"
               aria-label="Send message"
               disabled={!draft.trim() || sendMessage.isPending}
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-ride-ink text-white transition-all hover:bg-ride-ink-hover active:scale-95 disabled:opacity-40"
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-ride-ink text-ride-card transition-all hover:bg-ride-ink-hover active:scale-95 disabled:opacity-40"
             >
-              {sendMessage.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {sendMessage.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </button>
           </form>
         </>

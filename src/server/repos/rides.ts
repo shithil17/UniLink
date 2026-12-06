@@ -212,7 +212,12 @@ export function createRidesRepo(d1: D1Database) {
       .from(rideRequests)
       .where(and(eq(rideRequests.passengerId, passengerId), eq(rideRequests.status, "pending")))
       .limit(1);
-    if (open) throw new RideError("request_exists", 409, "You already have an open ride request. Cancel it first.");
+    if (open)
+      throw new RideError(
+        "request_exists",
+        409,
+        "You already have an open ride request. Cancel it first.",
+      );
     if ((await activeTrips(passengerId, "passenger")).length > 0)
       throw new RideError("trip_active", 409, "You already have an active trip.");
 
@@ -281,15 +286,21 @@ export function createRidesRepo(d1: D1Database) {
   }
 
   async function cancelRequest(requestId: number, passengerId: number, now: number) {
-    const [req] = await db.select().from(rideRequests).where(eq(rideRequests.id, requestId)).limit(1);
+    const [req] = await db
+      .select()
+      .from(rideRequests)
+      .where(eq(rideRequests.id, requestId))
+      .limit(1);
     if (!req) throw new RideError("not_found", 404, "Request not found.");
-    if (req.passengerId !== passengerId) throw new RideError("forbidden", 403, "That is not your request.");
+    if (req.passengerId !== passengerId)
+      throw new RideError("forbidden", 403, "That is not your request.");
     const done = await db
       .update(rideRequests)
       .set({ status: "cancelled", updatedAt: now })
       .where(and(eq(rideRequests.id, requestId), eq(rideRequests.status, "pending")))
       .returning({ id: rideRequests.id });
-    if (done.length === 0) throw new RideError("not_pending", 409, "This request is no longer open.");
+    if (done.length === 0)
+      throw new RideError("not_pending", 409, "This request is no longer open.");
     await db
       .update(rideBids)
       .set({ status: "declined", updatedAt: now })
@@ -320,7 +331,15 @@ export function createRidesRepo(d1: D1Database) {
     const mine = await db
       .select()
       .from(rideBids)
-      .where(and(eq(rideBids.driverId, driverId), inArray(rideBids.requestId, rows.map((r) => r.req.id))));
+      .where(
+        and(
+          eq(rideBids.driverId, driverId),
+          inArray(
+            rideBids.requestId,
+            rows.map((r) => r.req.id),
+          ),
+        ),
+      );
     const byRequest = new Map(mine.map((b) => [b.requestId, b]));
     return rows.map(({ req, passenger }) => {
       const b = byRequest.get(req.id);
@@ -334,7 +353,11 @@ export function createRidesRepo(d1: D1Database) {
     if (req.passengerId === driver.id)
       throw new RideError("own_request", 403, "You cannot take your own ride request.");
     if (!driver.vehicleType)
-      throw new RideError("no_vehicle", 403, "Add your vehicle in Driver mode before accepting rides.");
+      throw new RideError(
+        "no_vehicle",
+        403,
+        "Add your vehicle in Driver mode before accepting rides.",
+      );
     if (!servedTypes(driver.vehicleType).includes(req.rideType))
       throw new RideError(
         "wrong_vehicle",
@@ -348,14 +371,23 @@ export function createRidesRepo(d1: D1Database) {
         active.every((t) => t.rideType === "shared") &&
         active.length < rideLimits.sharedPassengerCap);
     if (!canTake)
-      throw new RideError("driver_busy", 409, "You are at your passenger limit. Finish your trip first.");
+      throw new RideError(
+        "driver_busy",
+        409,
+        "You are at your passenger limit. Finish your trip first.",
+      );
   }
 
   async function mustPendingRequest(requestId: number, now: number) {
     await expireStale(now);
-    const [req] = await db.select().from(rideRequests).where(eq(rideRequests.id, requestId)).limit(1);
+    const [req] = await db
+      .select()
+      .from(rideRequests)
+      .where(eq(rideRequests.id, requestId))
+      .limit(1);
     if (!req) throw new RideError("not_found", 404, "Request not found.");
-    if (req.status !== "pending") throw new RideError("not_pending", 409, "This request is no longer open.");
+    if (req.status !== "pending")
+      throw new RideError("not_pending", 409, "This request is no longer open.");
     return req;
   }
 
@@ -375,7 +407,11 @@ export function createRidesRepo(d1: D1Database) {
       .where(and(eq(rideBids.requestId, requestId), eq(rideBids.driverId, driverId)))
       .limit(1);
     if (existing?.status === "declined")
-      throw new RideError("bid_declined", 409, "The passenger declined your offer on this request.");
+      throw new RideError(
+        "bid_declined",
+        409,
+        "The passenger declined your offer on this request.",
+      );
 
     if (existing) {
       await db
@@ -431,13 +467,15 @@ export function createRidesRepo(d1: D1Database) {
       .where(eq(rideBids.id, bidId))
       .limit(1);
     if (!row) throw new RideError("not_found", 404, "Bid not found.");
-    if (row.req.passengerId !== passengerId) throw new RideError("forbidden", 403, "That is not your request.");
+    if (row.req.passengerId !== passengerId)
+      throw new RideError("forbidden", 403, "That is not your request.");
     const done = await db
       .update(rideBids)
       .set({ status: "declined", updatedAt: now })
       .where(and(eq(rideBids.id, bidId), eq(rideBids.status, "pending")))
       .returning({ id: rideBids.id });
-    if (done.length === 0) throw new RideError("not_pending", 409, "That offer is no longer pending.");
+    if (done.length === 0)
+      throw new RideError("not_pending", 409, "That offer is no longer pending.");
   }
 
   // ------------------------------------------------------------ accepting (atomic)
@@ -504,8 +542,10 @@ export function createRidesRepo(d1: D1Database) {
     const [bid] = await db.select().from(rideBids).where(eq(rideBids.id, bidId)).limit(1);
     if (!bid) throw new RideError("not_found", 404, "Bid not found.");
     const req = await mustPendingRequest(bid.requestId, now);
-    if (req.passengerId !== passengerId) throw new RideError("forbidden", 403, "That is not your request.");
-    if (bid.status !== "pending") throw new RideError("not_pending", 409, "That offer is no longer pending.");
+    if (req.passengerId !== passengerId)
+      throw new RideError("forbidden", 403, "That is not your request.");
+    if (bid.status !== "pending")
+      throw new RideError("not_pending", 409, "That offer is no longer pending.");
     const driver = await mustUser(bid.driverId);
     await assertDriverCanServe(driver, req);
     return confirmRide({
@@ -524,21 +564,29 @@ export function createRidesRepo(d1: D1Database) {
     if (!driver.vehicleType)
       throw new RideError("no_vehicle", 403, "Add your vehicle before publishing a ride offer.");
     if (driver.vehicleType !== input.vehicleType)
-      throw new RideError("wrong_vehicle", 400, `Your registered vehicle is a ${driver.vehicleType}.`);
+      throw new RideError(
+        "wrong_vehicle",
+        400,
+        `Your registered vehicle is a ${driver.vehicleType}.`,
+      );
     if (input.seatsTotal > RIDE_OFFER_MAX_SEATS[input.vehicleType])
       throw new RideError(
         "too_many_seats",
         400,
         `A ${input.vehicleType} can offer at most ${RIDE_OFFER_MAX_SEATS[input.vehicleType]} seat(s).`,
       );
-    if (input.departureAt < now - rideLimits.offerPastSlackMs || input.departureAt > now + RIDE_SCHEDULE_MAX_DAYS * DAY_MS)
+    if (
+      input.departureAt < now - rideLimits.offerPastSlackMs ||
+      input.departureAt > now + RIDE_SCHEDULE_MAX_DAYS * DAY_MS
+    )
       throw new RideError(
         "bad_schedule",
         400,
         `Pick a departure between now and ${RIDE_SCHEDULE_MAX_DAYS} days from now.`,
       );
     const distanceKm = roadKm(input.origin, input.destination);
-    if (distanceKm < 0.2) throw new RideError("same_place", 400, "Origin and destination are the same place.");
+    if (distanceKm < 0.2)
+      throw new RideError("same_place", 400, "Origin and destination are the same place.");
 
     const [row] = await db
       .insert(rideOffers)
@@ -602,7 +650,11 @@ export function createRidesRepo(d1: D1Database) {
       )
       .returning({ id: rideOffers.id });
     if (done.length === 0)
-      throw new RideError("has_passengers", 409, "Passengers already booked seats. Cancel their trips first.");
+      throw new RideError(
+        "has_passengers",
+        409,
+        "Passengers already booked seats. Cancel their trips first.",
+      );
   }
 
   /** Passenger books one seat on an offer at the per-seat fare. Seat decrement + ride insert are one batch. */
@@ -610,7 +662,8 @@ export function createRidesRepo(d1: D1Database) {
     await mustUser(passengerId);
     const [o] = await db.select().from(rideOffers).where(eq(rideOffers.id, offerId)).limit(1);
     if (!o) throw new RideError("not_found", 404, "Offer not found.");
-    if (o.driverId === passengerId) throw new RideError("own_offer", 403, "You cannot book your own ride offer.");
+    if (o.driverId === passengerId)
+      throw new RideError("own_offer", 403, "You cannot book your own ride offer.");
     if ((await activeTrips(passengerId, "passenger")).length > 0)
       throw new RideError("trip_active", 409, "You already have an active trip.");
 
@@ -715,7 +768,11 @@ export function createRidesRepo(d1: D1Database) {
       .where(and(eq(rides.id, tripId), inArray(rides.status, [...rule.from])))
       .returning({ id: rides.id });
     if (done.length === 0)
-      throw new RideError("bad_transition", 409, `This trip is ${trip.status}; it cannot move to ${next}.`);
+      throw new RideError(
+        "bad_transition",
+        409,
+        `This trip is ${trip.status}; it cannot move to ${next}.`,
+      );
 
     if (next === "cancelled") {
       if (trip.requestId !== null)
@@ -758,6 +815,20 @@ export function createRidesRepo(d1: D1Database) {
       .returning();
     return row;
   }
+  async function rateTrip(tripId: number, userId: number, rating: number) {
+    const trip = await mustTripFor(tripId, userId);
+    if (trip.status !== "completed") {
+      throw new RideError("invalid_state", 409, "You can only rate a completed trip.");
+    }
+    const partnerId = trip.driverId === userId ? trip.passengerId : trip.driverId;
+    const [partner] = await db.select().from(rideUsers).where(eq(rideUsers.id, partnerId)).limit(1);
+    if (!partner) {
+      throw new RideError("not_found", 404, "Partner not found.");
+    }
+    // Rolling average rounded to 1 decimal place (e.g. 4.8)
+    const nextRating = Math.round(((partner.rating * 4 + rating) / 5) * 10) / 10;
+    await db.update(rideUsers).set({ rating: nextRating }).where(eq(rideUsers.id, partnerId));
+  }
 
   return {
     listProfiles,
@@ -781,6 +852,7 @@ export function createRidesRepo(d1: D1Database) {
     advanceTrip,
     listMessages,
     sendMessage,
+    rateTrip,
   };
 }
 

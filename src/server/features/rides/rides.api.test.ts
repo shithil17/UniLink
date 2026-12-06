@@ -2,34 +2,57 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { LANDMARKS } from "../../../shared/rideGeo";
 import { app } from "../../app";
+import { getDb } from "../../db/client";
+import { SESSION_COOKIE } from "../../middleware/session";
+import { createTestSession, createTestUser } from "../../test/factories";
 
-// Seeded profiles (drizzle/0016_seed_ride_users.sql):
-// 1 Tanvir, 2 Sadia, 4 Nusrat = passengers | 3 Abrar, 6 Mahin = bike | 5 Rafiul, 7 Farhana = car
-const TANVIR = 1;
-const SADIA = 2;
-const ABRAR = 3;
-const NUSRAT = 4;
-const RAFIUL = 5;
-const MAHIN = 6;
+type Actor = { token: string; rideUserId: number };
 
+let TANVIR: Actor;
+let SADIA: Actor;
+let ABRAR: Actor;
+let NUSRAT: Actor;
+let RAFIUL: Actor;
+let MAHIN: Actor;
+
+const db = () => getDb(env.DB);
 const gate = LANDMARKS.find((p) => p.label === "NSU Main Gate, Bashundhara")!;
 const uttara = LANDMARKS.find((p) => p.label === "Uttara Sector 11")!;
 
-async function call(method: string, path: string, user: number | null, body?: unknown) {
+async function call(method: string, path: string, actor: Actor | null, body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (actor) headers.cookie = `${SESSION_COOKIE}=${actor.token}`;
   const res = await app.request(
     `/api/rides${path}`,
     {
       method,
-      headers: {
-        "content-type": "application/json",
-        ...(user === null ? {} : { "x-ride-user": String(user) }),
-      },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     },
     env,
   );
   const json = (await res.json().catch(() => null)) as any;
   return { status: res.status, json };
+}
+
+async function createActor(
+  phone: string,
+  vehicle?: { vehicleType: "bike" | "car"; vehicleModel: string; plateNumber: string },
+): Promise<Actor> {
+  const user = await createTestUser(db(), { role: "student" });
+  const token = await createTestSession(db(), user.id);
+  const res = await call("GET", "/users", { token, rideUserId: 0 });
+  const rideUserId = res.json[0].id as number;
+  await env.DB.prepare("UPDATE ride_users SET phone = ? WHERE id = ?")
+    .bind(phone, rideUserId)
+    .run();
+  const actor = { token, rideUserId };
+  if (vehicle) {
+    const vRes = await call("PATCH", "/me/vehicle", actor, vehicle);
+    expect(vRes.status).toBe(200);
+  }
+  return actor;
 }
 
 const requestBody = (over: Record<string, unknown> = {}) => ({
@@ -41,7 +64,7 @@ const requestBody = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function openRequest(passenger: number, over: Record<string, unknown> = {}) {
+async function openRequest(passenger: Actor, over: Record<string, unknown> = {}) {
   const res = await call("POST", "/requests", passenger, requestBody(over));
   expect(res.status).toBe(201);
   return res.json.id as number;
@@ -50,20 +73,39 @@ async function openRequest(passenger: number, over: Record<string, unknown> = {}
 beforeEach(async () => {
   for (const t of ["ride_messages", "rides", "ride_bids", "ride_offers", "ride_requests"])
     await env.DB.prepare(`DELETE FROM ${t}`).run();
+
+  TANVIR = await createActor("01700000001");
+  SADIA = await createActor("01700000002");
+  ABRAR = await createActor("01700000003", {
+    vehicleType: "bike",
+    vehicleModel: "Yamaha FZ",
+    plateNumber: "Dhaka Metro-LA 11-1111",
+  });
+  NUSRAT = await createActor("01700000004");
+  RAFIUL = await createActor("01700000005", {
+    vehicleType: "car",
+    vehicleModel: "Toyota Axio",
+    plateNumber: "Dhaka Metro-GA 22-2222",
+  });
+  MAHIN = await createActor("01700000006", {
+    vehicleType: "bike",
+    vehicleModel: "Honda CB",
+    plateNumber: "Dhaka Metro-LA 33-3333",
+  });
 });
 
 describe("rides API: identity and seed data", () => {
-  it("lists the pre-seeded students without needing a profile", async () => {
-    const res = await call("GET", "/users", null);
+  it("lists the signed-in student's profile", async () => {
+    const res = await call("GET", "/users", TANVIR);
     expect(res.status).toBe(200);
-    expect(res.json.length).toBeGreaterThanOrEqual(8);
-    expect(res.json[0]).toHaveProperty("phone");
+    expect(res.json).toHaveLength(1);
+    expect(res.json[0]).toHaveProperty("phone", "01700000001");
   });
 
-  it("rejects calls with no active profile", async () => {
+  it("rejects calls when signed out", async () => {
     const res = await call("GET", "/requests/mine", null);
     expect(res.status).toBe(403);
-    expect(res.json.error).toBe("no_profile");
+    expect(res.json.error).toBe("unauthorized");
   });
 });
 
@@ -74,8 +116,17 @@ describe("rides API: request -> bid -> accept -> trip", () => {
     // Two drivers see it; one counter-bids, one bids lower.
     const feed = await call("GET", "/requests/open", ABRAR);
     expect(feed.json.map((r: any) => r.id)).toContain(requestId);
-    expect((await call("POST", `/requests/${requestId}/bids`, ABRAR, { counterFareBdt: 130, note: "Black helmet" })).status).toBe(201);
-    expect((await call("POST", `/requests/${requestId}/bids`, MAHIN, { counterFareBdt: 120 })).status).toBe(201);
+    expect(
+      (
+        await call("POST", `/requests/${requestId}/bids`, ABRAR, {
+          counterFareBdt: 130,
+          note: "Black helmet",
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (await call("POST", `/requests/${requestId}/bids`, MAHIN, { counterFareBdt: 120 })).status,
+    ).toBe(201);
 
     // Passenger sees both bids, cheapest first, with driver + vehicle info but NO phone yet.
     const mine = await call("GET", "/requests/mine", TANVIR);
@@ -88,7 +139,7 @@ describe("rides API: request -> bid -> accept -> trip", () => {
     expect(driverBids.json[0].status).toBe("pending");
 
     // Passenger accepts Abrar's 130.
-    const abrarBid = mine.json.bids.find((b: any) => b.driver.id === ABRAR);
+    const abrarBid = mine.json.bids.find((b: any) => b.driver.id === ABRAR.rideUserId);
     const accepted = await call("POST", `/bids/${abrarBid.id}/accept`, TANVIR);
     expect(accepted.status).toBe(200);
     const rideId = accepted.json.rideId as number;
@@ -100,29 +151,51 @@ describe("rides API: request -> bid -> accept -> trip", () => {
 
     // Both sides now get the trip, with the partner's phone.
     const asPassenger = (await call("GET", "/trips/current", TANVIR)).json[0];
-    expect(asPassenger).toMatchObject({ id: rideId, agreedFareBdt: 130, status: "matched", myRole: "passenger" });
+    expect(asPassenger).toMatchObject({
+      id: rideId,
+      agreedFareBdt: 130,
+      status: "matched",
+      myRole: "passenger",
+    });
     expect(asPassenger.driver.phone).toBe("01700000003");
     const asDriver = (await call("GET", "/trips/current", ABRAR)).json[0];
     expect(asDriver.myRole).toBe("driver");
     expect(asDriver.passenger.phone).toBe("01700000001");
 
     // Chat works both ways and only for participants.
-    expect((await call("POST", `/trips/${rideId}/messages`, TANVIR, { body: "I'm at NSU Gate 2" })).status).toBe(201);
-    expect((await call("POST", `/trips/${rideId}/messages`, ABRAR, { body: "Wearing a black helmet" })).status).toBe(201);
+    expect(
+      (await call("POST", `/trips/${rideId}/messages`, TANVIR, { body: "I'm at NSU Gate 2" }))
+        .status,
+    ).toBe(201);
+    expect(
+      (await call("POST", `/trips/${rideId}/messages`, ABRAR, { body: "Wearing a black helmet" }))
+        .status,
+    ).toBe(201);
     const chat = await call("GET", `/trips/${rideId}/messages`, ABRAR);
-    expect(chat.json.map((m: any) => m.body)).toEqual(["I'm at NSU Gate 2", "Wearing a black helmet"]);
-    expect((await call("GET", `/trips/${rideId}/messages?after=${chat.json[0].id}`, TANVIR)).json).toHaveLength(1);
+    expect(chat.json.map((m: any) => m.body)).toEqual([
+      "I'm at NSU Gate 2",
+      "Wearing a black helmet",
+    ]);
+    expect(
+      (await call("GET", `/trips/${rideId}/messages?after=${chat.json[0].id}`, TANVIR)).json,
+    ).toHaveLength(1);
     expect((await call("GET", `/trips/${rideId}/messages`, SADIA)).status).toBe(403);
 
     // Status machine: only the driver advances; passenger cannot.
-    expect((await call("POST", `/trips/${rideId}/status`, TANVIR, { status: "driver_arriving" })).status).toBe(403);
-    expect((await call("POST", `/trips/${rideId}/status`, ABRAR, { status: "completed" })).status).toBe(409);
+    expect(
+      (await call("POST", `/trips/${rideId}/status`, TANVIR, { status: "driver_arriving" })).status,
+    ).toBe(403);
+    expect(
+      (await call("POST", `/trips/${rideId}/status`, ABRAR, { status: "completed" })).status,
+    ).toBe(409);
     for (const status of ["driver_arriving", "in_progress", "completed"]) {
       expect((await call("POST", `/trips/${rideId}/status`, ABRAR, { status })).status).toBe(200);
     }
     expect((await call("GET", `/trips/${rideId}`, TANVIR)).json.status).toBe("completed");
     // Chat closes once the trip ends.
-    expect((await call("POST", `/trips/${rideId}/messages`, TANVIR, { body: "thanks" })).status).toBe(409);
+    expect(
+      (await call("POST", `/trips/${rideId}/messages`, TANVIR, { body: "thanks" })).status,
+    ).toBe(409);
   });
 
   it("lets a driver accept the passenger's fare directly, and only one driver can win", async () => {
@@ -143,7 +216,10 @@ describe("rides API: request -> bid -> accept -> trip", () => {
     expect((await call("POST", `/bids/${bid.id}/decline`, TANVIR)).status).toBe(200);
     expect((await call("GET", "/requests/mine", TANVIR)).json.bids).toHaveLength(0);
     expect((await call("GET", "/bids/mine", ABRAR)).json[0].status).toBe("declined");
-    expect((await call("POST", `/requests/${requestId}/bids`, ABRAR, { counterFareBdt: 150 })).json.error).toBe("bid_declined");
+    expect(
+      (await call("POST", `/requests/${requestId}/bids`, ABRAR, { counterFareBdt: 150 })).json
+        .error,
+    ).toBe("bid_declined");
   });
 
   it("updates a driver's existing bid instead of adding a second one", async () => {
@@ -159,7 +235,9 @@ describe("rides API: request -> bid -> accept -> trip", () => {
 describe("rides API: rules", () => {
   it("one open request per passenger; cancelling frees them", async () => {
     const id = await openRequest(TANVIR);
-    expect((await call("POST", "/requests", TANVIR, requestBody())).json.error).toBe("request_exists");
+    expect((await call("POST", "/requests", TANVIR, requestBody())).json.error).toBe(
+      "request_exists",
+    );
     expect((await call("POST", `/requests/${id}/cancel`, SADIA)).status).toBe(403);
     expect((await call("POST", `/requests/${id}/cancel`, TANVIR)).status).toBe(200);
     expect((await call("POST", "/requests", TANVIR, requestBody())).status).toBe(201);
@@ -167,11 +245,18 @@ describe("rides API: rules", () => {
 
   it("matches vehicles to ride types and hides own requests", async () => {
     const carRequest = await openRequest(TANVIR, { rideType: "car", offeredFareBdt: 300 });
-    expect((await call("POST", `/requests/${carRequest}/bids`, ABRAR, { counterFareBdt: 320 })).json.error).toBe("wrong_vehicle");
+    expect(
+      (await call("POST", `/requests/${carRequest}/bids`, ABRAR, { counterFareBdt: 320 })).json
+        .error,
+    ).toBe("wrong_vehicle");
     expect((await call("GET", "/requests/open", ABRAR)).json).toHaveLength(0);
     expect((await call("GET", "/requests/open", RAFIUL)).json).toHaveLength(1);
-    expect((await call("POST", `/requests/${carRequest}/accept`, TANVIR)).json.error).toBe("own_request");
-    expect((await call("POST", `/requests/${carRequest}/accept`, NUSRAT)).json.error).toBe("no_vehicle");
+    expect((await call("POST", `/requests/${carRequest}/accept`, TANVIR)).json.error).toBe(
+      "own_request",
+    );
+    expect((await call("POST", `/requests/${carRequest}/accept`, NUSRAT)).json.error).toBe(
+      "no_vehicle",
+    );
     expect((await call("GET", "/requests/open", NUSRAT)).json).toHaveLength(0); // no vehicle -> empty feed
   });
 
@@ -179,37 +264,59 @@ describe("rides API: rules", () => {
     const first = await openRequest(TANVIR);
     await call("POST", `/requests/${first}/accept`, ABRAR);
     const second = await openRequest(SADIA);
-    expect((await call("POST", `/requests/${second}/accept`, ABRAR)).json.error).toBe("driver_busy");
+    expect((await call("POST", `/requests/${second}/accept`, ABRAR)).json.error).toBe(
+      "driver_busy",
+    );
     expect((await call("POST", `/requests/${second}/accept`, MAHIN)).status).toBe(200);
   });
 
   it("allows up to three shared passengers on one car, not four", async () => {
     const ids = [] as number[];
-    for (const p of [TANVIR, SADIA, NUSRAT]) ids.push(await openRequest(p, { rideType: "shared", offeredFareBdt: 70 }));
-    for (const id of ids) expect((await call("POST", `/requests/${id}/accept`, RAFIUL)).status).toBe(200);
+    for (const p of [TANVIR, SADIA, NUSRAT])
+      ids.push(await openRequest(p, { rideType: "shared", offeredFareBdt: 70 }));
+    for (const id of ids)
+      expect((await call("POST", `/requests/${id}/accept`, RAFIUL)).status).toBe(200);
     const fourth = await openRequest(ABRAR, { rideType: "shared", offeredFareBdt: 70 });
-    expect((await call("POST", `/requests/${fourth}/accept`, RAFIUL)).json.error).toBe("driver_busy");
+    expect((await call("POST", `/requests/${fourth}/accept`, RAFIUL)).json.error).toBe(
+      "driver_busy",
+    );
   });
 
   it("validates input with a readable message", async () => {
     const res = await call("POST", "/requests", TANVIR, requestBody({ offeredFareBdt: 2 }));
     expect(res.status).toBe(400);
     expect(res.json.error).toBe("invalid");
-    expect((await call("POST", "/requests", TANVIR, requestBody({ timingMode: "schedule" }))).status).toBe(400);
-    expect((await call("POST", "/requests", TANVIR, requestBody({ destination: gate }))).json.error).toBe("same_place");
+    expect(
+      (await call("POST", "/requests", TANVIR, requestBody({ timingMode: "schedule" }))).status,
+    ).toBe(400);
+    expect(
+      (await call("POST", "/requests", TANVIR, requestBody({ destination: gate }))).json.error,
+    ).toBe("same_place");
   });
 
   it("cancelling a confirmed trip cancels the request and frees both people", async () => {
     const id = await openRequest(TANVIR);
     const { rideId } = (await call("POST", `/requests/${id}/accept`, ABRAR)).json;
-    expect((await call("POST", `/trips/${rideId}/status`, TANVIR, { status: "cancelled" })).status).toBe(200);
-    const row = await env.DB.prepare("SELECT status FROM ride_requests WHERE id = ?").bind(id).first();
+    expect(
+      (await call("POST", `/trips/${rideId}/status`, TANVIR, { status: "cancelled" })).status,
+    ).toBe(200);
+    const row = await env.DB.prepare("SELECT status FROM ride_requests WHERE id = ?")
+      .bind(id)
+      .first();
     expect(row).toEqual({ status: "cancelled" });
     expect((await call("POST", "/requests", TANVIR, requestBody())).status).toBe(201);
     // In-progress trips cannot be cancelled.
-    const again = (await call("POST", `/requests/${(await call("GET", "/requests/mine", TANVIR)).json.id}/accept`, ABRAR)).json.rideId;
+    const again = (
+      await call(
+        "POST",
+        `/requests/${(await call("GET", "/requests/mine", TANVIR)).json.id}/accept`,
+        ABRAR,
+      )
+    ).json.rideId;
     await call("POST", `/trips/${again}/status`, ABRAR, { status: "in_progress" });
-    expect((await call("POST", `/trips/${again}/status`, TANVIR, { status: "cancelled" })).status).toBe(409);
+    expect(
+      (await call("POST", `/trips/${again}/status`, TANVIR, { status: "cancelled" })).status,
+    ).toBe(409);
   });
 });
 
@@ -250,8 +357,13 @@ describe("rides API: offers and seat booking", () => {
   it("guards offers: seats vs vehicle, own offer, passengers booked", async () => {
     expect((await call("POST", "/offers", TANVIR, offerBody())).json.error).toBe("no_vehicle");
     expect((await call("POST", "/offers", ABRAR, offerBody())).json.error).toBe("wrong_vehicle");
-    expect((await call("POST", "/offers", ABRAR, offerBody({ vehicleType: "bike", seatsTotal: 2 }))).json.error).toBe("too_many_seats");
-    expect((await call("POST", "/offers", RAFIUL, offerBody({ departureAt: 1000 }))).json.error).toBe("bad_schedule");
+    expect(
+      (await call("POST", "/offers", ABRAR, offerBody({ vehicleType: "bike", seatsTotal: 2 }))).json
+        .error,
+    ).toBe("too_many_seats");
+    expect(
+      (await call("POST", "/offers", RAFIUL, offerBody({ departureAt: 1000 }))).json.error,
+    ).toBe("bad_schedule");
     const id = (await call("POST", "/offers", RAFIUL, offerBody())).json.id;
     expect((await call("POST", `/offers/${id}/book`, RAFIUL)).json.error).toBe("own_offer");
     await call("POST", `/offers/${id}/book`, TANVIR);

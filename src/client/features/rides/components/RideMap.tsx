@@ -1,4 +1,4 @@
-/**
+﻿/**
  * FRONTEND / MAP: interactive route map (Leaflet + OpenStreetMap, no API key).
  * interactive=true : tap the map (or a grey landmark dot) to set Pickup / Drop-off.
  * interactive=false: read-only view of a route (open request, active trip).
@@ -8,7 +8,13 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { LANDMARKS, MAP_CENTER, labelForPoint, roadKm, type Place } from "../../../../shared/rideGeo";
+import {
+  LANDMARKS,
+  MAP_CENTER,
+  labelForPoint,
+  roadKm,
+  type Place,
+} from "../../../../shared/rideGeo";
 import type { RoadRoute } from "../routing";
 
 export type MapTarget = "pickup" | "destination";
@@ -27,7 +33,12 @@ interface RideMapProps {
 }
 
 const pin = (kind: "pickup" | "drop") =>
-  L.divIcon({ className: "", html: `<div class="ride-pin ride-pin-${kind}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+  L.divIcon({
+    className: "",
+    html: `<div class="ride-pin ride-pin-${kind}"></div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+  });
 
 export function RideMap({
   pickup,
@@ -49,7 +60,10 @@ export function RideMap({
 
   useEffect(() => {
     if (!el.current) return;
-    const m = L.map(el.current, { zoomControl: true }).setView([MAP_CENTER.lat, MAP_CENTER.lng], 12);
+    const m = L.map(el.current, { zoomControl: true }).setView(
+      [MAP_CENTER.lat, MAP_CENTER.lng],
+      12,
+    );
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "&copy; OpenStreetMap",
@@ -101,7 +115,9 @@ export function RideMap({
       points.push([pickup.lat, pickup.lng]);
     }
     if (destination) {
-      L.marker([destination.lat, destination.lng], { icon: pin("drop"), interactive: false }).addTo(g);
+      L.marker([destination.lat, destination.lng], { icon: pin("drop"), interactive: false }).addTo(
+        g,
+      );
       points.push([destination.lat, destination.lng]);
     }
     if (pickup && destination) {
@@ -150,7 +166,7 @@ export function RideMap({
               type="button"
               onClick={() => onTargetChange(id)}
               className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                target === id ? "bg-ride-ink text-white" : "text-ride-muted"
+                target === id ? "bg-ride-ink text-ride-card" : "text-ride-muted"
               }`}
             >
               {label}

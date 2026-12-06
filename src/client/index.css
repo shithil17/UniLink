@@ -734,3 +734,14 @@
     transform: none;
   }
 }
+/* Map Rides module colors to UniLink's active theme tokens */
+@theme inline {
+  --color-ride-bg: var(--color-app);
+  --color-ride-card: var(--color-surface);
+  --color-ride-chip: var(--color-tint);
+  --color-ride-ink: var(--color-ink);
+  --color-ride-muted: var(--color-faint);
+  --color-ride-line: var(--color-line);
+  --color-ride-coral: var(--color-brand);
+  --color-ride-coral-soft: var(--color-brand-soft);
+}

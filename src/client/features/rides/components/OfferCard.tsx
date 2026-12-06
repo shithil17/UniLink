@@ -6,7 +6,15 @@ import type { OfferView } from "../../../../shared/schemas/rides";
 import { taka } from "../format";
 import { Pill, Rating } from "./parts";
 
-export function OfferCard({ offer, showDriver, action }: { offer: OfferView; showDriver: boolean; action: ReactNode }) {
+export function OfferCard({
+  offer,
+  showDriver,
+  action,
+}: {
+  offer: OfferView;
+  showDriver: boolean;
+  action: ReactNode;
+}) {
   const Icon = offer.vehicleType === "bike" ? Bike : Car;
   return (
     <div className="space-y-2.5 rounded-2xl border border-ride-line bg-ride-bg p-3.5">

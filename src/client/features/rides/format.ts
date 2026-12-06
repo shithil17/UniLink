@@ -4,7 +4,11 @@ import type { RequestView, RideType, TripStatus } from "../../../shared/schemas/
 
 export const taka = (n: number) => `৳${n}`;
 
-export const RIDE_TYPE_LABEL: Record<RideType, string> = { bike: "Bike", car: "Car", shared: "Shared" };
+export const RIDE_TYPE_LABEL: Record<RideType, string> = {
+  bike: "Bike",
+  car: "Car",
+  shared: "Shared",
+};
 
 export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
   matched: "Ride confirmed",
@@ -37,5 +41,9 @@ export function initials(name: string) {
 }
 
 export function clock(epoch: number) {
-  return new Date(epoch).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dhaka" });
+  return new Date(epoch).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Dhaka",
+  });
 }

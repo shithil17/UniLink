@@ -34,7 +34,9 @@ export const Route = createFileRoute("/rides")({
 /** True from the `lg` breakpoint (1024px): the map moves to the right-hand panel. */
 function useIsDesktop() {
   const query = "(min-width: 1024px)";
-  const [desktop, setDesktop] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  const [desktop, setDesktop] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(query).matches,
+  );
   useEffect(() => {
     const m = window.matchMedia(query);
     const onChange = () => setDesktop(m.matches);
@@ -66,8 +68,9 @@ function RidesBody() {
             <div className="rounded-2xl border border-ride-warn-line bg-ride-warn-bg p-4 text-sm text-ride-warn-ink">
               <p className="font-bold">Could not load student profiles.</p>
               <p className="mt-1 text-xs">
-                The database may not be set up yet. Stop the server and run <code>pnpm dev</code> again (it creates and seeds the
-                local database automatically), or run <code>pnpm db:setup</code>.
+                The database may not be set up yet. Stop the server and run <code>pnpm dev</code>{" "}
+                again (it creates and seeds the local database automatically), or run{" "}
+                <code>pnpm db:setup</code>.
               </p>
             </div>
           )}
@@ -87,8 +90,12 @@ function Workspace({ user }: { user: Profile }) {
   const trips = useCurrentTrips(user.id);
 
   // Route being planned in the passenger form. Shared by the map and the form so they always agree.
-  const [pickup, setPickup] = useState<Place | null>(() => findLandmark("NSU Main Gate, Bashundhara") ?? null);
-  const [destination, setDestination] = useState<Place | null>(() => findLandmark("Uttara Sector 11") ?? null);
+  const [pickup, setPickup] = useState<Place | null>(
+    () => findLandmark("NSU Main Gate, Bashundhara") ?? null,
+  );
+  const [destination, setDestination] = useState<Place | null>(
+    () => findLandmark("Uttara Sector 11") ?? null,
+  );
   const [target, setTarget] = useState<MapTarget>("destination");
   const [vehicle, setVehicle] = useState<FormType>("bike"); // ride type picked in the form, shown by the hero banner
 
@@ -96,7 +103,9 @@ function Workspace({ user }: { user: Profile }) {
   const asPassenger = all.filter((t) => t.myRole === "passenger");
   const asDriver = all.filter((t) => t.myRole === "driver");
   const mine = mode === "passenger" ? asPassenger : asDriver;
-  const otherCount = (mode === "passenger" ? asDriver : asPassenger).filter((t) => isLive(t.status)).length;
+  const otherCount = (mode === "passenger" ? asDriver : asPassenger).filter((t) =>
+    isLive(t.status),
+  ).length;
 
   const hasActiveTrip = asPassenger.some((t) => isLive(t.status));
   const request = useMyRequest(user.id, mode === "passenger" && !hasActiveTrip);
@@ -135,7 +144,7 @@ function Workspace({ user }: { user: Profile }) {
 
   return (
     <div className="min-h-dvh bg-ride-bg">
-      <div className="px-4 pt-6 pb-28 lg:grid lg:grid-cols-[5fr_6fr] lg:items-stretch lg:gap-6 lg:px-8 lg:pt-8 lg:pb-10">
+      <div className="pb-10 lg:grid lg:grid-cols-[5fr_6fr] lg:items-stretch lg:gap-6 lg:pb-6">
         {/* LEFT: header + every function */}
         <div className="min-w-0">
           <RidesHeader />
@@ -147,7 +156,9 @@ function Workspace({ user }: { user: Profile }) {
                 onClick={() => setMode(mode === "passenger" ? "driver" : "passenger")}
                 className="flex w-full items-center justify-between rounded-2xl border border-ride-warn-line bg-ride-warn-bg px-4 py-2.5 text-left text-xs font-bold text-ride-warn-ink"
               >
-                <span>You have an active trip as {mode === "passenger" ? "a driver" : "a passenger"}.</span>
+                <span>
+                  You have an active trip as {mode === "passenger" ? "a driver" : "a passenger"}.
+                </span>
                 <span className="flex items-center gap-1">
                   View <ArrowRightLeft className="h-3.5 w-3.5" />
                 </span>

@@ -86,9 +86,10 @@ export const ridesApi = {
   currentTrips: (u: number) => call("GET", "/trips/current", u, z.array(tripView)),
   setTripStatus: (u: number, id: number, status: z.infer<typeof tripStatusInput>["status"]) =>
     call("POST", `/trips/${id}/status`, u, okView, { status }),
+  rateTrip: (u: number, id: number, rating: number) =>
+    call("POST", `/trips/${id}/rate`, u, okView, { rating }),
   messages: (u: number, tripId: number, after: number) =>
     call("GET", `/trips/${tripId}/messages?after=${after}`, u, z.array(messageView)),
   sendMessage: (u: number, tripId: number, body: z.infer<typeof sendMessageInput>["body"]) =>
     call("POST", `/trips/${tripId}/messages`, u, messageView, { body }),
 };
-

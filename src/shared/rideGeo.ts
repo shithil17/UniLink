@@ -109,7 +109,13 @@ export function labelForPoint(lat: number, lng: number): string {
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 
 /** UTC epoch ms for a Dhaka wall-clock time. `month` is 1-12. */
-export function dhakaToEpoch(year: number, month: number, day: number, hour24: number, minute: number) {
+export function dhakaToEpoch(
+  year: number,
+  month: number,
+  day: number,
+  hour24: number,
+  minute: number,
+) {
   return Date.UTC(year, month - 1, day, hour24, minute) - DHAKA_OFFSET_MS;
 }
 
@@ -123,7 +129,20 @@ export function dhakaDate(now: number, addDays = 0) {
 export function formatDhaka(epoch: number) {
   const d = new Date(epoch + DHAKA_OFFSET_MS);
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
   const h = d.getUTCHours();
   const m = d.getUTCMinutes();
   const h12 = h % 12 === 0 ? 12 : h % 12;
