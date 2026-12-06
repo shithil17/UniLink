@@ -7,8 +7,12 @@ export const cgpaProfileInputSchema = z.object({
   priorCgpa: z.number().min(0).max(4),
 });
 
+export const CGPA_TARGET_MIN = 2;
+export const CGPA_TARGET_MAX = 4;
+export const CGPA_TARGET_DEFAULT = 3.5;
+
 export const cgpaTargetInputSchema = z.object({
-  targetCgpa: z.number().min(2).max(4),
+  targetCgpa: z.number().min(CGPA_TARGET_MIN).max(CGPA_TARGET_MAX),
 });
 
 export const cgpaAttemptInputSchema = z.object({

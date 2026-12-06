@@ -1,5 +1,10 @@
-import { useState, useEffect, useMemo, type ChangeEvent, type FormEvent } from "react";
+import { useState, useEffect, useMemo, useRef, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "@/lib/toast";
+import {
+  CGPA_TARGET_DEFAULT,
+  CGPA_TARGET_MAX,
+  CGPA_TARGET_MIN,
+} from "../../../../shared/schemas/cgpa";
 interface Attempt {
   id: string;
   course_code: string;
@@ -65,6 +70,8 @@ const STANDARD_CALENDAR_TERMS = [
 ];
 
 const TARGET_PRESETS = [3.0, 3.3, 3.5, 3.75, 4.0];
+// ceiling: a slider drag fires many changes; one save after the thumb rests keeps it to a single write. Revisit if saves feel late.
+const TARGET_SAVE_DEBOUNCE_MS = 400;
 
 // NSU Policy (FR-GPA-2): Retake allowed only below B+ (3.30)
 const RETAKE_ELIGIBLE_GRADES = ["B", "B-", "C+", "C", "C-", "D+", "D", "F"];
@@ -86,8 +93,10 @@ export default function CgpaPage() {
 
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [currentCourses, setCurrentCourses] = useState<CurrentCourse[]>([]);
-  const [targetCgpa, setTargetCgpa] = useState<number>(3.5);
-  const [targetInputVal, setTargetInputVal] = useState<string>("3.50");
+  const [targetCgpa, setTargetCgpa] = useState<number>(CGPA_TARGET_DEFAULT);
+  /** The last target the server is known to hold, so a commit that changes nothing skips the write. */
+  const savedTarget = useRef<number>(CGPA_TARGET_DEFAULT);
+  const [targetInputVal, setTargetInputVal] = useState<string>(CGPA_TARGET_DEFAULT.toFixed(2));
   const [activeTerm, setActiveTerm] = useState<string>("Fall 2026");
   const [profile, setProfile] = useState<ProfileState>({ prior_credits: 0, prior_cgpa: 0 });
   const [userCreatedTerms, setUserCreatedTerms] = useState<string[]>([]);
@@ -163,6 +172,7 @@ export default function CgpaPage() {
           const t = Number(data.targetCgpa);
           setTargetCgpa(t);
           setTargetInputVal(t.toFixed(2));
+          savedTarget.current = t;
         }
         if (data.profile) {
           const priorC = data.profile.prior_credits || 0;
@@ -415,40 +425,80 @@ export default function CgpaPage() {
     return { courseGradePlan: plan, maxPossibleCgpa: Number(maxCgpa) };
   }, [activeTermCourses, requiredGpaNum, isAchievable, currentCgpa, totalCredits]);
 
-  const gaugePercent = Math.min(Math.max(((targetCgpa - 2.0) / 2.0) * 100, 5), 100);
+  const gaugePercent = Math.min(
+    Math.max(((targetCgpa - CGPA_TARGET_MIN) / (CGPA_TARGET_MAX - CGPA_TARGET_MIN)) * 100, 5),
+    100,
+  );
 
-  const handleUpdateTarget = async (val: number) => {
-    const clamped = Math.min(Math.max(val, 2.0), 4.0);
-    setTargetCgpa(clamped);
-    setTargetInputVal(clamped.toFixed(2));
-    await fetch("/api/cgpa/target", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetCgpa: clamped }),
-    });
+  const targetSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetSaveSeq = useRef(0);
+  const targetSaveAbort = useRef<AbortController | null>(null);
+
+  // A pending slider save must not fire after the page is gone.
+  useEffect(
+    () => () => {
+      if (targetSaveTimer.current) clearTimeout(targetSaveTimer.current);
+    },
+    [],
+  );
+
+  /** Only the latest save's outcome is acted on: an older request is aborted and its result ignored. */
+  const saveTarget = async (value: number) => {
+    const seq = ++targetSaveSeq.current;
+    targetSaveAbort.current?.abort();
+    const controller = new AbortController();
+    targetSaveAbort.current = controller;
+    try {
+      const res = await fetch("/api/cgpa/target", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetCgpa: value }),
+        signal: controller.signal,
+      });
+      if (seq !== targetSaveSeq.current) return;
+      if (res.ok) savedTarget.current = value;
+      else toast.error("Failed to update target CGPA.");
+    } catch {
+      if (seq === targetSaveSeq.current) toast.error("Failed to update target CGPA.");
+    }
   };
 
+  /** Commits a value (blur, Enter, preset) now, replacing any pending slider save. Skips a no-op write. */
+  const handleUpdateTarget = async (val: number) => {
+    const clamped =
+      Math.round(Math.min(Math.max(val, CGPA_TARGET_MIN), CGPA_TARGET_MAX) * 100) / 100;
+    if (targetSaveTimer.current) clearTimeout(targetSaveTimer.current);
+    setTargetCgpa(clamped);
+    setTargetInputVal(clamped.toFixed(2));
+    if (clamped === savedTarget.current) return;
+    await saveTarget(clamped);
+  };
+
+  /** The slider moves continuously, so it saves once after it rests. */
+  const handleSliderTargetChange = (val: number) => {
+    setTargetCgpa(val);
+    setTargetInputVal(val.toFixed(2));
+    if (targetSaveTimer.current) clearTimeout(targetSaveTimer.current);
+    targetSaveTimer.current = setTimeout(() => void saveTarget(val), TARGET_SAVE_DEBOUNCE_MS);
+  };
+
+  // Typing only updates the box and the live figures; the save waits for blur or Enter.
   const handleManualTargetChange = (e: ChangeEvent<HTMLInputElement>) => {
     const text = e.target.value;
     if (text === "" || /^\d*\.?\d*$/.test(text)) {
       setTargetInputVal(text);
       const parsed = parseFloat(text);
-      if (!isNaN(parsed) && parsed >= 2.0 && parsed <= 4.0) {
+      if (!isNaN(parsed) && parsed >= CGPA_TARGET_MIN && parsed <= CGPA_TARGET_MAX) {
         setTargetCgpa(parsed);
-        void fetch("/api/cgpa/target", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ targetCgpa: parsed }),
-        });
       }
     }
   };
 
   const handleManualTargetBlur = () => {
     let parsed = parseFloat(targetInputVal);
-    if (isNaN(parsed) || parsed < 2.0) parsed = 2.0;
-    if (parsed > 4.0) parsed = 4.0;
-    handleUpdateTarget(parsed);
+    if (isNaN(parsed) || parsed < CGPA_TARGET_MIN) parsed = CGPA_TARGET_MIN;
+    if (parsed > CGPA_TARGET_MAX) parsed = CGPA_TARGET_MAX;
+    void handleUpdateTarget(parsed);
   };
 
   const handleAddAttempt = async (e: FormEvent) => {
@@ -1160,6 +1210,9 @@ export default function CgpaPage() {
                         value={targetInputVal}
                         onChange={handleManualTargetChange}
                         onBlur={handleManualTargetBlur}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
                         placeholder="3.50"
                         className="w-16 bg-transparent text-lg font-black text-slate-900 focus:outline-none text-right tracking-tight font-mono"
                       />
@@ -1174,24 +1227,7 @@ export default function CgpaPage() {
                   max="4.00"
                   step="0.01"
                   value={targetCgpa}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    setTargetCgpa(val);
-                    setTargetInputVal(val.toFixed(2));
-                    void fetch("/api/cgpa/target", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ targetCgpa: val }),
-                    })
-                      .then((res) => {
-                        if (!res.ok) {
-                          toast.error("Failed to update target CGPA.");
-                        }
-                      })
-                      .catch(() => {
-                        toast.error("Failed to update target CGPA.");
-                      });
-                  }}
+                  onChange={(e) => handleSliderTargetChange(parseFloat(e.target.value))}
                   className="w-full mt-4 accent-teal-600 cursor-pointer"
                 />
 

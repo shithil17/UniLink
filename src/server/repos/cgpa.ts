@@ -1,6 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { users } from "../db/schema";
 import type { RetakeComparisonInput } from "../../shared/schemas/cgpa";
 
 export interface CgpaAttemptRecord {
@@ -90,19 +89,23 @@ export function cgpaRepo(db: Db, ownerId: number) {
 
   return {
     async getTargetCgpa(): Promise<number | null> {
-      const row = await db
-        .select({ targetCgpa: users.targetCgpa })
-        .from(users)
-        .where(eq(users.id, ownerId))
-        .get();
-      if (row?.targetCgpa === null || row?.targetCgpa === undefined) return null;
-      return row.targetCgpa / 100;
+      const row = await db.get<{ target_cgpa: number }>(
+        sql`SELECT target_cgpa FROM cgpa_user_goals WHERE id = ${uid} AND user_id = ${uid} LIMIT 1`,
+      );
+      return row ? Number(row.target_cgpa) : null;
     },
 
     async setTargetCgpa(targetCgpa: number): Promise<number> {
-      const hundredths = Math.round(targetCgpa * 100);
-      await db.update(users).set({ targetCgpa: hundredths }).where(eq(users.id, ownerId)).run();
-      return hundredths / 100;
+      const clean = Math.round(targetCgpa * 100) / 100;
+      await db.run(
+        sql`INSERT INTO cgpa_user_goals (id, user_id, target_cgpa, updated_at)
+            VALUES (${uid}, ${uid}, ${clean}, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+              user_id = ${uid},
+              target_cgpa = excluded.target_cgpa,
+              updated_at = CURRENT_TIMESTAMP`,
+      );
+      return clean;
     },
 
     async getProfile(): Promise<CgpaProfileState> {

@@ -83,13 +83,11 @@ function Home() {
       side={
         <>
           <section aria-label="Degree standing" className="grid grid-cols-2 gap-3">
-            <Link to="/cgpa" className="block rounded-panel focus-visible:outline-none">
-              <CgpaTile
-                summary={cgpa.data}
-                isError={cgpa.isError}
-                onRetry={() => void cgpa.refetch()}
-              />
-            </Link>
+            <CgpaTile
+              summary={cgpa.data}
+              isError={cgpa.isError}
+              onRetry={() => void cgpa.refetch()}
+            />
             <CreditsTile earned={map.data.degree.earned} required={map.data.degree.required} />
           </section>
           <Link to="/courses" className={buttonVariants({ className: "w-full" })}>

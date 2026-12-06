@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetStagger } from "@/lib/useStagger";
 import type { CgpaSummary } from "../../shared/schemas/attempts";
@@ -157,10 +157,24 @@ describe("Home", () => {
     expect(screen.getByText("Nothing is waiting for you.")).toBeTruthy();
   });
 
+  it("links the loaded CGPA tile to the Course Map planner", async () => {
+    await renderHome({ me, map: mapWith(slots(2)), cgpa: summary, routine: [] });
+    const link = screen.getByText("3.46").closest("a");
+    expect(link?.getAttribute("href")).toBe("/courses?view=planner");
+    expect(document.querySelector('a[href="/cgpa"]')).toBeNull();
+  });
+
   it("keeps Home usable when the CGPA fails to load", async () => {
-    await renderHome({ me, map: mapWith(slots(3)), routine: [] });
+    const router = await renderHome({ me, map: mapWith(slots(3)), routine: [] });
     expect(await screen.findByText("Your CGPA did not load.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    // A failed tile is not a link: Retry only refetches and never navigates.
+    expect(retry.closest("a")).toBeNull();
+    const fetchMock = vi.mocked(fetch);
+    const before = fetchMock.mock.calls.length;
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    expect(router.state.location.pathname).toBe("/");
     expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(3);
   });
 
