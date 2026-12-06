@@ -19,6 +19,7 @@ import {
 import { getDb } from "../db/client";
 import { rideBids, rideMessages, rideOffers, rideRequests, rideUsers, rides } from "../db/schema";
 import { rideLimits } from "../limits";
+import type { SessionUser } from "../middleware/types";
 
 // ---------------------------------------------------------------- errors & mappers
 
@@ -178,6 +179,37 @@ export function createRidesRepo(d1: D1Database) {
   }
 
   // ------------------------------------------------------------ users
+
+  /** The ride profile of a signed-in student, created on first use. */
+  async function ensureProfile(sessionUser: SessionUser) {
+    const studentKey = `UL-${sessionUser.id}`;
+
+    const existing = await db
+      .select()
+      .from(rideUsers)
+      .where(eq(rideUsers.studentId, studentKey))
+      .get();
+    if (existing) return existing;
+
+    await db
+      .insert(rideUsers)
+      .values({
+        name: sessionUser.username,
+        studentId: studentKey,
+        email: `${sessionUser.username}@unilink.local`,
+        phone: "Not set",
+        createdAt: Date.now(),
+      })
+      .onConflictDoNothing();
+
+    const created = await db
+      .select()
+      .from(rideUsers)
+      .where(eq(rideUsers.studentId, studentKey))
+      .get();
+    if (!created) throw new RideError("no_profile", 403, "Could not create ride profile.");
+    return created;
+  }
 
   async function getProfile(id: number) {
     const [u] = await db.select().from(rideUsers).where(eq(rideUsers.id, id)).limit(1);
@@ -826,6 +858,7 @@ export function createRidesRepo(d1: D1Database) {
   }
 
   return {
+    ensureProfile,
     getProfile,
     updateVehicle,
     createRequest,

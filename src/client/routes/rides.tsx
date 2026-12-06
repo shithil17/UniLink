@@ -8,7 +8,7 @@
  *  Passenger mode:  active trip  ->  else open request + driver bids  ->  else request form (+ seat offers)
  *  Driver mode:     active trips +  vehicle setup  OR  request feed (accept / counter-bid) + my ride offers
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { ArrowRightLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { findLandmark, type Place } from "../../shared/rideGeo";
@@ -24,10 +24,16 @@ import { RideMap, type MapTarget } from "../features/rides/components/RideMap";
 import { RidesHeader } from "../features/rides/components/RidesHeader";
 import { VehicleSetup } from "../features/rides/components/VehicleSetup";
 import { useCurrentTrips, useMyRequest } from "../features/rides/hooks";
+import { meQuery } from "@/lib/queries";
 import { useRoadRoute } from "../features/rides/routing";
 import { RideSessionProvider, useRideSession } from "../features/rides/session";
 
 export const Route = createFileRoute("/rides")({
+  beforeLoad: async ({ context }) => {
+    if (!(await context.queryClient.ensureQueryData(meQuery).catch(() => null))) {
+      throw redirect({ to: "/login" });
+    }
+  },
   component: RidesScreen,
 });
 
