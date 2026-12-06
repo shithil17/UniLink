@@ -61,8 +61,15 @@ describe("CgpaTile", () => {
     const onRetry = vi.fn();
     render(<CgpaTile isError onRetry={onRetry} />);
     expect(screen.getByRole("alert").textContent).toBe("Your CGPA did not load.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry.closest("a")).toBeNull();
+    fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("is not a link while loading", () => {
+    render(<CgpaTile />);
+    expect(document.querySelector("a")).toBeNull();
   });
 });
 

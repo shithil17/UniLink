@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Caption, Figure, Tile } from "@/components/home/Tile";
 import { CreditBar } from "@/components/courses/CreditBar";
 import { Button } from "@/components/ui/button";
@@ -139,9 +140,10 @@ export function CgpaSummary() {
 }
 
 /**
- * The CGPA tile on Home: the figure on `brand-soft`, with what it is based on underneath. Pending
- * and failed loads stay inside the tile, so they never block the rest of Home. No grade yet prints
- * a dash and says what to do, never a made-up number.
+ * The CGPA tile on Home: the figure on `brand-soft`, with what it is based on underneath. Once
+ * loaded it links to the Course Map planner; pending and failed loads stay inside the tile (and are
+ * not links, so Retry never navigates), and never block the rest of Home. No grade yet prints a
+ * dash and says what to do, never a made-up number.
  */
 export function CgpaTile({
   summary,
@@ -183,15 +185,21 @@ export function CgpaTile({
   }
   const none = summary.cgpa === null;
   return (
-    <Tile tone="accent">
-      <Caption>CGPA</Caption>
-      <Figure aria-label={none ? "No CGPA yet" : undefined}>{formatCgpa(summary.cgpa)}</Figure>
-      <Caption>
-        {none
-          ? "Record a graded course"
-          : `over ${formatCredits(summary.gradedCredits)} graded credits`}
-      </Caption>
-    </Tile>
+    <Link
+      to="/courses"
+      search={{ view: "planner" }}
+      className="flex min-w-0 rounded-panel md:rounded-[24px]"
+    >
+      <Tile tone="accent" className="w-full">
+        <Caption>CGPA</Caption>
+        <Figure aria-label={none ? "No CGPA yet" : undefined}>{formatCgpa(summary.cgpa)}</Figure>
+        <Caption>
+          {none
+            ? "Record a graded course"
+            : `over ${formatCredits(summary.gradedCredits)} graded credits`}
+        </Caption>
+      </Tile>
+    </Link>
   );
 }
 
