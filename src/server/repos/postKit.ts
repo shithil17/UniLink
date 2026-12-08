@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import type { contacts } from "../../shared/schemas/common";
@@ -39,6 +39,32 @@ export function authorDeletedBefore(
  */
 export function purgeRule(targetType: string, id: SQLiteColumn, windowPassed: SQL): SQL {
   return and(windowPassed, sql`not ${hasOpenReport(targetType, id)}`) as SQL;
+}
+
+/** The ids the purge rule picks, oldest first, at most `limit`. A cron job that owns photos purges these in two steps. */
+export async function dueIds(
+  db: Db,
+  table: SQLiteTable & { id: SQLiteColumn },
+  targetType: string,
+  windowPassed: SQL,
+  limit: number,
+): Promise<number[]> {
+  const rows = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(purgeRule(targetType, table.id, windowPassed))
+    .orderBy(asc(table.id))
+    .limit(limit);
+  return rows.map((r) => r.id as number);
+}
+
+/** Hard-deletes the rows of `table` with these ids. */
+export async function deleteRowsById(
+  db: Db,
+  table: SQLiteTable & { id: SQLiteColumn },
+  ids: number[],
+): Promise<void> {
+  if (ids.length > 0) await db.delete(table).where(inArray(table.id, ids));
 }
 
 /** Hard-deletes the rows of `table` the purge rule picks and returns how many went. */

@@ -35,6 +35,7 @@ import {
   RESOURCE_EXPIRY_MIN_MS,
   RESOURCE_NOTE_MAX_LENGTH,
 } from "../shared/schemas/resources.ts";
+import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
 
@@ -167,16 +168,28 @@ export const limits = {
   resourceHelpableMax: 50,
   // ceiling: three months: long enough to find the link again after the exam, short enough to keep shared links from piling up. The UI states it. Defined in shared code so the screens can state it. Revisit if students ask for longer.
   resourceFulfilledKeepMs: RESOURCE_FULFILLED_KEEP_MS,
+  // ceiling: a student posts a lost item or a listing with up to 3 photos, so this is a few posts a day. R2 bills the card, so this is part of the spending limit. Revisit if honest students report hitting it.
+  photoUploadPerUser: { limit: 12, windowMs: DAY },
+  // ceiling: the whole cohort's uploads for a day, the other half of the R2 spending limit (at the byte cap this is about 500 MB of new objects a day at most). Over it, posts with photos are refused until the next day. Revisit with real bucket growth.
+  photoUploadGlobal: { limit: 1000, windowMs: DAY },
+  // ceiling: a key never gets new content, so a browser can keep a photo for a year (the longest max-age worth sending). Revisit if a stored photo ever needs replacing in place.
+  photoCacheMaxAgeSeconds: 365 * (DAY / SECOND),
+  // ceiling: R2's batched delete() takes at most 1,000 keys. Fixed by the service, not a tuning knob.
+  r2DeleteBatch: 1000,
+  // ceiling: a multipart create or edit carries at most 3 photos at the byte cap plus a small JSON body, so a larger request is refused from its Content-Length before it is read. Revisit with the photo caps.
+  photoRequestMaxBytes: PHOTOS_MAX * PHOTO_MAX_BYTES + 64 * 1024,
+  // ceiling: one purge run handles at most this many posts, so its keys (3 each) stay under R2's 1,000-key batched delete and its ids (plus the type) under D1's 100 bound parameters. The rest go on the next daily run. Revisit if posts pile up faster than this a day.
+  photoPurgeBatchPosts: 50,
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {
     // ceiling: the longest screened field (a description or note) is a few paragraphs; a wall of text is spam. Per-post-type schemas set tighter caps. Revisit if honest posts are rejected for length.
     textMaxLength: 2000,
     // ceiling: matches the 3-photo cap on lost-and-found and marketplace posts. Revisit with that cap.
-    imagesMax: 3,
+    imagesMax: PHOTOS_MAX,
     // ceiling: the browser re-encodes to WebP at quality 0.8 with a 1600px longest side, which lands well under this. The Worker never converts images. Revisit if honest photos are rejected.
-    imageMaxBytes: 512 * 1024,
+    imageMaxBytes: PHOTO_MAX_BYTES,
     // ceiling: the browser resizes the longest side to this before encoding. Revisit with the client encoder.
-    imageMaxSidePx: 1600,
+    imageMaxSidePx: PHOTO_MAX_SIDE_PX,
     // ceiling: a post waits on this call, so a slow model must not hold the request open. A timeout means pending_review. Revisit once Clef latency is measured.
     modelTimeoutMs: 8 * SECOND,
     // ceiling: keeps a day of model calls inside the free Workers AI allowance (the window is the UTC day, which is when Cloudflare resets it). Over this, posts wait for a moderator. Revisit with real traffic.

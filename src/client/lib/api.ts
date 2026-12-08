@@ -60,9 +60,12 @@ async function request<T extends z.ZodType>(
       method,
       headers: {
         accept: "application/json",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        // A FormData body (a post with photos) sets its own multipart content type.
+        ...(body === undefined || body instanceof FormData
+          ? {}
+          : { "content-type": "application/json" }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch (err) {
     // fetch rejects with a TypeError only when no response arrived at all.

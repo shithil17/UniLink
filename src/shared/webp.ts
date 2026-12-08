@@ -88,3 +88,37 @@ export function parseWebp(bytes: Uint8Array): WebpParse {
   if (!dims) return { ok: false, reason: "malformed" };
   return { ok: true, ...dims, hasExif, hasXmp };
 }
+
+export type PhotoLimits = { maxBytes: number; maxSidePx: number };
+
+export type PhotoProblem = "not_webp" | "too_big" | "too_large_dimensions" | "has_metadata";
+
+export type PhotoCheck = ({ ok: true } & WebpInfo) | { ok: false; reason: PhotoProblem };
+
+/**
+ * The upload rule: a well-formed WebP within the byte limit and the dimension limits, with no `EXIF`
+ * or `XMP ` metadata. The server runs it on every upload, and the browser on its own output.
+ */
+export function checkWebp(bytes: Uint8Array, limits: PhotoLimits): PhotoCheck {
+  if (bytes.length > limits.maxBytes) return { ok: false, reason: "too_big" };
+  const parsed = parseWebp(bytes);
+  if (!parsed.ok) return { ok: false, reason: "not_webp" };
+  if (
+    parsed.width < 1 ||
+    parsed.height < 1 ||
+    parsed.width > limits.maxSidePx ||
+    parsed.height > limits.maxSidePx
+  ) {
+    return { ok: false, reason: "too_large_dimensions" };
+  }
+  if (parsed.hasExif || parsed.hasXmp) return { ok: false, reason: "has_metadata" };
+  return parsed;
+}
+
+/** What a person is told when a photo is refused. */
+export const PHOTO_PROBLEM_TEXT: Record<PhotoProblem, string> = {
+  not_webp: "That file isn't a usable photo. Pick a different one.",
+  too_big: "That photo is too large. Pick a smaller one.",
+  too_large_dimensions: "That photo is too large in pixels. Pick a smaller one.",
+  has_metadata: "That photo carries hidden data. Pick a different one.",
+};

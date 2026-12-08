@@ -228,3 +228,20 @@ askModerator(db: Db, input: { userId: number; targetType: string; targetId: numb
 // src/server/repos/visibility.ts — the one filter on every post query: published, or own post, or viewer is a mod.
 visibleTo(table: ModeratedTable, viewer: { id: number; role: Role } | null): SQL | undefined
 ```
+
+## Photos (post photos kit)
+
+Shared by every post type with photos (`lost_found`, later `listing`). The type's own create and edit endpoints take one `multipart/form-data` request instead of JSON; this section is the contract they all follow. Only WebP is stored, in the private R2 bucket (binding `POST_PHOTOS`). Rides have no photos.
+
+| Method | Path               | Auth | Schema                                                                                                                                       |
+| ------ | ------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/photos/:key` | user | streams `image/webp`; `Cache-Control: private, max-age=<limits.photoCacheMaxAgeSeconds>, immutable`; 404 for anything the caller may not see |
+
+- **Multipart body** (`src/server/photos/multipart.ts` → `parsePhotoForm`): field `data` holds the post's own fields as JSON (validated by the type's shared Zod schema); field `photos` is repeated, in final order, at most `limits.screen.imagesMax` (3). Each is a file (a new photo) or, on an edit only, the key string of a photo the post already has. The first is the cover. Browser helper: `photoFormData()` in `src/client/lib/photoForm.ts`.
+- **A bad photo** (not WebP, over `limits.screen.imageMaxBytes`, a side over `limits.screen.imageMaxSidePx`, an `EXIF` or `XMP ` chunk, a fourth photo, a key that is not the post's) is 400 `photoFieldError` (`photos.ts`) with `field: "photos"`, or 413 when the body is over `limits.photoRequestMaxBytes`. It is answered before R2, the upload caps or the model step are touched. A missing or unreadable `data` is 400 `invalid_request` with `field: "data"`.
+- **Upload caps:** one `rateLimit()` hit per new photo, per user (`limits.photoUploadPerUser`) and global (`limits.photoUploadGlobal`), per UTC day. Over either the type's route answers 429 with `Retry-After` (`createWithPhotos` returns `reason: "upload_cap"`), before anything is written.
+- **Screening:** the photos go through `screen()` with the text on create, and on an edit that adds, removes or reorders photos. Without Clef a post with photos is `pending_review`.
+- **Write order:** objects to R2, then the post and `post_photos` rows to D1. If the D1 write fails the objects are deleted. Photos an edit removes are deleted from R2 after the D1 update.
+- **Visibility of `GET /api/photos/:key`:** the key's row names the post; the type's `visibleTo()` and not-deleted rule apply (authors see their held posts; mods and admins also see held and deleted posts). Hidden, pending, deleted, unknown and missing keys are the same 404.
+- **Responses** list photos as `postPhotoList` (`photos.ts`: `key`, `width`, `height`, cover first); the browser loads each from `/api/photos/<key>`.
+- **Cleanup:** removal and author delete are soft deletes and keep the objects. A type's cron job calls `purgeDueWithPhotos()`, which deletes the objects (one batched `delete()`, at most 1,000 keys) before the photo and post rows.

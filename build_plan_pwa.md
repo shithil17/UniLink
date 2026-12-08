@@ -1196,12 +1196,12 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 - [ ] Enable R2 on the Cloudflare account (dashboard → R2 → "Add R2 subscription"). It needs a payment method. Nothing is charged within the free tier.
 - [ ] Turn on a usage-based billing notification in the dashboard so any R2 charge is noticed.
 - [ ] Add `r2:create:staging` and `r2:create:prod` scripts (`wrangler r2 bucket create unilink-photos-staging` / `unilink-photos-prod`) and run each once with `vp run`. Leave public access, the `r2.dev` URL and custom domains off.
-- [ ] `wrangler.jsonc`: `r2_buckets` with binding `POST_PHOTOS` at the top level (local dev and tests; Wrangler simulates it locally, so no real bucket) and in each env with its bucket name, since bindings are not inherited. Then `vp run cf:types`.
-- [ ] `vp add @jsquash/webp`. No secrets are needed: the binding is the credential.
+- [x] `wrangler.jsonc`: `r2_buckets` with binding `POST_PHOTOS` at the top level (local dev and tests; Wrangler simulates it locally, so no real bucket) and in each env with its bucket name, since bindings are not inherited. Then `vp run cf:types`.
+- [x] `vp add @jsquash/webp`. No secrets are needed: the binding is the credential.
 
 ### Checklist — Build order
 
-- [ ] **Photos kit:** `src/shared/webp.ts`, the photo caps in `limits.ts`, the `post_photos` table, `src/client/lib/imageEncode.ts` (resize, WebP encode, `blob.type` check with the WASM fallback), a shared `PhotoPicker` (add, remove, reorder, inline errors) and `PhotoGallery`, the multipart parsing and R2-then-D1 write helper with rollback, `screen()` with images, `GET /api/photos/:key`, the purge helper for cron jobs. Update `docs/api-contracts.md`.
+- [x] **Photos kit:** `src/shared/webp.ts`, the photo caps in `limits.ts`, the `post_photos` table, `src/client/lib/imageEncode.ts` (resize, WebP encode, `blob.type` check with the WASM fallback), a shared `PhotoPicker` (add, remove, reorder, inline errors) and `PhotoGallery`, the multipart parsing and R2-then-D1 write helper with rollback, `screen()` with images, `GET /api/photos/:key`, the purge helper for cron jobs. Update `docs/api-contracts.md`.
 - [ ] **Step 1:** `lost_found_posts` table with check constraints and indexes on category, status and expiry.
 - [ ] **Step 2:** create, edit, resolve, renew (once), author delete, with photos, using the shared kit, the photos kit, `screen()` and `canPost()`. "ID or card" posts with photos always go to review.
 - [ ] **Step 3:** confirm the ID and card rules fire for lost-and-found text, and add the form warning.
@@ -1219,8 +1219,8 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 
 ### Checklist — Test Scripts & Smoke Tests
 
-- [ ] `src/shared/webp.test.ts`: accepts a valid WebP, rejects PNG and JPEG bytes, a file over the byte limit, dimensions over the limit, and a WebP with an `EXIF` or `XMP ` chunk.
-- [ ] `src/server/features/photos/photos.api.test.ts` (local R2): a fourth photo is refused, a non-WebP upload never reaches R2 or the model step, photos with the stub give `pending_review`, a failed D1 write leaves no object, an edit that removes a photo deletes its object, a hidden, pending or author-deleted post's photo returns 404 to another student but loads for a mod, the upload caps apply, the purge deletes objects before rows.
+- [x] `src/shared/webp.test.ts`: accepts a valid WebP, rejects PNG and JPEG bytes, a file over the byte limit, dimensions over the limit, and a WebP with an `EXIF` or `XMP ` chunk.
+- [x] `src/server/features/photos/photos.api.test.ts` (local R2): a fourth photo is refused, a non-WebP upload never reaches R2 or the model step, photos with the stub give `pending_review`, a failed D1 write leaves no object, an edit that removes a photo deletes its object, a hidden, pending or author-deleted post's photo returns 404 to another student but loads for a mod, the upload caps apply, the purge deletes objects before rows.
 - [ ] `src/server/features/lostfound/lostfound.api.test.ts`: an ID number in the text is rejected, photos on an "ID or card" post go to `pending_review` even when the model approves, the verification detail is never returned to a non-owner (feed, detail and contact endpoints), renewal allowed once, resolve hides the post, author delete, the cron timing, report + removal, the possible match notifies the right users and not the poster.
 - [ ] Run: `vp test lostfound photos webp`
 

@@ -452,4 +452,26 @@ export const resourceSubmissions = sqliteTable(
     index("resource_submissions_author_idx").on(t.authorId, t.requestId),
   ],
 );
+// One row per stored photo of any post type. `target_type` is the audit/moderation type key (e.g.
+// `lost_found`), `target_id` the post's id; there is no foreign key because each type has its own table.
+// `position` 0 is the cover. Rows are deleted by the type's cron job, after the R2 objects.
+export const postPhotos = sqliteTable(
+  "post_photos",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    targetType: text("target_type").notNull(),
+    targetId: integer("target_id").notNull(),
+    // The R2 object key: `<target_type>/<upload id>/<random>.webp`. A key never gets new content.
+    key: text("key").notNull().unique(),
+    position: integer("position").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    bytes: integer("bytes").notNull(),
+  },
+  (t) => [
+    index("post_photos_target_idx").on(t.targetType, t.targetId),
+    check("post_photos_position_check", sql`${t.position} >= 0`),
+  ],
+);
+
 export * from "./ridesSchema";
