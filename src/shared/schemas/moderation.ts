@@ -157,6 +157,8 @@ export const modQueuePost = z.object({
   id,
   /** The screened text, one entry per field. */
   text: z.array(z.string()),
+  /** Photo keys, cover first (served from `/api/photos/<key>`). Empty for a post type without photos. */
+  photos: z.array(z.string()),
   author: z.string().nullable(),
   /** The category of the latest automatic decision. "fine" with a hold means the model or a forced flag held it. */
   category: reasonCategory,

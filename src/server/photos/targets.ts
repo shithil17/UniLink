@@ -1,3 +1,4 @@
+import { and, eq, gt, type SQL } from "drizzle-orm";
 import { lostFoundPosts } from "../db/schema";
 import type { PhotoPostTable } from "../repos/postPhotos";
 
@@ -16,3 +17,13 @@ export const photoTargets: PhotoTargets = { lost_found: lostFoundPosts };
 export function photoTargetOf(targets: PhotoTargets, key: string): PhotoPostTable | undefined {
   return Object.hasOwn(targets, key) ? targets[key] : undefined;
 }
+
+/**
+ * Extra "still live" condition per target type, for types whose resolved or expired posts leave the app
+ * (their detail is a 404 for other students, so their photos are too). The author and mods skip it.
+ */
+export type PhotoLiveness = Readonly<Record<string, (now: number) => SQL | undefined>>;
+
+export const photoLiveness: PhotoLiveness = {
+  lost_found: (now) => and(eq(lostFoundPosts.state, "open"), gt(lostFoundPosts.expiresAt, now)),
+};

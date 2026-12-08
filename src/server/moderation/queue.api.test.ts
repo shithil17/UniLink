@@ -175,6 +175,7 @@ describe("a held post", () => {
         targetType: "test_post",
         id,
         text: ["Selling a calculator"],
+        photos: [],
         author: author.username,
         category: "fine",
         confidence: null,

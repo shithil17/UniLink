@@ -718,6 +718,31 @@ describe("ask a moderator", () => {
   });
 });
 
+describe("photos for moderators and for other students", () => {
+  it("lists a held post's photo keys in the mod queue", async () => {
+    const held = await createOk(author, { category: "id_or_card" }, [webp(), webp()]);
+    expect(held.status).toBe("pending_review");
+    const queue = await (
+      await call("GET", "/api/mod/queue", mod.token)
+    ).json<{ items: { kind: string; id: number; photos?: string[] }[] }>();
+    const item = queue.items.find((i) => i.kind === "post" && i.id === held.id);
+    expect(item?.photos).toEqual(held.photos.map((p) => p.key));
+    expect(item?.photos).toHaveLength(2);
+  });
+
+  it("stops serving photos of a resolved post to other students, but not to its poster or a mod", async () => {
+    const held = await createOk(author, { category: "wallet" }, [webp()]);
+    await call("POST", `/api/mod/posts/lost_found/${held.id}/approve`, mod.token, {});
+    const url = `/api/photos/${held.photos[0].key}`;
+    expect((await call("GET", url, other.token)).status).toBe(200);
+
+    await call("POST", `${BASE}/${held.id}/resolve`, author.token);
+    expect((await call("GET", url, other.token)).status).toBe(404);
+    expect((await call("GET", url, author.token)).status).toBe(200);
+    expect((await call("GET", url, mod.token)).status).toBe(200);
+  });
+});
+
 describe("possible match", () => {
   const types = async (id: number) => (await notices(id)).map((n) => n.type);
 
@@ -789,6 +814,31 @@ describe("possible match", () => {
     expect((await notices(matcher.id)).map((n) => n.type)).toEqual(["lost_found_possible_match"]);
     // The poster only gets the approval, not a match notice.
     expect((await notices(author.id)).map((n) => n.type)).toEqual(["post_approved"]);
+  });
+
+  it("notifies once when a found post is approved, edited back into review and approved again", async () => {
+    const matcher = await person();
+    await createOk(matcher, { category: "id_or_card", title: "Lost card" });
+    const found = await createOk(
+      author,
+      { type: "found", category: "id_or_card", title: "Card found" },
+      [webp()],
+    );
+    const approve = () =>
+      call("POST", `/api/mod/posts/lost_found/${found.id}/approve`, mod.token, {});
+    expect((await approve()).status).toBe(200);
+    const edit = await sendForm(
+      app,
+      "PATCH",
+      `${BASE}/${found.id}`,
+      author.token,
+      post({ type: "found", category: "id_or_card", title: "Card found again" }),
+      [found.photos[0].key, webp()],
+    );
+    expect((await edit.json<LostFoundDetail>()).status).toBe("pending_review");
+    expect((await approve()).status).toBe(200);
+    const told = (await notices(matcher.id)).filter((n) => n.type === "lost_found_possible_match");
+    expect(told).toHaveLength(1);
   });
 
   it("stops at the fan-out cap", async () => {

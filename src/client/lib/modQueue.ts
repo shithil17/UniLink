@@ -32,5 +32,12 @@ export function confidenceLabel(confidence: number | null): string | null {
   return confidence === null ? null : `${Math.round(confidence * 100)}%`;
 }
 
-/** A post type key as words: "lost_found" becomes "lost found". */
-export const postTypeLabel = (targetType: string) => targetType.replaceAll("_", " ");
+const POST_TYPE_LABELS: Record<string, string> = {
+  resource_request: "Resource request",
+  resource_submission: "Resource submission",
+  lost_found: "Lost and found",
+};
+
+/** A post type key as words ("lost_found" is "Lost and found"); callers add " post". Unknown keys fall back to the key spaced out. */
+export const postTypeLabel = (targetType: string) =>
+  POST_TYPE_LABELS[targetType] ?? targetType.replaceAll("_", " ");

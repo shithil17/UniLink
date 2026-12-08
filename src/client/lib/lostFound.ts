@@ -9,12 +9,10 @@ import { z } from "zod";
 import type { ContactKind } from "../../shared/contact";
 import {
   LOST_FOUND_DATE_MAX_AGE_DAYS,
-  LOST_FOUND_KEYWORD_MAX_LENGTH,
   LOST_FOUND_MAX_RENEWALS,
-  LOST_FOUND_PLACE_MAX_LENGTH,
-  lostFoundCategory,
   lostFoundDetail,
   lostFoundFeedPage,
+  lostFoundFeedQuery,
   lostFoundInput,
   lostFoundMinePage,
   lostFoundType,
@@ -23,7 +21,7 @@ import {
   type LostFoundMine,
   type LostFoundSummary,
 } from "../../shared/schemas/lostFound";
-import { addDays, isDateKey } from "../../shared/calendar";
+import { addDays } from "../../shared/calendar";
 import { ApiError, apiGet, apiPatch, apiPost, queryString } from "./api";
 import { photoFormData, type FormPhoto } from "./photoForm";
 import { timeLeft } from "./resources";
@@ -84,15 +82,19 @@ export const needsCoverNote = (category: Category | undefined) => category === "
 
 // ---- Feed filters --------------------------------------------------------------------------------
 
-const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const feedShape = lostFoundFeedQuery.omit({ cursor: true, limit: true }).shape;
 
-/** The feed's URL search params. A bad value in the address drops that filter instead of failing the page. */
+/** A filter from the address: an empty or invalid value is dropped. */
+const lenient = <T extends z.ZodType>(schema: T) =>
+  schema.transform((v) => (v === "" ? undefined : v)).catch(undefined);
+
+/** The feed's URL search params: the shared feed query's filters, where a bad value drops that filter instead of failing the page. */
 export const feedSearch = z.object({
-  type: optional(lostFoundType),
-  category: optional(lostFoundCategory),
-  place: optional(z.string().trim().min(1).max(LOST_FOUND_PLACE_MAX_LENGTH)),
-  date: optional(z.string().refine(isDateKey)),
-  q: optional(z.string().trim().min(1).max(LOST_FOUND_KEYWORD_MAX_LENGTH)),
+  type: lenient(feedShape.type),
+  category: lenient(feedShape.category),
+  place: lenient(feedShape.place),
+  date: lenient(feedShape.date),
+  q: lenient(feedShape.q),
 });
 
 export type FeedSearch = z.infer<typeof feedSearch>;

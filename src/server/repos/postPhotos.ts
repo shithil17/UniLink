@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/client";
 import { postPhotos } from "../db/schema";
@@ -113,12 +113,19 @@ export function postPhotosRepo(db: Db) {
     /**
      * Whether `viewer` may load photos of this post. Everyone needs the post to be visible and not
      * deleted; mods and admins see held and deleted posts too (to review a report, or after a removal
-     * they may reverse).
+     * they may reverse). `live` is an extra condition for a post type whose finished posts leave the
+     * app (resolved or expired); the post's author and mods skip it.
      */
-    async postVisible(table: PhotoPostTable, id: number, viewer: Viewer): Promise<boolean> {
+    async postVisible(
+      table: PhotoPostTable,
+      id: number,
+      viewer: Viewer,
+      live?: SQL,
+    ): Promise<boolean> {
+      const liveFilter = live && viewer ? or(eq(table.authorId, viewer.id), live) : live;
       const filter = isMod(viewer)
         ? eq(table.id, id)
-        : and(eq(table.id, id), isNull(table.deletedAt), visibleTo(table, viewer));
+        : and(eq(table.id, id), isNull(table.deletedAt), visibleTo(table, viewer), liveFilter);
       const row = await db.select({ id: table.id }).from(table).where(filter).get();
       return row !== undefined;
     },

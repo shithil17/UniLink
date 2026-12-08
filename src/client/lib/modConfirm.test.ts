@@ -36,6 +36,7 @@ const post: ModQueuePost = {
   targetType: "lost_found",
   id: 3,
   text: ["Found a black umbrella"],
+  photos: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,

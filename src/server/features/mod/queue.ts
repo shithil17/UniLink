@@ -25,31 +25,35 @@ function postSource(db: Db, targetType: string, postTypes: ModeratedPostTypes): 
   return {
     count: () => repo.heldCount(),
     async load(afterId, limit) {
-      return (await repo.heldPage(afterId, limit)).map((p) => {
-        let flags: z.infer<typeof flagList> = [];
-        try {
-          const parsed = flagList.safeParse(p.flags === null ? [] : JSON.parse(p.flags));
-          if (parsed.success) flags = parsed.data;
-        } catch {
-          // A malformed flag list shows as none rather than failing the queue.
-        }
-        return {
-          id: p.id,
-          item: {
-            kind: "post",
-            targetType,
+      const held = await repo.heldPage(afterId, limit);
+      return Promise.all(
+        held.map(async (p) => {
+          let flags: z.infer<typeof flagList> = [];
+          try {
+            const parsed = flagList.safeParse(p.flags === null ? [] : JSON.parse(p.flags));
+            if (parsed.success) flags = parsed.data;
+          } catch {
+            // A malformed flag list shows as none rather than failing the queue.
+          }
+          return {
             id: p.id,
-            // Student IDs and card numbers can sit in a rejected post that was sent to the queue.
-            text: type.screenedText(p.row).map(redactText),
-            author: p.username,
-            category: reasonCategory.catch("fine").parse(p.category),
-            confidence: p.confidence,
-            flags,
-            model: p.model,
-            appealed: p.appealedAt !== null,
-          } satisfies ModQueuePost,
-        };
-      });
+            item: {
+              kind: "post",
+              targetType,
+              id: p.id,
+              // Student IDs and card numbers can sit in a rejected post that was sent to the queue.
+              text: type.screenedText(p.row).map(redactText),
+              photos: (await type.photos?.(db, p.id)) ?? [],
+              author: p.username,
+              category: reasonCategory.catch("fine").parse(p.category),
+              confidence: p.confidence,
+              flags,
+              model: p.model,
+              appealed: p.appealedAt !== null,
+            } satisfies ModQueuePost,
+          };
+        }),
+      );
     },
   };
 }

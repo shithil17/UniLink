@@ -23,6 +23,7 @@ const post: ModQueuePost = {
   targetType: "lost_found",
   id: 3,
   text: ["Found a black umbrella"],
+  photos: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,
@@ -59,6 +60,19 @@ describe("PostRow", () => {
     expect(screen.getByText("Found a black umbrella")).toBeTruthy();
     expect(screen.getByText(/Scam or spam/)).toBeTruthy();
     expect(screen.getByText(/64% sure/)).toBeTruthy();
+  });
+
+  it("shows the post's photos so a mod can check them before approving", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostRow post={{ ...post, photos: ["a.webp", "b.webp"] }} onReject={() => {}} />
+      </QueryClientProvider>,
+    );
+    const imgs = screen.getAllByRole("img");
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([
+      "/api/photos/a.webp",
+      "/api/photos/b.webp",
+    ]);
   });
 
   it("sends nothing on Approve until the confirm sheet is confirmed", async () => {

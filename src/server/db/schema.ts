@@ -506,6 +506,8 @@ export const lostFoundPosts = sqliteTable(
     resolvedAt: integer("resolved_at"),
     expiresAt: integer("expires_at").notNull(),
     renewals: integer("renewals").notNull().default(0),
+    /** When the possible-match notices went out (found posts), so they go out once. */
+    announcedAt: integer("announced_at"),
     ...moderationColumns,
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

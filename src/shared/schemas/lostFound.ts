@@ -122,7 +122,7 @@ export const lostFoundMinePage = page(lostFoundMine);
 
 /**
  * One post. `verificationDetail`, `contacts`, `status`, `reviewCategory` and `renewals` are the owner's: they are
- * absent for anyone else. Contacts come only from `GET /api/lostfound/:id/contact`.
+ * absent for anyone else. Anyone else gets contacts only from `GET /api/lostfound/:id/contact`; the poster's own detail carries theirs.
  */
 export const lostFoundDetail = lostFoundSummary.extend({
   mine: z.boolean(),

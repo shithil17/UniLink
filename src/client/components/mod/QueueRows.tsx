@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { timeAgo } from "@/lib/inbox";
+import { photoUrl } from "@/lib/photoForm";
 import { confidenceLabel, categoryLabel, postTypeLabel, ruleLabel } from "@/lib/modQueue";
 import { useDecidePost, useResolveReport } from "@/lib/mod";
 import {
@@ -55,6 +56,22 @@ export function PostRow({
           <p key={i}>{field}</p>
         ))}
       </div>
+      {post.photos.length > 0 ? (
+        <ul className="flex flex-wrap gap-2" aria-label="Photos">
+          {post.photos.map((key) => (
+            <li key={key}>
+              <a href={photoUrl(key)} target="_blank" rel="noreferrer">
+                <img
+                  src={photoUrl(key)}
+                  alt="Uploaded photo"
+                  loading="lazy"
+                  className="size-24 rounded-xl bg-tint object-cover"
+                />
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="space-y-2">
         <p className="text-[13px] text-soft">
           {categoryLabel(post.category)}
@@ -135,6 +152,15 @@ export function ReportRow({ report, now }: { report: ModReport; now: number }) {
               className={buttonVariants({ variant: "outline", size: "sm" })}
             >
               Review user
+            </Link>
+          ) : null}
+          {report.targetType === "lost_found" && report.targetLabel !== null ? (
+            <Link
+              to="/lostfound/$postId"
+              params={{ postId: report.targetId }}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              View post
             </Link>
           ) : null}
           {removable ? (

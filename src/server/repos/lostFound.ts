@@ -181,6 +181,16 @@ export function lostFoundRepo(db: Db) {
       return (row as LostFoundRow | undefined) ?? null;
     },
 
+    /** Marks the post's possible-match notices as sent. True only for the call that changed it, so they go out once. */
+    async markAnnounced(id: number, now: number): Promise<boolean> {
+      const res = await db
+        .update(t)
+        .set({ announcedAt: now })
+        .where(and(eq(t.id, id), isNull(t.announcedAt)))
+        .returning({ id: t.id });
+      return res.length > 0;
+    },
+
     /** The author's own live post, any status. */
     async findOwn(id: number, authorId: number): Promise<LostFoundRow | null> {
       const row = await db

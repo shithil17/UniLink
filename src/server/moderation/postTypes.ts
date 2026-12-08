@@ -15,6 +15,8 @@ export type ModeratedPostType = {
    * mods. Return the screened fields only: never a contact detail, a grade or a private field.
    */
   screenedText(row: Record<string, unknown>): string[];
+  /** The keys of the post's photos, cover first, so the queue can show a mod what was uploaded. Optional. */
+  photos?(db: Db, id: number): Promise<string[]>;
   /**
    * Runs once a mod approves a held post, after the author is told: the side effect the post would have
    * had if the screen had published it (a fan-out notification, say). Optional.

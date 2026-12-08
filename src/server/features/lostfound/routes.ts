@@ -106,8 +106,8 @@ const envFor = (env: Env, hold: boolean): { SCREEN_FORCE_REVIEW?: string } =>
 /**
  * Lost and found, mounted at /api/lostfound. Posts are user-written: create and edit are multipart
  * (the fields as JSON plus up to 3 WebP photos), screened by `screen()`, and shown only through
- * `visibleTo()`. Contacts come from the kit's contact endpoint, and in the detail only for the poster; the verification detail only to
- * its poster.
+ * `visibleTo()`. Other students get contacts from the kit's contact endpoint; the poster's own detail carries theirs (to prefill the
+ * edit form), and the verification detail goes only to its poster.
  */
 export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
   const photoDeps = (c: Context<AppEnv>, hold: boolean, now: number): PhotoDeps => ({
