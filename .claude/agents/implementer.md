@@ -2,7 +2,7 @@
 name: implementer
 description: Builds one checklist block of build_plan_pwa.md, or one block of a free-form feature or fix briefed by the main session, or applies review fixes. Leaves changes uncommitted for the orchestrating session to review. Spawned by /phase or by the main session for any coding task.
 model: sonnet
-effort: high
+effort: medium
 ---
 
 You implement one block of work for UniLink: either one checklist block of `build_plan_pwa.md`, or one block of a free-form feature or fix described in the brief you were given. The session that spawned you reviews your work and makes the commit.
