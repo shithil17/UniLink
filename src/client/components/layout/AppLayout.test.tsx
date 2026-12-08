@@ -42,6 +42,7 @@ async function renderShell(me: Me | null, path = "/", unread?: number) {
     "/courses",
     "/cgpa",
     "/resources",
+    "/rides",
     "/routine",
     "/inbox",
     "/mod/queue",
@@ -88,7 +89,7 @@ describe("AppLayout navigation", () => {
   it("links every student tab, including Materials, and marks the current one", async () => {
     await renderShell(user("student"), "/courses");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(7);
+    expect(nav.querySelectorAll("a")).toHaveLength(8);
     expect(within(nav).getByRole("link", { name: "Materials" })).toBeTruthy();
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Courses");
   });
@@ -96,14 +97,14 @@ describe("AppLayout navigation", () => {
   it("gives a mod a Mod tab that stays current inside the panel", async () => {
     await renderShell(user("mod"), "/mod/queue");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(8);
+    expect(nav.querySelectorAll("a")).toHaveLength(9);
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Mod");
   });
 
   it("hides the More tabs from the phone bar, where the More button stands in for them", async () => {
     await renderShell(user("student"));
     const nav = screen.getByRole("navigation", { name: "Main" });
-    for (const label of ["CGPA & Retakes", "Routine", "Settings"]) {
+    for (const label of ["CGPA & Retakes", "Rides", "Routine", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label }).classList).toContain("max-md:hidden");
     }
     expect(within(nav).getByRole("link", { name: "Materials" }).classList).not.toContain(
@@ -122,6 +123,7 @@ describe("AppLayout navigation", () => {
         .map((a) => a.textContent),
     ).toEqual([
       "CGPA & RetakesOverview and Retake ROI Lab",
+      "RidesCampus carpool and shared rides",
       "RoutineYour classes for the week",
       "ModHeld posts, users and curriculum",
       "SettingsTheme, password and account",
@@ -230,6 +232,7 @@ describe("AppLayout rail", () => {
       "Courses",
       "CGPA & Retakes",
       "Materials",
+      "Rides",
       "Routine",
       "Inbox",
       "Settings",

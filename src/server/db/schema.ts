@@ -452,3 +452,4 @@ export const resourceSubmissions = sqliteTable(
     index("resource_submissions_author_idx").on(t.authorId, t.requestId),
   ],
 );
+export * from "./ridesSchema";

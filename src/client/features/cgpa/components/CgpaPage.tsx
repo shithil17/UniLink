@@ -76,6 +76,20 @@ const TARGET_SAVE_DEBOUNCE_MS = 400;
 // NSU Policy (FR-GPA-2): Retake allowed only below B+ (3.30)
 const RETAKE_ELIGIBLE_GRADES = ["B", "B-", "C+", "C", "C-", "D+", "D", "F"];
 
+const gradePoints: Record<string, number> = {
+  A: 4.0,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3.0,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2.0,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1.0,
+  F: 0.0,
+};
+
 const formatTerm = (raw: string): string => {
   if (!raw) return "";
   const cleaned = raw.trim();
@@ -145,20 +159,6 @@ export default function CgpaPage() {
   const [enSchedule, setEnSchedule] = useState("ST 09:40 AM - 11:10 AM");
   const [enRoom, setEnRoom] = useState("SAC 402");
 
-  const gradePoints: Record<string, number> = {
-    A: 4.0,
-    "A-": 3.7,
-    "B+": 3.3,
-    B: 3.0,
-    "B-": 2.7,
-    "C+": 2.3,
-    C: 2.0,
-    "C-": 1.7,
-    "D+": 1.3,
-    D: 1.0,
-    F: 0.0,
-  };
-
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
@@ -194,7 +194,8 @@ export default function CgpaPage() {
   };
 
   useEffect(() => {
-    void fetchDashboardData();
+    // Deferred to clear react(set-state-in-effect): fetchDashboardData calls setLoading synchronously.
+    void Promise.resolve().then(fetchDashboardData);
   }, []);
 
   const allTerms = useMemo(() => {

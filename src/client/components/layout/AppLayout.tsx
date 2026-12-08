@@ -4,6 +4,7 @@ import {
   BookOpenIcon,
   CalculatorIcon,
   CalendarDaysIcon,
+  CarIcon,
   CheckIcon,
   EllipsisIcon,
   HandHelpingIcon,
@@ -51,6 +52,7 @@ const tabIcons: Record<MainTab["to"], LucideIcon> = {
   "/courses": BookOpenIcon,
   "/cgpa": CalculatorIcon,
   "/resources": HandHelpingIcon,
+  "/rides": CarIcon,
   "/routine": CalendarDaysIcon,
   "/inbox": InboxIcon,
   "/mod": ShieldCheckIcon,
@@ -313,7 +315,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
          * inset. The column is 1240px wide with the rail, so the main part is 1240 minus the 240px rail.
          */}
         <main
-          className={`mx-auto w-full ${wideCourses ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
+          className={`mx-auto w-full ${wideCourses || pathname.startsWith("/rides") ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
             hasTabs
               ? "pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-9 md:pb-12"
               : "pt-6 pb-12"
