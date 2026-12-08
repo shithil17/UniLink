@@ -85,7 +85,12 @@ function PostScreen() {
           aria-label="Loading the post"
           className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-8"
         >
-          <Skeleton className="aspect-[4/3] w-full max-md:-mx-4 max-md:w-[calc(100%+2rem)] md:rounded-panel" />
+          <div className="grid content-start gap-2">
+            <div className="px-6 pt-4 pb-8">
+              <Skeleton className="aspect-square w-full rounded-panel md:rounded-[24px]" />
+            </div>
+            <div className="h-11" />
+          </div>
           <div className="grid content-start gap-3">
             <Skeleton className="h-6 w-20" />
             <Skeleton className="h-9 w-3/5" />
