@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { badContactKinds, contactMessages, hasContact } from "../contact";
+import { contactKinds, contactMessages, normalizers, type ContactKind } from "../contact";
 
 // Shapes reused across modules. Stubs: each owning phase tightens its own schemas.
 
@@ -56,18 +56,38 @@ export const contacts = z.object({
   messenger: z.string().optional(),
 });
 
+/** One contact as typed: trimmed, read forgivingly and stored normalized. Blank means not given. */
+const contactField = (kind: ContactKind) =>
+  z
+    .string()
+    .optional()
+    .transform((raw, ctx) => {
+      const typed = (raw ?? "").trim();
+      if (!typed) return undefined;
+      const normalized = normalizers[kind](typed);
+      if (normalized === null) {
+        ctx.addIssue({ code: "custom", message: contactMessages[kind] });
+        return z.NEVER;
+      }
+      return normalized;
+    });
+
 /**
- * Contacts as a post form submits them: each filled value is well formed and at least one is filled.
- * Every post type with contacts uses this, so the rule lives once.
+ * Contacts as a post form submits them: each filled value is read forgivingly and stored normalized
+ * (`+8801…`, `https://wa.me/…`, `https://m.me/…`), and at least one is filled. Every post type with
+ * contacts uses this, so the rule lives once. The input type is free text; the output is normalized.
  */
-export const contactsInput = contacts.superRefine((value, ctx) => {
-  for (const kind of badContactKinds(value)) {
-    ctx.addIssue({ code: "custom", path: [kind], message: contactMessages[kind] });
-  }
-  if (!hasContact(value)) {
-    ctx.addIssue({ code: "custom", message: "Add at least one way to reach you." });
-  }
-});
+export const contactsInput = z
+  .object({
+    phone: contactField("phone").optional(),
+    whatsapp: contactField("whatsapp").optional(),
+    messenger: contactField("messenger").optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (!contactKinds.some((k) => value[k])) {
+      ctx.addIssue({ code: "custom", message: "Add at least one way to reach you." });
+    }
+  });
 
 /** `error` is a stable code; `message` is safe to show the user when present. */
 export const apiError = z.object({ error: z.string(), message: z.string().optional() });

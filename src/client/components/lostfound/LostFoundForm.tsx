@@ -38,6 +38,7 @@ import {
   LOST_FOUND_VERIFICATION_MAX_LENGTH,
   lostFoundInput,
   type LostFoundDetail,
+  type LostFoundInput,
 } from "../../../shared/schemas/lostFound";
 
 /**
@@ -63,8 +64,8 @@ export function LostFoundForm({
   const save = useSavePost(post?.id);
   const [photos, setPhotos] = useState<FormPhoto[]>(initialPhotos);
   const [today] = useState(() => dhakaToday());
-  const form = useForm<LostFoundFormValues>({
-    resolver: zodResolver(lostFoundInput) as Resolver<LostFoundFormValues>,
+  const form = useForm<LostFoundFormValues, unknown, LostFoundInput>({
+    resolver: zodResolver(lostFoundInput) as Resolver<LostFoundFormValues, unknown, LostFoundInput>,
     defaultValues: {
       type: post?.type ?? "lost",
       title: post?.title ?? "",

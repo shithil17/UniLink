@@ -40,10 +40,25 @@ describe("contactLinks", () => {
         whatsapp: "https://wa.me/8801712345678",
       }),
     ).toEqual([
-      { kind: "phone", label: "Call", href: "tel:+8801712345678" },
+      { kind: "phone", label: "Call +880 1712-345678", href: "tel:+8801712345678" },
       { kind: "whatsapp", label: "WhatsApp", href: "https://wa.me/8801712345678" },
       { kind: "messenger", label: "Messenger", href: "https://m.me/sam" },
     ]);
+  });
+
+  it("reads old, looser values and drops unreadable ones", () => {
+    expect(
+      contactLinks({
+        phone: "01712-345678",
+        whatsapp: "wa.me/8801712345678",
+        messenger: "sam.name",
+      }),
+    ).toEqual([
+      { kind: "phone", label: "Call +880 1712-345678", href: "tel:+8801712345678" },
+      { kind: "whatsapp", label: "WhatsApp", href: "https://wa.me/8801712345678" },
+      { kind: "messenger", label: "Messenger", href: "https://m.me/sam.name" },
+    ]);
+    expect(contactLinks({ phone: "12345", messenger: "https://evil.com/x" })).toEqual([]);
   });
 
   it("never links something that is not https", () => {

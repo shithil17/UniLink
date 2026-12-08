@@ -3,30 +3,32 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import type { ContactKind } from "../../../shared/contact";
 
-const FIELDS: { kind: ContactKind; label: string; placeholder: string; type: "tel" | "url" }[] = [
-  { kind: "phone", label: "Phone", placeholder: "+8801712345678", type: "tel" },
+const FIELDS: { kind: ContactKind; label: string; placeholder: string; type: "tel" | "text" }[] = [
+  { kind: "phone", label: "Phone number", placeholder: "01712 345678", type: "tel" },
   {
     kind: "whatsapp",
-    label: "WhatsApp link",
-    placeholder: "https://wa.me/8801712345678",
-    type: "url",
+    label: "WhatsApp number or link",
+    placeholder: "01712 345678 or wa.me link",
+    type: "text",
   },
   {
     kind: "messenger",
-    label: "Messenger or Facebook link",
-    placeholder: "https://m.me/yourname",
-    type: "url",
+    label: "Messenger or Facebook profile",
+    placeholder: "Profile link or username",
+    type: "text",
   },
 ];
 
 /**
  * The three contact fields every post form shares. Render it inside a React Hook Form provider whose
  * values hold `contacts: { phone, whatsapp, messenger }` and whose resolver uses `contactsInput`
- * (through the post's schema). Format and "at least one" errors come from the schema and are toasted
+ * (through the post's schema). Typed freely; the schema normalizes it on save. Format and "at least one" errors come from the schema and are toasted
  * by the form's `toastFirstFieldError`; nothing is drawn inline except the hint under the group.
  */
 export function ContactInput() {
-  const { register, formState } = useFormContext<{ contacts: Record<ContactKind, string> }>();
+  const { register, formState } = useFormContext<{
+    contacts: Partial<Record<ContactKind, string>>;
+  }>();
   const errors = formState.errors.contacts;
   return (
     <FieldGroup>
@@ -36,7 +38,9 @@ export function ContactInput() {
           <Input
             id={`contact-${kind}`}
             type={type}
-            inputMode={type === "tel" ? "tel" : "url"}
+            inputMode={type === "tel" ? "tel" : "text"}
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="off"
             placeholder={placeholder}
             aria-invalid={Boolean(errors?.[kind])}

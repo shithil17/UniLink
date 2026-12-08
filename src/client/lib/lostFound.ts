@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
-import type { ContactKind } from "../../shared/contact";
+import { formatPhone, normalizePhone, normalizers, type ContactKind } from "../../shared/contact";
 import {
   LOST_FOUND_DATE_MAX_AGE_DAYS,
   LOST_FOUND_MAX_RENEWALS,
@@ -59,7 +59,7 @@ export const LOST_PROPERTY_NOTE =
 
 /** The note above the photo picker for the "ID or card" category. */
 export const COVER_NUMBER_NOTE =
-  "Cover the student ID or card number before you add a photo. A moderator checks every photo in this category before the post is shown.";
+  "Cover the student ID or card number before you add a photo. Anyone can see the photos, so make sure no number can be read.";
 
 export const PHOTO_NOTE = "Up to 3 photos. The first one is the cover.";
 
@@ -115,16 +115,29 @@ const CONTACT_LABELS: Record<ContactKind, string> = {
   messenger: "Messenger",
 };
 
-/** `tel:` for a phone, and the link itself for WhatsApp and Messenger (only https links). */
+/**
+ * `tel:` with the `+880` number (shown as `+880 1712-345678`), the `wa.me` link for WhatsApp and the
+ * Messenger link, only ever as https. Old rows that hold a looser value are normalized on the way
+ * out; one that cannot be read is dropped.
+ */
 export function contactLinks(contacts: Partial<Record<ContactKind, string | undefined>>) {
   const links: ContactLink[] = [];
   for (const kind of ["phone", "whatsapp", "messenger"] as const) {
-    const value = contacts[kind];
+    const value = contacts[kind]?.trim();
     if (!value) continue;
-    if (kind === "phone") links.push({ kind, label: CONTACT_LABELS[kind], href: `tel:${value}` });
-    else if (value.startsWith("https://")) {
-      links.push({ kind, label: CONTACT_LABELS[kind], href: value });
+    if (kind === "phone") {
+      const phone = normalizePhone(value);
+      if (phone) {
+        links.push({
+          kind,
+          label: `${CONTACT_LABELS.phone} ${formatPhone(phone)}`,
+          href: `tel:${phone}`,
+        });
+      }
+      continue;
     }
+    const href = normalizers[kind](value);
+    if (href?.startsWith("https://")) links.push({ kind, label: CONTACT_LABELS[kind], href });
   }
   return links;
 }
