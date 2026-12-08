@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   BookOpenIcon,
+  CalculatorIcon,
   CalendarDaysIcon,
   CheckIcon,
   EllipsisIcon,
@@ -48,6 +49,7 @@ import { meQuery, unreadCountQuery } from "@/lib/queries";
 const tabIcons: Record<MainTab["to"], LucideIcon> = {
   "/": HouseIcon,
   "/courses": BookOpenIcon,
+  "/cgpa": CalculatorIcon,
   "/resources": HandHelpingIcon,
   "/routine": CalendarDaysIcon,
   "/inbox": InboxIcon,

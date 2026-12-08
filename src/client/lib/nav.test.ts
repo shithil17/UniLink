@@ -14,13 +14,13 @@ const modUser = { role: "mod", mustChangePassword: false } as const;
 const labels = (tabs: { label: string }[]) => tabs.map((t) => t.label);
 
 describe("mainTabs", () => {
-  it("puts Materials in the phone bar and Routine and Settings in More for a student", () => {
+  it("puts Materials in the phone bar and CGPA & Retakes, Routine, and Settings in More for a student", () => {
     const tabs = mainTabs(student);
     expect(labels(tabs.filter((t) => t.inBar))).toEqual(["Home", "Courses", "Materials", "Inbox"]);
-    expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Routine", "Settings"]);
+    expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["CGPA & Retakes", "Routine", "Settings"]);
   });
 
-  it("gives mods and admins a Mod tab in More, and keeps their Routine", () => {
+  it("gives mods and admins a Mod tab in More, and keeps their CGPA & Retakes and Routine", () => {
     for (const role of ["mod", "admin"] as const) {
       const tabs = mainTabs({ role, mustChangePassword: false });
       expect(labels(tabs.filter((t) => t.inBar))).toEqual([
@@ -29,7 +29,12 @@ describe("mainTabs", () => {
         "Materials",
         "Inbox",
       ]);
-      expect(labels(tabs.filter((t) => !t.inBar))).toEqual(["Routine", "Mod", "Settings"]);
+      expect(labels(tabs.filter((t) => !t.inBar))).toEqual([
+        "CGPA & Retakes",
+        "Routine",
+        "Mod",
+        "Settings",
+      ]);
     }
   });
 
@@ -68,6 +73,7 @@ describe("activeModSection", () => {
 describe("activeTab", () => {
   it("keeps a tab active below its path, and never lets Home match everything", () => {
     expect(activeTab(mainTabs(student), "/courses/CSE115")?.label).toBe("Courses");
+    expect(activeTab(mainTabs(student), "/cgpa")?.label).toBe("CGPA & Retakes");
     expect(activeTab(mainTabs(student), "/resources/12")?.label).toBe("Materials");
     expect(activeTab(mainTabs(student), "/coursesx")).toBeUndefined();
     expect(activeTab(mainTabs(student), "/change-password")).toBeUndefined();
@@ -82,6 +88,7 @@ describe("barPillIndex", () => {
   });
 
   it("sits on the More slot, after the bar tabs, for a tab in More", () => {
+    expect(barPillIndex(mainTabs(student), "/cgpa")).toBe(4);
     expect(barPillIndex(mainTabs(student), "/routine")).toBe(4);
     expect(barPillIndex(mainTabs(student), "/settings")).toBe(4);
     expect(barPillIndex(mainTabs(modUser), "/mod/queue")).toBe(4);
