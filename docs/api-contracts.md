@@ -131,6 +131,17 @@ Who may be acted on (`src/shared/modPolicy.ts`, enforced on the server, mirrored
 
 Reversal rules (`src/server/reverse.ts`): ban, unban, role change, key release and soft delete put the snapshot back and log a `reverse` row. A password reset, a report resolution, an ID lookup and a reversal are not reversible (409 `not_reversible` / `is_reversal`); a row is reversed once (409 `already_reversed`); a released key someone has taken since is 409 `key_in_use`; a user who is an admin now is 403 `target_protected`. A faculty edit, hide or unhide can be reversed too (adding faculty cannot; hide the row instead); if the old initials or name were taken since, it is 409 `value_in_use`. A course edit, hide or unhide can be reversed in the same way (adding a course cannot; hide it instead).
 
+## Post kit patterns
+
+Every user-posted type (lost and found, marketplace, later rides) mounts these two endpoints from `src/server/features/postKit/routes.ts` and reports through `POST /api/reports`. Contacts use the shared `contactsInput` schema (`common.ts`): each filled value must match `src/shared/contact.ts` and at least one is required.
+
+| Method | Path                      | Auth | Note                                                                                                                                                                                                                                                                                                       |
+| ------ | ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/<type>/:id/contact` | user | `contactRevealHandlers(table)` → `contacts` (only the filled kinds). Rate-limited per user (`limits.contactReveal`, 429 + `Retry-After`). 404 for a missing, deleted or not-visible post (`visibleTo()`), so a hidden post is not revealed. Contacts are never in a feed                                   |
+| DELETE | `/api/<type>/:id`         | user | `authorDeleteHandlers(targetType)` → `{ ok: true }`. Author only, through `softDelete()` with reason `author` (audited, gone for everyone at once, author not notified). 404 for anyone else, a missing post or one already deleted. An admin cannot reverse it (`reverse()` answers 409 `not_reversible`) |
+
+Cleanup: a type's cron job purges with `purgeDue()` / `purgeRule()` (`src/server/repos/postKit.ts`): its own window has passed (for an author delete, `authorDeletedBefore(table, now - limits.authorDeletePurgeMs)`) and the post has no open report. Feeds filter expired rows with `notExpired()`; `expiresAtFor()` and `renewExpiry()` (`src/server/postExpiry.ts`) set and renew `expires_at` from the type's rule.
+
 ## Resources
 
 Requests and links are user-written posts: each goes through `submitPost()` and `screen()`. A link must pass `parseResourceUrl()` in `src/shared/resourceUrl.ts` (a public `https` site, no shortener). Reports use `POST /api/reports` with the target types `resource_request` and `resource_submission`. Only the requester ever receives a link address.

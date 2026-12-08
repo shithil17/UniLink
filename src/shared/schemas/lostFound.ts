@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { contacts, id, postStatus } from "./common";
+import { contactsInput, id, postStatus } from "./common";
 
 export const lostFoundType = z.enum(["lost", "found"]);
 export const lostFoundCategory = z.enum([
@@ -20,7 +20,7 @@ export const lostFoundInput = z.object({
   description: z.string(),
   place: z.string(),
   date: z.string(),
-  contacts,
+  contacts: contactsInput,
   /** Found posts only. Visible to the poster alone. */
   verificationDetail: z.string().optional(),
 });

@@ -39,6 +39,8 @@ import { softDeleteTargets, type SoftDeleteTargets } from "./softDelete";
  * |              |                             | prerequisite needs a code the old values would remove (`value_in_use`) |
  * | course_hide, course_unhide | { hidden }    | puts `hidden` back (shown or hidden again)            |
  *
+ * A soft delete the post's own author made is not reversible either (409 `not_reversible`).
+ *
  * Not reversible: adding a faculty member or a course, a password reset (the old hash is never stored), a report resolution, an ID lookup,
  * automatic actions and a reversal itself. To undo a reversal, repeat the original action. Each row
  * is reversed at most once. A user who has become an admin since is never touched.
@@ -172,6 +174,8 @@ async function planSoftDeleteReversal(
   const repo = softDeleteRepo(db, table);
   const state = await repo.state(targetId);
   if (!state) return "target_missing";
+  // An author deleting their own post is final: the actor is the post's author, so a mod cannot be one.
+  if ((await repo.authorOf(targetId)) === Number(row.actor)) return "not_reversible";
   return { current: state, restore: repo.restoreStatement(targetId, parsed.data) };
 }
 

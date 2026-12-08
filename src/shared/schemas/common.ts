@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { badContactKinds, contactMessages, hasContact } from "../contact";
 
 // Shapes reused across modules. Stubs: each owning phase tightens its own schemas.
 
@@ -47,6 +48,19 @@ export const contacts = z.object({
   phone: z.string().optional(),
   whatsapp: z.string().optional(),
   messenger: z.string().optional(),
+});
+
+/**
+ * Contacts as a post form submits them: each filled value is well formed and at least one is filled.
+ * Every post type with contacts uses this, so the rule lives once.
+ */
+export const contactsInput = contacts.superRefine((value, ctx) => {
+  for (const kind of badContactKinds(value)) {
+    ctx.addIssue({ code: "custom", path: [kind], message: contactMessages[kind] });
+  }
+  if (!hasContact(value)) {
+    ctx.addIssue({ code: "custom", message: "Add at least one way to reach you." });
+  }
 });
 
 /** `error` is a stable code; `message` is safe to show the user when present. */

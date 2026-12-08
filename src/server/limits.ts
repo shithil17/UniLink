@@ -129,6 +129,10 @@ export const limits = {
   pushTest: { limit: 10, windowMs: HOUR },
   // ceiling: a student reports a handful of things a day; this stops a loop from flooding the queue. Revisit if mods say honest reporters are blocked.
   reportCreate: { limit: 10, windowMs: HOUR },
+  // ceiling: a student opens a handful of posts' contacts a day while looking for a ride, an item or a buy; this stops a scraper collecting every contact. Revisit if honest students are blocked.
+  contactReveal: { limit: 30, windowMs: HOUR },
+  // ceiling: long enough for a mod to see a post's author delete and for a reporter to file a report before the evidence is gone, short enough that deleted rows do not pile up. Revisit if reports arrive later than this.
+  authorDeletePurgeMs: 7 * DAY,
   // ceiling: a phone screen shows about this many rows; more arrive through the cursor. Revisit if mods find the lists short.
   modPage: { defaultSize: 20, maxSize: 50 },
   // ceiling: a reason is one or two sentences in the audit log and the report queue. Defined in shared code for the client forms. Revisit if mods ask for longer notes.

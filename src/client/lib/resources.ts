@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-query";
 import { z } from "zod";
 import { facultyTitle } from "../../shared/facultySearch";
-import { reportCreated } from "../../shared/schemas/moderation";
 import {
   helpableResourceRequestList,
   myResourceRequestPage,
@@ -225,16 +224,6 @@ export function useDecideLink(decision: "accept" | "reject") {
       apiPost(`/api/resources/submissions/${submissionId}/${decision}`, ok),
     onSuccess: refresh,
     onError: () => void refresh(),
-  });
-}
-
-export function useReport() {
-  return useMutation({
-    mutationFn: (input: {
-      targetType: "resource_request" | "resource_submission";
-      targetId: number;
-      reason: string;
-    }) => apiPost("/api/reports", reportCreated, input),
   });
 }
 

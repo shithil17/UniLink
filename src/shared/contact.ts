@@ -24,3 +24,15 @@ export function badContactKinds(
     return v !== undefined && v !== "" && !isValidContact(k, v);
   });
 }
+
+/** What the form says under a badly formed value, by kind. */
+export const contactMessages: Record<ContactKind, string> = {
+  phone: "Use a Bangladeshi mobile number like +8801712345678.",
+  whatsapp: "Use a WhatsApp link like https://wa.me/8801712345678.",
+  messenger: "Use a Messenger or Facebook link like https://m.me/yourname.",
+};
+
+/** True when at least one contact has something typed in it. */
+export function hasContact(contacts: Partial<Record<ContactKind, string | undefined>>): boolean {
+  return contactKinds.some((k) => (contacts[k] ?? "").trim() !== "");
+}

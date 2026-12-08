@@ -3,8 +3,8 @@ import { createFileRoute, Link, Navigate, redirect } from "@tanstack/react-route
 import { CircleCheckIcon, ClockIcon, FlagIcon, LockKeyholeIcon } from "lucide-react";
 import { useState } from "react";
 import { RequestHeading } from "@/components/resources/RequestHeading";
-import { ReportSheet } from "@/components/resources/ReportSheet";
-import { StatusNote } from "@/components/resources/StatusNote";
+import { ReportSheet } from "@/components/post/ReportSheet";
+import { StatusNote } from "@/components/post/StatusNote";
 import { SubmitForm } from "@/components/resources/SubmitForm";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -91,6 +91,7 @@ function SubmitScreen() {
           </Button>
           <ReportSheet
             target={reporting ? { type: "resource_request", id } : null}
+            what="request"
             onClose={() => setReporting(false)}
           />
         </>
