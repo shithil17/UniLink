@@ -20,6 +20,8 @@
     },
   ],
   "ai": { "binding": "AI" },
+  // Private post photos (no public access, no r2.dev URL, no custom domain). Local dev and tests use Wrangler's simulated bucket.
+  "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-local" }],
   // Where a banned user is told to reach the admins (shown at login). Empty means no address is shown.
   // Set the real address per environment in this file (a deploy overwrites dashboard-set vars, and the
   // address is public, so it is not a secret). Vars are not inherited by envs, so each repeats it.
@@ -37,6 +39,7 @@
         },
       ],
       "ai": { "binding": "AI" },
+      "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-staging" }],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
     },
@@ -50,6 +53,7 @@
         },
       ],
       "ai": { "binding": "AI" },
+      "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-prod" }],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
     },
