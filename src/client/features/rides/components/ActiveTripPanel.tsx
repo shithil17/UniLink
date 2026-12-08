@@ -10,7 +10,7 @@ import { formatDhaka } from "../../../../shared/rideGeo";
 import type { TripStatus, TripView } from "../../../../shared/schemas/rides";
 import { RIDE_TYPE_LABEL, TRIP_STATUS_LABEL, taka } from "../format";
 import { useRideActions } from "../hooks";
-import { useRideSession } from "../session";
+import { useRideSession } from "../session-context";
 import { Avatar, Pill, Rating, RouteBox, cardClass, outlineBtn, primaryBtn } from "./parts";
 import { TripChat } from "./TripChat";
 

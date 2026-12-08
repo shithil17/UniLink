@@ -26,7 +26,8 @@ import { VehicleSetup } from "../features/rides/components/VehicleSetup";
 import { useCurrentTrips, useMyRequest } from "../features/rides/hooks";
 import { meQuery } from "@/lib/queries";
 import { useRoadRoute } from "../features/rides/routing";
-import { RideSessionProvider, useRideSession } from "../features/rides/session";
+import { RideSessionProvider } from "../features/rides/session";
+import { useRideSession } from "../features/rides/session-context";
 
 export const Route = createFileRoute("/rides")({
   beforeLoad: async ({ context }) => {

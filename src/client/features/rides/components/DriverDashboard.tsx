@@ -28,7 +28,8 @@ import type {
 import { RIDE_FARE_MAX, RIDE_FARE_MIN, RIDE_NOTE_MAX } from "../../../../shared/schemas/rides";
 import { RIDE_TYPE_LABEL, ago, taka, whenLabel } from "../format";
 import { useMyBids, useOpenRequests, useRideActions } from "../hooks";
-import { useRideSession } from "../session";
+import { readGarage, saveToGarage } from "../garage";
+import { useRideSession } from "../session-context";
 import {
   Pill,
   Rating,
@@ -39,7 +40,7 @@ import {
   outlineBtn,
   primaryBtn,
 } from "./parts";
-import { VehicleSetup, readGarage, saveToGarage } from "./VehicleSetup";
+import { VehicleSetup } from "./VehicleSetup";
 
 const FILTERS: { id: RideType; label: string; Icon: typeof Bike }[] = [
   { id: "bike", label: "Bike", Icon: Bike },
@@ -71,11 +72,9 @@ export function DriverDashboard({ user, trips }: { user: Profile; trips: TripVie
     }
   }, [user.id, user.vehicleType, user.vehicleModel, user.plateNumber]);
 
-  useEffect(() => {
-    if (!serves(user.vehicleType, type)) {
-      setType(user.vehicleType === "car" ? "car" : "bike");
-    }
-  }, [user.vehicleType, type]);
+  if (!serves(user.vehicleType, type)) {
+    setType(user.vehicleType === "car" ? "car" : "bike");
+  }
 
   const canServeType = serves(user.vehicleType, type);
 

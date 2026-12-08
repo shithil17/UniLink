@@ -7,7 +7,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   LANDMARKS,
   MAP_CENTER,
@@ -56,7 +56,9 @@ export function RideMap({
   const layer = useRef<L.LayerGroup | null>(null);
   // Latest props for the Leaflet handlers, which are attached once.
   const live = useRef({ target, onPick, interactive });
-  live.current = { target, onPick, interactive };
+  useLayoutEffect(() => {
+    live.current = { target, onPick, interactive };
+  });
 
   useEffect(() => {
     if (!el.current) return;

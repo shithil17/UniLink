@@ -204,7 +204,7 @@ describe("rides API: request -> bid -> accept -> trip", () => {
       call("POST", `/requests/${requestId}/accept`, ABRAR),
       call("POST", `/requests/${requestId}/accept`, MAHIN),
     ]);
-    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
     const trips = await env.DB.prepare("SELECT agreed_fare_bdt FROM rides").all();
     expect(trips.results).toEqual([{ agreed_fare_bdt: 90 }]);
   });

@@ -1,6 +1,6 @@
 ﻿import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useRideSession } from "../session";
+import { useRideSession } from "../session-context";
 import { Avatar, Rating } from "./parts";
 
 export function RidesHeader() {

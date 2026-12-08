@@ -58,6 +58,13 @@ function parseSlot(slot: string) {
   const [h, m] = hm.split(":").map(Number);
   return { hour24: to24h(h, period as "AM" | "PM"), minute: m };
 }
+const clockNow = () => Date.now();
+
+/** The chosen pickup moment as a UTC instant (Dhaka wall clock). */
+function scheduledEpoch(day: QuickDate, hour24: number, min: number, now = clockNow()) {
+  const d = dhakaDate(now, day);
+  return dhakaToEpoch(d.year, d.month, d.day, hour24, min);
+}
 const pad = (n: number) => String(n).padStart(2, "0");
 
 interface RideFormProps {
@@ -103,24 +110,21 @@ export function RideForm({
   const [fare, setFare] = useState(suggested);
 
   // A new vehicle type or route restarts the fare from the suggestion.
-  useEffect(() => {
+  const [prevFareKey, setPrevFareKey] = useState({ rideKind, km });
+  if (prevFareKey.rideKind !== rideKind || prevFareKey.km !== km) {
+    setPrevFareKey({ rideKind, km });
     if (rideKind) setFare(suggestFare(rideKind, km ?? 0));
-  }, [rideKind, km]);
+  }
 
   const nudgeFare = (d: number) =>
     setFare((f) => Math.min(RIDE_FARE_MAX, Math.max(RIDE_FARE_MIN, f + d)));
 
-  /** The chosen pickup moment as a UTC instant (Dhaka wall clock). */
-  function scheduledEpoch(day: QuickDate, hour24: number, min: number, now = Date.now()) {
-    const d = dhakaDate(now, day);
-    return dhakaToEpoch(d.year, d.month, d.day, hour24, min);
-  }
   const chosen = isCustomTime ? { hour24: to24h(hour, period), minute } : parseSlot(slot);
   const scheduledAt = scheduledEpoch(quickDate, chosen.hour24, chosen.minute);
   const slotInPast = useMemo(
     () => (s: string) => {
       const t = parseSlot(s);
-      return scheduledEpoch(quickDate, t.hour24, t.minute) < Date.now();
+      return scheduledEpoch(quickDate, t.hour24, t.minute) < clockNow();
     },
     [quickDate],
   );
@@ -135,7 +139,7 @@ export function RideForm({
       toast.error("Choose a pickup and destination: pick a suggestion or tap the map.");
       return;
     }
-    if (requestType === "schedule" && scheduledAt < Date.now()) {
+    if (requestType === "schedule" && scheduledAt < clockNow()) {
       toast.error("That time has already passed. Pick a later time.");
       return;
     }

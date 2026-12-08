@@ -4,11 +4,9 @@
  * where you were.
  */
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import type { Profile } from "../../../shared/schemas/rides";
+import { useCallback, useState, type ReactNode } from "react";
 import { ridesApi } from "./api";
-
-export type RideMode = "passenger" | "driver";
+import { Ctx, type RideMode, type RideSession } from "./session-context";
 
 const MODE_KEY = "unilink-rides-mode";
 const hiddenKey = (userId: number) => `unilink-rides-hidden-${userId}`;
@@ -37,22 +35,6 @@ function readIds(key: string): number[] {
   }
 }
 
-interface RideSession {
-  active: Profile | null;
-  loading: boolean;
-  failed: boolean;
-  mode: RideMode;
-  setMode: (m: RideMode) => void;
-  /** Requests this driver tapped Decline on (hidden for them only; nothing is sent to the server). */
-  hiddenRequests: number[];
-  hideRequest: (id: number) => void;
-  /** Finished trips the user already closed. */
-  dismissedTrips: number[];
-  dismissTrip: (id: number) => void;
-}
-
-const Ctx = createContext<RideSession | null>(null);
-
 export function RideSessionProvider({ children }: { children: ReactNode }) {
   const me = useQuery({
     queryKey: ["rides", "me"],
@@ -68,11 +50,14 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
   const [hiddenRequests, setHidden] = useState<number[]>([]);
   const [dismissedTrips, setDismissed] = useState<number[]>([]);
   const activeUserId = active?.id ?? null;
-  useEffect(() => {
-    if (activeUserId === null) return;
-    setHidden(readIds(hiddenKey(activeUserId)));
-    setDismissed(readIds(dismissedKey(activeUserId)));
-  }, [activeUserId]);
+  const [loadedUserId, setLoadedUserId] = useState<number | null>(null);
+  if (loadedUserId !== activeUserId) {
+    setLoadedUserId(activeUserId);
+    if (activeUserId !== null) {
+      setHidden(readIds(hiddenKey(activeUserId)));
+      setDismissed(readIds(dismissedKey(activeUserId)));
+    }
+  }
 
   const setMode = useCallback((m: RideMode) => {
     setModeState(m);
@@ -113,10 +98,4 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
     dismissTrip,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
-}
-
-export function useRideSession() {
-  const v = useContext(Ctx);
-  if (!v) throw new Error("useRideSession must be used inside <RideSessionProvider>");
-  return v;
 }

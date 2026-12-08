@@ -2,34 +2,9 @@
 import { Bike, Car } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Profile, VehicleKind } from "../../../../shared/schemas/rides";
+import { readGarage, saveToGarage, type SavedVehicle } from "../garage";
 import { useRideActions } from "../hooks";
 import { cardClass, inputClass, primaryBtn } from "./parts";
-
-export interface SavedVehicle {
-  vehicleModel: string;
-  plateNumber: string;
-}
-export type Garage = Partial<Record<VehicleKind, SavedVehicle>>;
-
-const garageKey = (userId: number) => `unilink-rides-garage-${userId}`;
-
-export function readGarage(userId: number): Garage {
-  try {
-    const raw = localStorage.getItem(garageKey(userId));
-    return raw ? (JSON.parse(raw) as Garage) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveToGarage(userId: number, kind: VehicleKind, data: SavedVehicle) {
-  try {
-    const next = { ...readGarage(userId), [kind]: data };
-    localStorage.setItem(garageKey(userId), JSON.stringify(next));
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export function VehicleSetup({
   user,
