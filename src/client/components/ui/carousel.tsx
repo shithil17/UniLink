@@ -50,14 +50,27 @@ function Carousel({
     { ...opts, axis: orientation === "horizontal" ? "x" : "y" },
     plugins,
   );
-  const [canScrollPrev, setCanScrollPrev] = React.useState(false);
-  const [canScrollNext, setCanScrollNext] = React.useState(false);
-
-  const onSelect = React.useCallback((embla: CarouselApi) => {
-    if (!embla) return;
-    setCanScrollPrev(embla.canScrollPrev());
-    setCanScrollNext(embla.canScrollNext());
-  }, []);
+  // Scroll state lives in Embla, so read it as an external store: the snapshot is a bitmask
+  // (1 = can scroll prev, 2 = can scroll next) that stays referentially stable between changes.
+  const subscribe = React.useCallback(
+    (onChange: () => void) => {
+      if (!api) return () => {};
+      api.on("reInit", onChange);
+      api.on("select", onChange);
+      return () => {
+        api.off("reInit", onChange);
+        api.off("select", onChange);
+      };
+    },
+    [api],
+  );
+  const scrollState = React.useSyncExternalStore(
+    subscribe,
+    () => (api ? (api.canScrollPrev() ? 1 : 0) | (api.canScrollNext() ? 2 : 0) : 0),
+    () => 0,
+  );
+  const canScrollPrev = (scrollState & 1) !== 0;
+  const canScrollNext = (scrollState & 2) !== 0;
 
   const scrollPrev = React.useCallback(() => api?.scrollPrev(), [api]);
   const scrollNext = React.useCallback(() => api?.scrollNext(), [api]);
@@ -81,17 +94,6 @@ function Carousel({
   React.useEffect(() => {
     if (api) setApi?.(api);
   }, [api, setApi]);
-
-  React.useEffect(() => {
-    if (!api) return;
-    onSelect(api);
-    api.on("reInit", onSelect);
-    api.on("select", onSelect);
-    return () => {
-      api.off("reInit", onSelect);
-      api.off("select", onSelect);
-    };
-  }, [api, onSelect]);
 
   return (
     <CarouselContext.Provider

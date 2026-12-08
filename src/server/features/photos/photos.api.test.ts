@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeWebp } from "../../../shared/webp.fixture";
 import { getDb } from "../../db/client";
 import { moderationColumns } from "../../db/moderationColumns";
@@ -192,8 +192,12 @@ describe("create with photos", () => {
 
   it("leaves no object behind when the D1 write fails", async () => {
     failSave = true;
+    // Hono's default error handler logs the thrown error; expected here.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await send("/posts", `${author}:student`, "POST", form("x", [webp(), webp()]));
     expect(res.status).toBe(500);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
     expect(await objects()).toHaveLength(0);
     expect(await photoRows()).toHaveLength(0);
   });

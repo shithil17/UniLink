@@ -26,7 +26,7 @@ export type CronJob = {
    * Deletes what is due at `now` (UTC epoch ms). Returns how many rows it removed. `env` carries the
    * bindings a job may need beyond D1 (the photo bucket); jobs that only touch D1 ignore it.
    */
-  run(db: Db, now: number, env?: CronEnv): Promise<number>;
+  run(db: Db, now: number, env: CronEnv): Promise<number>;
 };
 
 /** Open requests whose expiry has passed, with their links. */
@@ -53,7 +53,6 @@ export const purgeLostFound: CronJob = {
   name: "lost_found:purge",
   targetType: "lost_found",
   run(db, now, env) {
-    if (!env) throw new Error("lost_found purge needs the photo bucket");
     return purgeDueWithPhotos(
       db,
       env.POST_PHOTOS,
@@ -73,13 +72,13 @@ export const cronJobs: readonly CronJob[] = [
 /**
  * Runs every job in turn. A job that throws is logged and the rest still run, so one broken cleanup
  * never blocks another. Each job that removed rows writes one audit row. Returns the rows each job removed, by job name (a failed job is absent).
- * `env` is handed to every job; a caller that runs only D1 jobs may leave it out.
+ * `env` is handed to every job.
  */
 export async function runCronJobs(
   db: Db,
-  now: number = Date.now(),
-  jobs: readonly CronJob[] = cronJobs,
-  env?: CronEnv,
+  now: number,
+  jobs: readonly CronJob[],
+  env: CronEnv,
 ): Promise<Record<string, number>> {
   const removed: Record<string, number> = {};
   for (const job of jobs) {
