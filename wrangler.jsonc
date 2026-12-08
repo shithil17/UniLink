@@ -19,7 +19,7 @@
       "migrations_dir": "drizzle",
     },
   ],
-  "ai": { "binding": "AI" },
+  "ai": { "binding": "AI", "remote": true },
   // Private post photos (no public access, no r2.dev URL, no custom domain). Local dev and tests use Wrangler's simulated bucket.
   "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-local" }],
   // Where a banned user is told to reach the admins (shown at login). Empty means no address is shown.
@@ -38,7 +38,7 @@
           "migrations_dir": "drizzle",
         },
       ],
-      "ai": { "binding": "AI" },
+      "ai": { "binding": "AI", "remote": true },
       "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-staging" }],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
@@ -52,7 +52,7 @@
           "migrations_dir": "drizzle",
         },
       ],
-      "ai": { "binding": "AI" },
+      "ai": { "binding": "AI", "remote": true },
       "r2_buckets": [{ "binding": "POST_PHOTOS", "bucket_name": "unilink-photos-prod" }],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
