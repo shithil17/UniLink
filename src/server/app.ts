@@ -10,6 +10,7 @@ import { inboxRoutes } from "./features/inbox/routes";
 import { adminRoutes } from "./features/mod/adminRoutes";
 import { modRoutes } from "./features/mod/routes";
 import { reportRoutes } from "./features/mod/reportRoutes";
+import { lostFoundRoutes } from "./features/lostfound/routes";
 import { photoRoutes } from "./features/photos/routes";
 import { pushRoutes } from "./features/push/routes";
 import { resourceRoutes } from "./features/resources/routes";
@@ -29,6 +30,7 @@ export const app = new Hono<AppEnv>()
   .route("/student-courses", studentCourseRoutes)
   .route("/faculty", facultyRoutes)
   .route("/inbox", inboxRoutes)
+  .route("/lostfound", lostFoundRoutes)
   .route("/photos", photoRoutes)
   .route("/push", pushRoutes)
   .route("/reports", reportRoutes)

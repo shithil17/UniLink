@@ -35,6 +35,13 @@ import {
   RESOURCE_EXPIRY_MIN_MS,
   RESOURCE_NOTE_MAX_LENGTH,
 } from "../shared/schemas/resources.ts";
+import {
+  LOST_FOUND_DESCRIPTION_MAX_LENGTH,
+  LOST_FOUND_KEYWORD_MAX_LENGTH,
+  LOST_FOUND_PLACE_MAX_LENGTH,
+  LOST_FOUND_TITLE_MAX_LENGTH,
+  LOST_FOUND_VERIFICATION_MAX_LENGTH,
+} from "../shared/schemas/lostFound.ts";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
@@ -180,6 +187,32 @@ export const limits = {
   photoRequestMaxBytes: PHOTOS_MAX * PHOTO_MAX_BYTES + 64 * 1024,
   // ceiling: one purge run handles at most this many posts, so its keys (3 each) stay under R2's 1,000-key batched delete and its ids (plus the type) under D1's 100 bound parameters. The rest go on the next daily run. Revisit if posts pile up faster than this a day.
   photoPurgeBatchPosts: 50,
+  /** Lost and found: the field caps, the post lifetime, the cleanup window and the possible-match fan-out. */
+  lostFound: {
+    field: {
+      titleMax: LOST_FOUND_TITLE_MAX_LENGTH,
+      descriptionMax: LOST_FOUND_DESCRIPTION_MAX_LENGTH,
+      placeMax: LOST_FOUND_PLACE_MAX_LENGTH,
+      verificationMax: LOST_FOUND_VERIFICATION_MAX_LENGTH,
+      keywordMax: LOST_FOUND_KEYWORD_MAX_LENGTH,
+    },
+    // ceiling: a lost or found item is claimed or given up within a month; the poster can renew once, so a post lives at most 60 days. The table's renewals check (0 to 1) must match maxRenewals. Revisit if students ask for longer.
+    expiry: { lifetimeMs: 30 * DAY, maxRenewals: 1 },
+    // ceiling: two weeks after a post expires or is resolved the row and its photos are deleted: long enough to look back at a resolved post, short enough that rows and R2 objects do not pile up. Revisit if students ask to keep them longer.
+    purgeAfterMs: 14 * DAY,
+    // ceiling: a lost item is usually reported the same week it goes missing, so only lost posts from the last two weeks are told about a new found post. Revisit if matches are missed.
+    matchWindowMs: 14 * DAY,
+    // ceiling: one found post notifies at most this many owners of lost posts in its category (one D1 batch, inside one request's subrequest budget). Owners past the cap are not told; the post is still in the feed. Revisit on a paid plan or when a fan-out moves to a queue.
+    matchFanoutMax: 200,
+    // ceiling: a phone list shows about this many rows; more arrive through the cursor. Revisit if the feed feels short.
+    page: { defaultSize: 20, maxSize: 50 },
+    // ceiling: a student posts a lost or found item a few times a day at most; this stops a loop from filling the feed. Revisit if honest students report hitting it.
+    create: { limit: 5, windowMs: DAY },
+    // ceiling: edits, resolves and renewals are a few taps per post; this stops a loop from churning rows and photo uploads. Revisit if students report hitting it.
+    change: { limit: 30, windowMs: HOUR },
+    // ceiling: the date of a post may be at most this many Asia/Dhaka days in the past, so a post cannot claim an item from years ago. Revisit if students report valid older dates refused.
+    dateMaxAgeDays: 90,
+  },
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {
     // ceiling: the longest screened field (a description or note) is a few paragraphs; a wall of text is spam. Per-post-type schemas set tighter caps. Revisit if honest posts are rejected for length.

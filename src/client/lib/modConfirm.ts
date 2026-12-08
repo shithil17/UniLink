@@ -174,6 +174,7 @@ const MISSING_TARGET: Record<ModReport["targetType"], string> = {
   user: "Removed account",
   resource_request: "A removed request",
   resource_submission: "A removed link",
+  lost_found: "A removed post",
 };
 
 /** What a report row calls its target when the label is gone, by what kind of target it was. */
@@ -203,7 +204,9 @@ export function resolveReportConfirm(
 }
 
 /** "request" or "link" for a report target a mod can remove, or null when Remove isn't offered. */
-export function removableName(targetType: ModReport["targetType"]): "request" | "link" | null {
+export function removableName(
+  targetType: ModReport["targetType"],
+): "request" | "link" | "post" | null {
   return removedName(targetType);
 }
 

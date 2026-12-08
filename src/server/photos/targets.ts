@@ -1,3 +1,4 @@
+import { lostFoundPosts } from "../db/schema";
 import type { PhotoPostTable } from "../repos/postPhotos";
 
 /** The post tables whose photos `GET /api/photos/:key` serves, keyed by `post_photos.target_type`. */
@@ -9,7 +10,7 @@ export type PhotoTargets = Readonly<Record<string, PhotoPostTable>>;
  * the shared moderation columns and `deleted_at`. The serving endpoint then applies the type's
  * visibility with no other change.
  */
-export const photoTargets: PhotoTargets = {};
+export const photoTargets: PhotoTargets = { lost_found: lostFoundPosts };
 
 /** The registered table for a key from the database. Own keys only. */
 export function photoTargetOf(targets: PhotoTargets, key: string): PhotoPostTable | undefined {

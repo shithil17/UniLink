@@ -13,6 +13,9 @@ export type PhotoRow = {
   bytes: number;
 };
 
+/** What a response says about a photo. */
+export type PostPhotoRef = { key: string; width: number; height: number };
+
 /** A post table whose photos the kit serves: moderation columns, `id` and `deleted_at`. */
 export type PhotoPostTable = SQLiteTable &
   ModeratedTable & { id: SQLiteColumn; deletedAt: SQLiteColumn };
@@ -36,6 +39,29 @@ export function postPhotosRepo(db: Db) {
         .where(and(eq(postPhotos.targetType, targetType), eq(postPhotos.targetId, targetId)))
         .orderBy(asc(postPhotos.position))
         .all();
+    },
+    /** The cover (position 0) of each post, for a feed page. At most `limits.photoPurgeBatchPosts` or a page of ids per call. */
+    async coversFor(targetType: string, ids: number[]): Promise<Map<number, PostPhotoRef>> {
+      if (ids.length === 0) return new Map();
+      const rows = await db
+        .select({
+          targetId: postPhotos.targetId,
+          key: postPhotos.key,
+          width: postPhotos.width,
+          height: postPhotos.height,
+        })
+        .from(postPhotos)
+        .where(
+          and(
+            eq(postPhotos.targetType, targetType),
+            inArray(postPhotos.targetId, ids),
+            eq(postPhotos.position, 0),
+          ),
+        )
+        .all();
+      return new Map(
+        rows.map((r) => [r.targetId, { key: r.key, width: r.width, height: r.height }]),
+      );
     },
     /** The row for a key, or null. */
     async byKey(key: string) {

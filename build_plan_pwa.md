@@ -1202,14 +1202,14 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 ### Checklist — Build order
 
 - [x] **Photos kit:** `src/shared/webp.ts`, the photo caps in `limits.ts`, the `post_photos` table, `src/client/lib/imageEncode.ts` (resize, WebP encode, `blob.type` check with the WASM fallback), a shared `PhotoPicker` (add, remove, reorder, inline errors) and `PhotoGallery`, the multipart parsing and R2-then-D1 write helper with rollback, `screen()` with images, `GET /api/photos/:key`, the purge helper for cron jobs. Update `docs/api-contracts.md`.
-- [ ] **Step 1:** `lost_found_posts` table with check constraints and indexes on category, status and expiry.
-- [ ] **Step 2:** create, edit, resolve, renew (once), author delete, with photos, using the shared kit, the photos kit, `screen()` and `canPost()`. "ID or card" posts with photos always go to review.
+- [x] **Step 1:** `lost_found_posts` table with check constraints and indexes on category, status and expiry.
+- [x] **Step 2:** create, edit, resolve, renew (once), author delete, with photos, using the shared kit, the photos kit, `screen()` and `canPost()`. "ID or card" posts with photos always go to review.
 - [ ] **Step 3:** confirm the ID and card rules fire for lost-and-found text, and add the form warning.
-- [ ] **Step 4:** feed, filters and search, excluding expired and resolved posts in the query.
-- [ ] **Step 5:** cleanup job in `cron.ts` (14 days after expiry or resolution, the author-delete window, photos before rows).
+- [x] **Step 4:** feed, filters and search, excluding expired and resolved posts in the query.
+- [x] **Step 5:** cleanup job in `cron.ts` (14 days after expiry or resolution, the author-delete window, photos before rows).
 - [ ] **Step 6:** screens: post, edit, my posts, feed with covers, detail with photos and contact buttons, verification detail field, the "cover the ID or card number" note on the picker, lost-property pointer.
-- [ ] **Step 7:** report, mod removal, reversal (`target_type` `lost_found`).
-- [ ] **Step 8:** possible-match notification.
+- [x] **Step 7:** report, mod removal, reversal (`target_type` `lost_found`).
+- [x] **Step 8:** possible-match notification.
 
 ### Checklist — Docs & QA (C, D)
 
@@ -1221,7 +1221,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 
 - [x] `src/shared/webp.test.ts`: accepts a valid WebP, rejects PNG and JPEG bytes, a file over the byte limit, dimensions over the limit, and a WebP with an `EXIF` or `XMP ` chunk.
 - [x] `src/server/features/photos/photos.api.test.ts` (local R2): a fourth photo is refused, a non-WebP upload never reaches R2 or the model step, photos with the stub give `pending_review`, a failed D1 write leaves no object, an edit that removes a photo deletes its object, a hidden, pending or author-deleted post's photo returns 404 to another student but loads for a mod, the upload caps apply, the purge deletes objects before rows.
-- [ ] `src/server/features/lostfound/lostfound.api.test.ts`: an ID number in the text is rejected, photos on an "ID or card" post go to `pending_review` even when the model approves, the verification detail is never returned to a non-owner (feed, detail and contact endpoints), renewal allowed once, resolve hides the post, author delete, the cron timing, report + removal, the possible match notifies the right users and not the poster.
+- [x] `src/server/features/lostfound/lostfound.api.test.ts`: an ID number in the text is rejected, photos on an "ID or card" post go to `pending_review` even when the model approves, the verification detail is never returned to a non-owner (feed, detail and contact endpoints), renewal allowed once, resolve hides the post, author delete, the cron timing, report + removal, the possible match notifies the right users and not the poster.
 - [ ] Run: `vp test lostfound photos webp`
 
 ### Test Gate 12

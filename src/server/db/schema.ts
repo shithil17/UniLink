@@ -10,7 +10,11 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { PrereqRule } from "../../shared/prereq";
+import { lostFoundCategory, lostFoundState, lostFoundType } from "../../shared/schemas/lostFound";
 import { moderationColumns, moderationConstraints } from "./moderationColumns";
+
+/** Zod lists enum values as a plain array; Drizzle's `enum` option wants a non-empty tuple. */
+const values = <T extends string>(options: T[]) => options as [T, ...T[]];
 
 // Key/value facts about the database itself (schema version and similar).
 export const appMeta = sqliteTable("app_meta", {
@@ -471,6 +475,76 @@ export const postPhotos = sqliteTable(
   (t) => [
     index("post_photos_target_idx").on(t.targetType, t.targetId),
     check("post_photos_position_check", sql`${t.position} >= 0`),
+  ],
+);
+
+// Lost and found posts. `status` (from `moderationColumns`) is the screening result; `state` is the item:
+// open or resolved. `date` is the Asia/Dhaka calendar day ("YYYY-MM-DD"); instants are UTC epoch ms.
+// Contacts are only ever read by the contact endpoint, and `verification_detail` (found posts only) only
+// by its poster: no feed or detail query selects either. The cron job in src/server/cron.ts hard-deletes
+// a post 14 days after it expires or is resolved, and an author-deleted one after the purge window.
+export const lostFoundPosts = sqliteTable(
+  "lost_found_posts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    authorId: integer("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type", { enum: values(lostFoundType.options) }).notNull(),
+    title: text("title").notNull(),
+    category: text("category", { enum: values(lostFoundCategory.options) }).notNull(),
+    description: text("description").notNull(),
+    place: text("place").notNull(),
+    date: text("date").notNull(),
+    phone: text("phone"),
+    whatsapp: text("whatsapp"),
+    messenger: text("messenger"),
+    verificationDetail: text("verification_detail"),
+    state: text("state", { enum: values(lostFoundState.options) })
+      .notNull()
+      .default("open"),
+    resolvedAt: integer("resolved_at"),
+    expiresAt: integer("expires_at").notNull(),
+    renewals: integer("renewals").notNull().default(0),
+    ...moderationColumns,
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    deletedAt: integer("deleted_at"),
+    deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    ...moderationConstraints("lost_found_posts", t),
+    check("lost_found_posts_type_check", sql`${t.type} in ('lost', 'found')`),
+    check(
+      "lost_found_posts_category_check",
+      sql`${t.category} in ('id_or_card', 'wallet', 'phone', 'laptop_or_charger', 'bag', 'keys', 'books_or_notes', 'other')`,
+    ),
+    check("lost_found_posts_state_check", sql`${t.state} in ('open', 'resolved')`),
+    check(
+      "lost_found_posts_date_check",
+      sql`${t.date} glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`,
+    ),
+    check(
+      "lost_found_posts_verification_check",
+      sql`${t.verificationDetail} is null or ${t.type} = 'found'`,
+    ),
+    check(
+      "lost_found_posts_contact_check",
+      sql`${t.phone} is not null or ${t.whatsapp} is not null or ${t.messenger} is not null`,
+    ),
+    // ceiling: matches limits.lostFound.expiry.maxRenewals (one renewal). Change both together.
+    check("lost_found_posts_renewals_check", sql`${t.renewals} between 0 and 1`),
+    check(
+      "lost_found_posts_resolved_check",
+      sql`(${t.state} = 'resolved') = (${t.resolvedAt} is not null)`,
+    ),
+    // The feed: open posts that have not expired, optionally one category.
+    index("lost_found_posts_open_idx").on(t.state, t.expiresAt),
+    index("lost_found_posts_category_idx").on(t.category, t.state, t.expiresAt),
+    index("lost_found_posts_author_idx").on(t.authorId, t.id),
+    // The cleanup job: resolved posts by resolution time; expired ones use the expiry index.
+    index("lost_found_posts_resolved_idx").on(t.resolvedAt),
+    index("lost_found_posts_deleted_idx").on(t.deletedAt),
   ],
 );
 

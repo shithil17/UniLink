@@ -97,6 +97,7 @@ export const adminRoutes = new Hono<AppEnv>()
       db,
       resourceIds("resource_submission"),
     );
+    const postLabels = await reportTargets.lost_found.labels(db, resourceIds("lost_found"));
     const reversals = await log.reversalsOf(page.items.map((r) => r.id));
     const nameOf = (id: string) => names.get(Number(id)) ?? `user #${id}`;
 
@@ -120,7 +121,9 @@ export const adminRoutes = new Hono<AppEnv>()
                     ? (requestLabels.get(Number(r.targetId)) ?? null)
                     : r.targetType === "resource_submission"
                       ? (linkLabels.get(Number(r.targetId)) ?? null)
-                      : null,
+                      : r.targetType === "lost_found"
+                        ? (postLabels.get(Number(r.targetId)) ?? null)
+                        : null,
           reason: r.reason,
           createdAt: r.createdAt,
           reverses: r.reversesId,

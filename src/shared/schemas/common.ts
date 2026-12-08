@@ -31,7 +31,12 @@ export const reasonCategory = z.enum([
 ]);
 
 /** What a report can point at. Each post type adds one value here when it ships. */
-export const reportTargetType = z.enum(["user", "resource_request", "resource_submission"]);
+export const reportTargetType = z.enum([
+  "user",
+  "resource_request",
+  "resource_submission",
+  "lost_found",
+]);
 
 /**
  * The report targets a mod can remove from the queue: the ones with a table in `softDeleteTargets`
@@ -41,6 +46,7 @@ export const reportTargetType = z.enum(["user", "resource_request", "resource_su
 export const removableReportTargets: readonly z.infer<typeof reportTargetType>[] = [
   "resource_request",
   "resource_submission",
+  "lost_found",
 ];
 
 /** Contact details; only ever returned by the per-post contact endpoint, never in feeds. */
