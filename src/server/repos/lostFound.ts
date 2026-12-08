@@ -201,6 +201,21 @@ export function lostFoundRepo(db: Db) {
       return row?.v ?? null;
     },
 
+    /** The poster's own contacts. Takes the author id, so only the poster's own call can read them. */
+    async contactsOfAuthor(id: number, authorId: number): Promise<Contacts> {
+      const row = await db
+        .select({ phone: t.phone, whatsapp: t.whatsapp, messenger: t.messenger })
+        .from(t)
+        .where(and(eq(t.id, id), eq(t.authorId, authorId), isNull(t.deletedAt)))
+        .get();
+      const pick = (v: string | null | undefined) => (v ? v : undefined);
+      return {
+        phone: pick(row?.phone),
+        whatsapp: pick(row?.whatsapp),
+        messenger: pick(row?.messenger),
+      };
+    },
+
     /**
      * One page of the feed, newest first: published, open, not expired, not deleted and visible to
      * `viewer`, with the filters. The unfiltered feed reads (state, expires_at) and a category filter

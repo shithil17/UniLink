@@ -43,6 +43,7 @@ async function renderShell(me: Me | null, path = "/", unread?: number) {
     "/cgpa",
     "/resources",
     "/rides",
+    "/lostfound",
     "/routine",
     "/inbox",
     "/mod/queue",
@@ -89,7 +90,7 @@ describe("AppLayout navigation", () => {
   it("links every student tab, including Materials, and marks the current one", async () => {
     await renderShell(user("student"), "/courses");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(8);
+    expect(nav.querySelectorAll("a")).toHaveLength(9);
     expect(within(nav).getByRole("link", { name: "Materials" })).toBeTruthy();
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Courses");
   });
@@ -97,7 +98,7 @@ describe("AppLayout navigation", () => {
   it("gives a mod a Mod tab that stays current inside the panel", async () => {
     await renderShell(user("mod"), "/mod/queue");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(9);
+    expect(nav.querySelectorAll("a")).toHaveLength(10);
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Mod");
   });
 
@@ -124,6 +125,7 @@ describe("AppLayout navigation", () => {
     ).toEqual([
       "CGPA & RetakesOverview and Retake ROI Lab",
       "RidesCampus carpool and shared rides",
+      "Lost and foundPost and find lost items on campus",
       "RoutineYour classes for the week",
       "ModHeld posts, users and curriculum",
       "SettingsTheme, password and account",

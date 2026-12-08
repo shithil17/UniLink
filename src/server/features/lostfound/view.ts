@@ -4,7 +4,7 @@ import type {
   lostFoundMine,
   lostFoundSummary,
 } from "../../../shared/schemas/lostFound";
-import { reasonCategory } from "../../../shared/schemas/common";
+import { reasonCategory, type contacts } from "../../../shared/schemas/common";
 import type { Role } from "../../middleware/types";
 import type { LostFoundRow } from "../../repos/lostFound";
 import type { PostPhotoRef } from "../../repos/postPhotos";
@@ -51,13 +51,13 @@ export function toMine(
 }
 
 /**
- * One post. The poster also gets their status, review note, renewals and verification detail; nobody
+ * One post. The poster also gets their status, review note, renewals, verification detail and contacts (to prefill the edit form); nobody
  * else does, mods included.
  */
 export function toDetail(
   row: LostFoundRow,
   photos: PostPhotoRef[],
-  owner: { verificationDetail: string | null } | null,
+  owner: { verificationDetail: string | null; contacts: z.infer<typeof contacts> } | null,
 ): Detail {
   return {
     ...toSummary(row, photos[0] ?? null),
@@ -70,6 +70,7 @@ export function toDetail(
           reviewCategory: reviewCategoryOf(row),
           renewals: row.renewals,
           verificationDetail: owner.verificationDetail,
+          contacts: owner.contacts,
         }
       : {}),
   };

@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { isDateKey } from "../calendar";
-import { contactsInput, id, instant, page, pageQuery, postStatus, reasonCategory } from "./common";
+import {
+  contacts,
+  contactsInput,
+  id,
+  instant,
+  page,
+  pageQuery,
+  postStatus,
+  reasonCategory,
+} from "./common";
 import { postPhoto, postPhotoList } from "./photos";
 
 // Field caps live here (not in limits.ts) so the form and the server read one number; limits.ts
@@ -10,6 +19,8 @@ export const LOST_FOUND_DESCRIPTION_MAX_LENGTH = 600;
 export const LOST_FOUND_PLACE_MAX_LENGTH = 100;
 export const LOST_FOUND_VERIFICATION_MAX_LENGTH = 300;
 export const LOST_FOUND_KEYWORD_MAX_LENGTH = 60;
+export const LOST_FOUND_MAX_RENEWALS = 1;
+export const LOST_FOUND_DATE_MAX_AGE_DAYS = 90;
 
 export const lostFoundType = z.enum(["lost", "found"]);
 export const lostFoundCategory = z.enum([
@@ -110,7 +121,7 @@ export const lostFoundMine = lostFoundSummary.extend({
 export const lostFoundMinePage = page(lostFoundMine);
 
 /**
- * One post. `verificationDetail`, `status`, `reviewCategory` and `renewals` are the owner's: they are
+ * One post. `verificationDetail`, `contacts`, `status`, `reviewCategory` and `renewals` are the owner's: they are
  * absent for anyone else. Contacts come only from `GET /api/lostfound/:id/contact`.
  */
 export const lostFoundDetail = lostFoundSummary.extend({
@@ -121,6 +132,8 @@ export const lostFoundDetail = lostFoundSummary.extend({
   reviewCategory: reasonCategory.nullable().optional(),
   renewals: z.number().int().nonnegative().optional(),
   verificationDetail: z.string().nullable().optional(),
+  /** The poster's own contacts, to prefill the edit form. Absent for anyone else. */
+  contacts: contacts.optional(),
 });
 
 export type LostFoundSummary = z.infer<typeof lostFoundSummary>;

@@ -138,6 +138,27 @@ describe("notificationTarget", () => {
     }
   });
 
+  it("opens lost and found for its removals, decisions and possible matches", () => {
+    expect(notificationTarget("content_removed", { kind: "lost_found" })).toEqual({
+      to: "/lostfound/mine",
+    });
+    for (const type of ["post_approved", "post_rejected"] as const) {
+      expect(notificationTarget(type, { targetType: "lost_found", targetId: 9 })).toEqual({
+        to: "/lostfound/$postId",
+        params: { postId: "9" },
+      });
+      expect(notificationTarget(type, { targetType: "lost_found" })).toEqual({
+        to: "/lostfound/mine",
+      });
+    }
+    expect(notificationTarget("lost_found_possible_match", { postId: 4 })).toEqual({
+      to: "/lostfound/$postId",
+      params: { postId: "4" },
+    });
+    expect(notificationTarget("lost_found_possible_match", {})).toBeNull();
+    expect(notificationTarget("lost_found_possible_match", { postId: "4" })).toBeNull();
+  });
+
   it("goes nowhere for an accepted link, where the request is closed to everyone else", () => {
     expect(notificationTarget("resource_accepted", { requestId: 7 })).toBeNull();
   });

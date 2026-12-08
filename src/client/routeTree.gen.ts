@@ -20,6 +20,9 @@ import { Route as RidesRouteImport } from './routes/rides'
 import { Route as RoutineRouteImport } from './routes/routine'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as LostfoundIndexRouteImport } from './routes/lostfound.index'
+import { Route as LostfoundMineRouteImport } from './routes/lostfound.mine'
+import { Route as LostfoundNewRouteImport } from './routes/lostfound.new'
 import { Route as ModIndexRouteImport } from './routes/mod.index'
 import { Route as ModAuditRouteImport } from './routes/mod.audit'
 import { Route as ModCoursesRouteImport } from './routes/mod.courses'
@@ -31,6 +34,8 @@ import { Route as ModUsersRouteImport } from './routes/mod.users'
 import { Route as ResourcesIndexRouteImport } from './routes/resources.index'
 import { Route as ResourcesRequestIdRouteImport } from './routes/resources.$requestId'
 import { Route as ResourcesNewRouteImport } from './routes/resources.new'
+import { Route as LostfoundPostIdIndexRouteImport } from './routes/lostfound.$postId.index'
+import { Route as LostfoundPostIdEditRouteImport } from './routes/lostfound.$postId.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -85,6 +90,21 @@ const SettingsRoute = SettingsRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundIndexRoute = LostfoundIndexRouteImport.update({
+  id: '/lostfound/',
+  path: '/lostfound/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundMineRoute = LostfoundMineRouteImport.update({
+  id: '/lostfound/mine',
+  path: '/lostfound/mine',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundNewRoute = LostfoundNewRouteImport.update({
+  id: '/lostfound/new',
+  path: '/lostfound/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ModIndexRoute = ModIndexRouteImport.update({
@@ -142,6 +162,16 @@ const ResourcesNewRoute = ResourcesNewRouteImport.update({
   path: '/resources/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LostfoundPostIdIndexRoute = LostfoundPostIdIndexRouteImport.update({
+  id: '/lostfound/$postId/',
+  path: '/lostfound/$postId/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundPostIdEditRoute = LostfoundPostIdEditRouteImport.update({
+  id: '/lostfound/$postId/edit',
+  path: '/lostfound/$postId/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -155,6 +185,8 @@ export interface FileRoutesByFullPath {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -164,8 +196,11 @@ export interface FileRoutesByFullPath {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -178,6 +213,8 @@ export interface FileRoutesByTo {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -187,8 +224,11 @@ export interface FileRoutesByTo {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/lostfound': typeof LostfoundIndexRoute
   '/mod': typeof ModIndexRoute
   '/resources': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/lostfound/$postId': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -203,6 +243,8 @@ export interface FileRoutesById {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -212,8 +254,11 @@ export interface FileRoutesById {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -229,6 +274,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -238,8 +285,11 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/lostfound/'
     | '/mod/'
     | '/resources/'
+    | '/lostfound/$postId/edit'
+    | '/lostfound/$postId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -252,6 +302,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -261,8 +313,11 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/lostfound'
     | '/mod'
     | '/resources'
+    | '/lostfound/$postId/edit'
+    | '/lostfound/$postId'
   id:
     | '__root__'
     | '/'
@@ -276,6 +331,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -285,8 +342,11 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/lostfound/'
     | '/mod/'
     | '/resources/'
+    | '/lostfound/$postId/edit'
+    | '/lostfound/$postId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -301,9 +361,14 @@ export interface RootRouteChildren {
   RoutineRoute: typeof RoutineRoute
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
+  LostfoundMineRoute: typeof LostfoundMineRoute
+  LostfoundNewRoute: typeof LostfoundNewRoute
   ResourcesRequestIdRoute: typeof ResourcesRequestIdRoute
   ResourcesNewRoute: typeof ResourcesNewRoute
+  LostfoundIndexRoute: typeof LostfoundIndexRoute
   ResourcesIndexRoute: typeof ResourcesIndexRoute
+  LostfoundPostIdEditRoute: typeof LostfoundPostIdEditRoute
+  LostfoundPostIdIndexRoute: typeof LostfoundPostIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -385,6 +450,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lostfound/': {
+      id: '/lostfound/'
+      path: '/lostfound'
+      fullPath: '/lostfound/'
+      preLoaderRoute: typeof LostfoundIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/mine': {
+      id: '/lostfound/mine'
+      path: '/lostfound/mine'
+      fullPath: '/lostfound/mine'
+      preLoaderRoute: typeof LostfoundMineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/new': {
+      id: '/lostfound/new'
+      path: '/lostfound/new'
+      fullPath: '/lostfound/new'
+      preLoaderRoute: typeof LostfoundNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mod/': {
       id: '/mod/'
       path: '/'
@@ -462,6 +548,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lostfound/$postId/': {
+      id: '/lostfound/$postId/'
+      path: '/lostfound/$postId'
+      fullPath: '/lostfound/$postId/'
+      preLoaderRoute: typeof LostfoundPostIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/$postId/edit': {
+      id: '/lostfound/$postId/edit'
+      path: '/lostfound/$postId/edit'
+      fullPath: '/lostfound/$postId/edit'
+      preLoaderRoute: typeof LostfoundPostIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -501,9 +601,14 @@ const rootRouteChildren: RootRouteChildren = {
   RoutineRoute: RoutineRoute,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
+  LostfoundMineRoute: LostfoundMineRoute,
+  LostfoundNewRoute: LostfoundNewRoute,
   ResourcesRequestIdRoute: ResourcesRequestIdRoute,
   ResourcesNewRoute: ResourcesNewRoute,
+  LostfoundIndexRoute: LostfoundIndexRoute,
   ResourcesIndexRoute: ResourcesIndexRoute,
+  LostfoundPostIdEditRoute: LostfoundPostIdEditRoute,
+  LostfoundPostIdIndexRoute: LostfoundPostIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -106,7 +106,7 @@ const envFor = (env: Env, hold: boolean): { SCREEN_FORCE_REVIEW?: string } =>
 /**
  * Lost and found, mounted at /api/lostfound. Posts are user-written: create and edit are multipart
  * (the fields as JSON plus up to 3 WebP photos), screened by `screen()`, and shown only through
- * `visibleTo()`. Contacts come only from the kit's contact endpoint; the verification detail only to
+ * `visibleTo()`. Contacts come from the kit's contact endpoint, and in the detail only for the poster; the verification detail only to
  * its poster.
  */
 export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
@@ -130,18 +130,22 @@ export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
     await next();
   });
 
-  /** The post, with its photos and (for its poster) the verification detail. */
+  /** The post, with its photos and (for its poster) the verification detail and contacts. */
   async function detailOf(c: Context<AppEnv>, row: LostFoundRow) {
     const db = getDb(c.env.DB);
     const mine = row.authorId === user(c).id;
     const photos = await postPhotosRepo(db).forPost(LOST_FOUND, row.id);
-    const verificationDetail = mine
-      ? await lostFoundRepo(db).verificationOf(row.id, row.authorId)
+    const repo = lostFoundRepo(db);
+    const owner = mine
+      ? {
+          verificationDetail: await repo.verificationOf(row.id, row.authorId),
+          contacts: await repo.contactsOfAuthor(row.id, row.authorId),
+        }
       : null;
     return toDetail(
       row,
       photos.map(({ key, width, height }) => ({ key, width, height })),
-      mine ? { verificationDetail } : null,
+      owner,
     );
   }
 

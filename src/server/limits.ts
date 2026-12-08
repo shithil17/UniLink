@@ -36,8 +36,10 @@ import {
   RESOURCE_NOTE_MAX_LENGTH,
 } from "../shared/schemas/resources.ts";
 import {
+  LOST_FOUND_DATE_MAX_AGE_DAYS,
   LOST_FOUND_DESCRIPTION_MAX_LENGTH,
   LOST_FOUND_KEYWORD_MAX_LENGTH,
+  LOST_FOUND_MAX_RENEWALS,
   LOST_FOUND_PLACE_MAX_LENGTH,
   LOST_FOUND_TITLE_MAX_LENGTH,
   LOST_FOUND_VERIFICATION_MAX_LENGTH,
@@ -197,7 +199,7 @@ export const limits = {
       keywordMax: LOST_FOUND_KEYWORD_MAX_LENGTH,
     },
     // ceiling: a lost or found item is claimed or given up within a month; the poster can renew once, so a post lives at most 60 days. The table's renewals check (0 to 1) must match maxRenewals. Revisit if students ask for longer.
-    expiry: { lifetimeMs: 30 * DAY, maxRenewals: 1 },
+    expiry: { lifetimeMs: 30 * DAY, maxRenewals: LOST_FOUND_MAX_RENEWALS },
     // ceiling: two weeks after a post expires or is resolved the row and its photos are deleted: long enough to look back at a resolved post, short enough that rows and R2 objects do not pile up. Revisit if students ask to keep them longer.
     purgeAfterMs: 14 * DAY,
     // ceiling: a lost item is usually reported the same week it goes missing, so only lost posts from the last two weeks are told about a new found post. Revisit if matches are missed.
@@ -211,7 +213,7 @@ export const limits = {
     // ceiling: edits, resolves and renewals are a few taps per post; this stops a loop from churning rows and photo uploads. Revisit if students report hitting it.
     change: { limit: 30, windowMs: HOUR },
     // ceiling: the date of a post may be at most this many Asia/Dhaka days in the past, so a post cannot claim an item from years ago. Revisit if students report valid older dates refused.
-    dateMaxAgeDays: 90,
+    dateMaxAgeDays: LOST_FOUND_DATE_MAX_AGE_DAYS,
   },
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {

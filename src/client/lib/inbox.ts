@@ -66,11 +66,20 @@ export function timeAgo(at: number, now: number): string {
 }
 
 const requestPayload = z.object({ requestId: z.number().int().positive() });
+const postIdPayload = z.object({ postId: z.number().int().positive() });
+const decisionPayload = z.object({ targetId: z.number().int().positive() });
 
 /** Where tapping a notification goes: a route and its params, ready for the router's `navigate`. */
 export type NotificationTarget =
   | { to: "/resources"; search?: { tab: "help" } }
-  | { to: "/resources/$requestId"; params: { requestId: string } };
+  | { to: "/resources/$requestId"; params: { requestId: string } }
+  | { to: "/lostfound/mine" }
+  | { to: "/lostfound/$postId"; params: { postId: string } };
+
+const lostFoundPost = (postId: number): NotificationTarget => ({
+  to: "/lostfound/$postId",
+  params: { postId: String(postId) },
+});
 
 /** Requests are on the default "mine" tab of Materials; links a student sent are on "help". */
 const resourcesFor = (kind: RemovedContentKind): NotificationTarget =>
@@ -93,13 +102,25 @@ export function notificationTarget(
   // Removed content is gone for its author too, so this opens the Materials screen, not the item.
   if (type === "content_removed") {
     const kind = removedContentKind.safeParse(payload?.kind);
+    // A removed post is gone, so the author's own list is the screen that makes sense.
+    if (kind.success && kind.data === "lost_found") return { to: "/lostfound/mine" };
     if (kind.success) return resourcesFor(kind.data);
   }
   // A moderator's decision on a held post opens where that post lives. The id is never used as a
   // request id: a link's id is a submission id.
   if (type === "post_approved" || type === "post_rejected") {
     const kind = removedContentKind.safeParse(payload?.targetType);
+    if (kind.success && kind.data === "lost_found") {
+      // The author can open their own post whatever its status, so the decision opens the post itself.
+      const post = decisionPayload.safeParse(payload);
+      return post.success ? lostFoundPost(post.data.targetId) : { to: "/lostfound/mine" };
+    }
     if (kind.success) return resourcesFor(kind.data);
+  }
+  // A found post that may match yours: opens that post. The payload names the post, never its author.
+  if (type === "lost_found_possible_match") {
+    const parsed = postIdPayload.safeParse(payload);
+    if (parsed.success) return lostFoundPost(parsed.data.postId);
   }
   if (type === "resource_requested") {
     const parsed = requestPayload.safeParse(payload);

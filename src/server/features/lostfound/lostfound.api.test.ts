@@ -290,6 +290,21 @@ describe("the verification detail", () => {
     expect(await modMine.text()).not.toContain(secret);
   });
 
+  it("returns contacts in the detail to the poster only, for the edit form", async () => {
+    const created = await createOk(author, { contacts: { phone: "+8801712345678" } });
+    const mine = await (
+      await call("GET", `${BASE}/${created.id}`, author.token)
+    ).json<LostFoundDetail>();
+    expect(mine.contacts).toEqual({ phone: "+8801712345678" });
+
+    for (const who of [other, mod, admin]) {
+      const text = await (await call("GET", `${BASE}/${created.id}`, who.token)).text();
+      for (const key of ["contacts", "phone", "whatsapp", "messenger", "+8801712345678"]) {
+        expect(text, key).not.toContain(key);
+      }
+    }
+  });
+
   it("is refused on a lost post", async () => {
     const { res } = await create(author, { type: "lost", verificationDetail: secret });
     expect(res.status).toBe(400);
