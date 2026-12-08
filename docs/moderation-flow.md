@@ -1,6 +1,6 @@
 # Moderation flow (activity diagrams)
 
-Covers Phase 7. Held posts from content screening share the queue with reports; see [`screening-flow.md`](screening-flow.md). Every box that changes state writes an audit row.
+Covers Phase 7. Held posts share the queue with reports; a published post is held when 3 different users report it (see the report flow below and [`screening-flow.md`](screening-flow.md)). Every box that changes state writes an audit row.
 
 ## Report to resolution
 
@@ -15,17 +15,24 @@ flowchart TD
   D -- yes --> E{Open report from this user on this target?}
   E -- yes --> X4[/409 already_reported/]
   E -- no --> F[Store report: status open]
-  F --> G[Report waits in the queue, oldest first]
+  F --> F1{Moderated post with 3 different users reporting?}
+  F1 -- yes --> F2[Hide it: status pending_review]
+  F2 --> F3[Audit row: actor system, action auto_hide_post]
+  F3 --> F4[Inbox notice post_hidden to the author]
+  F4 --> G
+  F1 -- no --> G[Report waits in the queue, oldest first]
   G --> H[Mod opens the report]
   H --> I{Decision}
   I -- act on the content or user --> J[Soft delete, ban or other action with reason]
   J --> K[Audit row with before-snapshot]
-  K --> L[Resolve with note: status resolved]
+  K --> L[Resolve with note: status resolved, all open reports on the post close]
   I -- no action needed --> M[Dismiss with note: status dismissed]
   L --> N[Audit row]
   M --> N
   N --> Z([End])
 ```
+
+A hidden post is visible only to its author and mods. A mod who approves it republishes it and resolves its open reports; one who removes it soft-deletes it. Reports on a user never hide anything.
 
 ## Acting on a user
 

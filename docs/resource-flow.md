@@ -2,7 +2,7 @@
 
 Covers material requests and the links sent to them. Code: `src/server/features/resources/` (routes, `announce.ts`, `postTypes.ts`), `src/server/repos/resources.ts`, `src/server/cron.ts`, `src/shared/resourceUrl.ts`. Links only: UniLink hosts no files.
 
-Both a request and a link are user-written posts, so each goes through `submitPost()` and `screen()` (see [`screening-flow.md`](screening-flow.md)). The URL itself is checked by one shared rule (`resourceUrl.ts`, used by the form and again by the server): a full `https` link to a public website, with link shorteners and private or numeric hosts refused.
+Both a request and a link are user-written posts, so each goes through `submitPost()` and `screen()` (see [`screening-flow.md`](screening-flow.md)). A note that passes the rules is published at once. It is held only when 3 different users report it (see Review on report below), until a mod approves or removes it. The URL itself is checked by one shared rule (`resourceUrl.ts`, used by the form and again by the server): a full `https` link to a public website, with link shorteners and private or numeric hosts refused.
 
 ## Request, notification and link
 
@@ -18,14 +18,9 @@ sequenceDiagram
   Req->>API: Post a request (course, faculty or both, note, expiry)
   API->>API: Rate limit, expiry range, open-request cap, new-account wait
   API->>Scr: Screen the note
-  Scr-->>API: published, pending_review or rejected
+  Scr-->>API: published or rejected (the rules decide alone)
   alt published
     API->>Inbox: Fan-out to students whose attempt matches every field set
-    Inbox-->>Help: Notification with the request id only
-  else pending_review
-    API-->>Req: Waiting for a moderator (only the requester sees it)
-    Mod->>API: Approve the held request
-    API->>Inbox: Fan-out, now
     Inbox-->>Help: Notification with the request id only
   else rejected
     API-->>Req: Category message, nothing is sent
@@ -42,20 +37,22 @@ sequenceDiagram
   Help->>API: Send a link (a safe https link) and an optional note
   API->>API: Rate limit, own request, still open, per-user and per-request caps, new-account wait
   API->>Scr: Screen the note
-  Scr-->>API: published, pending_review or rejected
+  Scr-->>API: published or rejected
   alt published
     API->>Inbox: Tell the requester a link arrived
     Inbox-->>Req: Notification, opens My requests
-  else pending_review
-    API-->>Help: Waiting for a moderator
-    Mod->>API: Approve the held link
-    API->>Inbox: Tell the requester
+  else rejected
+    API-->>Help: Category message, nothing is sent
   end
   Req->>API: My requests
   API-->>Req: Link, sender username and same-faculty line (only here)
 ```
 
 Who is told: every student whose attempts match **every field the request sets** (the course, the faculty member, or both on the same attempt), once each, excluding the requester and banned users, up to `limits.resourceFanoutMax`. The requester is never told who or how many. Help others works the other way round: it lists open requests when the helper looks, so a course recorded after the request was posted still shows it. Notifications are not sent again.
+
+## Review on report
+
+A request or link that was published stays up until 3 different users have open reports on it. Then it moves to `pending_review` (an audit row by `system`, a `post_hidden` notice to its author) and is hidden from everyone except its author and mods. A mod approving it republishes it and resolves its open reports; removing it soft-deletes it and closes the reports. See [`screening-flow.md`](screening-flow.md).
 
 ## Accept, turn down, report
 
@@ -111,4 +108,4 @@ sequenceDiagram
 - **Expiry.** The requester picks it (1, 3, 7, 14 or 30 days; the server accepts 1 hour to 60 days). A request past its expiry is shown as expired and takes no links straight away, before the cron removes it. It also drops out of Help others and stops being visible to everyone but its requester.
 - **After accepting.** A fulfilled request and its links stay for 90 days (shown as "3 months" in the screens), so the requester can save what they need. Then the cron deletes them.
 - **Schedule.** The cron trigger is `0 21 * * *` in UTC, which is 03:00 in Asia/Dhaka. Hard deletion happens only here; mods only soft-delete.
-- **Held and rejected requests** that pass their expiry are deleted too: the first job removes every unfulfilled request past its expiry, whatever its screening status.
+- **Hidden (after reports) and rejected requests** that pass their expiry are deleted too: the first job removes every unfulfilled request past its expiry, whatever its screening status.

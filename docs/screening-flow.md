@@ -1,8 +1,10 @@
 # Post screening flow (activity diagrams)
 
-Covers content screening and the review queue. Every user-written post (rides, lost and found, marketplace, resource requests and submissions) goes through these flows on create **and** on any edit that changes screened text or photos. Code: `src/server/moderation/` (`submitPost()`, `screen()`, `runRules()`, `askModerator()`) and `src/server/features/mod/` (`modQueue()`, `decidePost()`).
+Covers content screening and the review queue. Every user-written post (rides, lost and found, marketplace, resource requests and submissions) goes through these flows on create **and** on any edit that changes screened text or photos. Code: `src/server/moderation/` (`submitPost()`, `screen()`, `runRules()`, `askModerator()`, `autoHideIfReported()`) and `src/server/features/mod/` (`modQueue()`, `decidePost()`).
 
-Statuses on every post: `published`, `pending_review`, `rejected`. A post that is not published is visible only to its author and to mods. Every automatic decision writes an audit row with actor `automod`.
+Statuses on every post: `published`, `pending_review`, `rejected`. A post that is not published is visible only to its author and to mods. Every automatic decision at submit writes an audit row with actor `automod`; hiding a post after reports writes one with actor `system` (see below).
+
+Since 8 Dec 2026 a post is published first and reviewed on report. `screen()` runs the deterministic rules only: a rules failure rejects at once, and anything else is `published` immediately. There is no model step during submit (the adapter stays for an optional later step) and no photo or ID-card hold. A post reaches `pending_review` in only three ways: three different users report it (below), the author asks a moderator to look at a rejected post, or the test-only `SCREEN_FORCE_REVIEW` switch is on.
 
 ## Submit or edit a post
 
@@ -17,16 +19,10 @@ flowchart TD
   E -- yes --> R[Verdict reject, category of the most serious flag]
   E -- no --> F{Forced-review flag on? test only}
   F -- yes --> H[Verdict review]
-  F -- no --> G[Model step: post text and photos only, no username, ID or contacts]
-  G --> G1{Answer in time, under the daily cap, valid JSON?}
-  G1 -- no --> H
-  G1 -- yes --> G2{Model verdict}
-  G2 -- approve --> P[Status published]
-  G2 -- review --> H
-  G2 -- reject --> R
-  H --> Q[Status pending_review: author sees Waiting for a moderator]
+  F -- no --> P[Status published at once]
+  H --> Q[Status pending_review: hidden from everyone except the author and mods]
   R --> S[Status rejected: author sees the category message]
-  P --> AU[Audit row: actor automod, model, category, scores, redacted text snapshot]
+  P --> AU[Audit row: actor automod, category, redacted text snapshot]
   Q --> AU
   S --> AU
   AU --> T{Rejected automatically?}
@@ -38,7 +34,25 @@ flowchart TD
   W --> Z
 ```
 
-Fail safe: a model error, timeout, malformed answer or the daily cap holds the post for a mod. Unscreened text is never published automatically and never rejected automatically. The rules still apply. Until the real model arrives, the stub step approves text and holds any post with photos.
+A post that passes the rules is never held at submit, and a post with photos or in the "ID or card" category is treated the same as any other. The rules still reject a student ID, a card number or a bad photo, so those never go live.
+
+## Review on report
+
+```mermaid
+flowchart TD
+  A([A student reports a published post]) --> B[Report stored, status open]
+  B --> C{3 different users have open reports on it?}
+  C -- no --> Z([End: the post stays up, the report waits in the queue])
+  C -- yes --> D[One guarded update: status pending_review]
+  D --> E{Post was still published?}
+  E -- no --> Z
+  E -- yes --> F[Audit row: actor system, action auto_hide_post]
+  F --> G[Inbox notice to the author: post_hidden]
+  G --> H[Post joins the review queue with its reports]
+  H --> Z
+```
+
+The threshold is `limits.autoHide.reportThreshold` (3). It counts different users with an open report, so one student reporting twice, or the author, never reaches it. Two reporters change nothing visible. Only posts of a moderated type count; a report on a user does not hide anything. The queue shows a hidden post with its first `limits.autoHide.queueReportsPerPost` (10) reports, so a mod sees why it was hidden.
 
 ## Ask a moderator to look
 
@@ -55,7 +69,7 @@ flowchart TD
   F --> Z([End])
 ```
 
-Each post type exposes this through its own route (from rides onwards). Editing instead of asking runs the post through the full screening flow again and clears the ask.
+Each post type exposes this through its own route. Editing instead of asking runs the post through the full screening flow again and clears the ask.
 
 ## Review queue
 
@@ -64,9 +78,9 @@ flowchart TD
   A([Mod opens Queue]) --> B[Queue size at the top: held posts plus open reports]
   B --> C[Held posts first, then open reports, oldest first within each]
   C --> D{Item}
-  D -- held post --> E[Mod reads the text with IDs and card numbers redacted, author username, model category and confidence, rule flags]
+  D -- held post --> E[Mod reads the text with IDs and card numbers redacted, author username, rule flags, and for a post hidden by reports, the reports]
   E --> F{Decision}
-  F -- approve --> G[Status published]
+  F -- approve --> G[Status published, its open reports resolved]
   F -- reject with a category and reason --> H[Status rejected with that category]
   G --> I{Still held when saved?}
   H --> I
@@ -78,7 +92,7 @@ flowchart TD
   L --> Z
 ```
 
-The mod's decision overrides the model. The author never sees the mod's reason, the model's scores or which rule fired, only the category message from [`reject-reasons.md`](reject-reasons.md).
+A mod approving a hidden post republishes it and resolves its open reports; removing it (from a report) soft-deletes it and closes the reports. The author never sees the mod's reason or which rule fired, only the category message from [`reject-reasons.md`](reject-reasons.md).
 
 ## Probing flag
 

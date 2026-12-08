@@ -231,6 +231,9 @@ classDiagram
   }
   class StubModelStep
   class FakeModelStep
+  class AutoHide {
+    +autoHideIfReported(db, target, opts) bool
+  }
   class SubmitPost {
     +submitPost(db, env, args) SubmitResult
   }
@@ -250,15 +253,16 @@ classDiagram
   }
   ModelStep <|.. StubModelStep
   ModelStep <|.. FakeModelStep
-  Screen ..> Rules : first link
-  Screen ..> ModelStep : second link
+  Screen ..> Rules : the only link
   SubmitPost ..> Probing
   SubmitPost ..> Screen
   SubmitPost ..> RecordScreening
   RecordScreening ..> Audit : actor automod
+  AutoHide ..> Audit : actor system, auto_hide_post
+  AutoHide ..> Notify : post_hidden to the author
   ModQueue ..> Rules : redacts text
   ModQueue ..> Audit
   ModQueue ..> Notify : tells the author
 ```
 
-Patterns in use: Strategy (grade scale, retake policy), Composite (prerequisite rules), Observer entry point (`notify`), Chain of Responsibility (`screen`: rules, then the model step, then a verdict), adapter plus fake (push sender, model step), Repository (`visibleTo` and the post repos). Class names above are conceptual where the code uses plain objects and functions.
+Patterns in use: Strategy (grade scale, retake policy), Composite (prerequisite rules), Observer entry point (`notify`), Chain of Responsibility (`screen`: the rules decide; the model step is not called on submit), adapter plus fake (push sender, model step), Repository (`visibleTo` and the post repos). `ModelStep` is an optional later step and is not called on submit; a post is `pending_review` after 3 reports, a mod-requested second look or the test-only force switch. Class names above are conceptual where the code uses plain objects and functions.
