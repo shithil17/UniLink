@@ -144,11 +144,13 @@ export function FeedFilters({
           </Field>
         </div>
       ) : null}
-      <div className="min-h-11">
+      {/* Fixed 16px anchor: the Clear button overlays the gap above the list, so it never moves content. */}
+      <div className="relative h-4">
         {any ? (
           <Button
             variant="ghost"
             size="sm"
+            className="absolute top-0 -left-2 h-7 min-h-7 gap-1 px-2 text-[13px]"
             onClick={() => {
               setQ("");
               setPlace("");

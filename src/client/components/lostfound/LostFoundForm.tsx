@@ -209,7 +209,7 @@ export function LostFoundForm({
               {PLACE_QUICK_PICKS.map((pick) => (
                 <Chip
                   key={pick}
-                  className="shrink-0"
+                  className="shrink-0 bg-tint"
                   pressed={place.trim().toLowerCase() === pick.toLowerCase()}
                   onClick={() =>
                     form.setValue("place", pick, { shouldDirty: true, shouldValidate: true })
