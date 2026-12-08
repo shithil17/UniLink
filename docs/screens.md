@@ -228,7 +228,7 @@ Buttons: "Post" or "Save changes" and "Cancel". Toasts: "Your post is up." or "Y
 
 ### My posts (`/lostfound/mine`)
 
-The poster's own posts, any status, as the same rows with a state badge: Live, Resolved, Expired, Not approved, or hidden while a moderator looks. Empty: "No posts yet." / "Lost or found something? Post it here." Loading: three placeholder rows. Error: "Your posts didn't load" with Retry.
+The poster's own posts, any status, as the same rows with a state badge: Live, Resolved, Expired, Not approved, or "Hidden for review" while a moderator looks. Empty: "No posts yet." / "Lost or found something? Post it here." Loading: three placeholder rows. Error: "Your posts didn't load" with Retry.
 
 ### Notifications
 

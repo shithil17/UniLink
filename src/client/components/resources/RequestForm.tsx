@@ -62,7 +62,7 @@ export function RequestForm({
       onSuccess: (request) => {
         toast.success(
           request.status === "pending_review"
-            ? "Request saved. It goes out once a moderator approves it."
+            ? "Request saved. It stays hidden while a moderator looks at it."
             : "Request posted. You'll get a notification when someone sends a link.",
         );
         onSent(request);

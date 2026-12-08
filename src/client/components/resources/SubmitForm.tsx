@@ -31,7 +31,7 @@ export function SubmitForm({ requestId }: { requestId: number }) {
       onSuccess: (link) => {
         toast.success(
           link.status === "pending_review"
-            ? "Link saved. It goes to the student once a moderator approves it."
+            ? "Link saved. It stays hidden while a moderator looks at it."
             : "Link sent. You'll get a notification if it is accepted.",
         );
         form.reset();

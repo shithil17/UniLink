@@ -1,7 +1,9 @@
+import { useEffect, useId, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { ContactKind } from "../../../shared/contact";
+import { Switch } from "@/components/ui/switch";
+import { normalizeWhatsapp, type ContactKind } from "../../../shared/contact";
 
 const FIELDS: { kind: ContactKind; label: string; placeholder: string; type: "tel" | "text" }[] = [
   { kind: "phone", label: "Phone number", placeholder: "01712 345678", type: "tel" },
@@ -26,10 +28,22 @@ const FIELDS: { kind: ContactKind; label: string; placeholder: string; type: "te
  * by the form's `toastFirstFieldError`; nothing is drawn inline except the hint under the group.
  */
 export function ContactInput() {
-  const { register, formState } = useFormContext<{
+  const { register, formState, watch, getValues, setValue } = useFormContext<{
     contacts: Partial<Record<ContactKind, string>>;
   }>();
   const errors = formState.errors.contacts;
+  const switchLabelId = useId();
+  // Off by default (the number is only shared on WhatsApp when the student says so); an edit starts
+  // on when the saved WhatsApp link is the phone number's own wa.me form.
+  const [sameNumber, setSameNumber] = useState(() => {
+    const { phone, whatsapp } = getValues("contacts");
+    const mirrored = phone?.trim() ? normalizeWhatsapp(phone) : null;
+    return Boolean(mirrored) && normalizeWhatsapp(whatsapp ?? "") === mirrored;
+  });
+  const phone = watch("contacts.phone") ?? "";
+  useEffect(() => {
+    if (sameNumber) setValue("contacts.whatsapp", phone, { shouldDirty: true });
+  }, [sameNumber, phone, setValue]);
   return (
     <FieldGroup>
       {FIELDS.map(({ kind, label, placeholder, type }) => (
@@ -44,9 +58,23 @@ export function ContactInput() {
             autoComplete="off"
             placeholder={placeholder}
             aria-invalid={Boolean(errors?.[kind])}
+            readOnly={kind === "whatsapp" && sameNumber}
+            className="read-only:bg-tint read-only:text-soft"
             {...register(`contacts.${kind}`)}
           />
           <FieldError errors={[errors?.[kind]]} />
+          {kind === "phone" ? (
+            <div className="flex items-center justify-between gap-3">
+              <span id={switchLabelId} className="text-[15px] text-ink">
+                I use this number on WhatsApp
+              </span>
+              <Switch
+                aria-labelledby={switchLabelId}
+                checked={sameNumber}
+                onCheckedChange={setSameNumber}
+              />
+            </div>
+          ) : null}
         </Field>
       ))}
       <FieldDescription>

@@ -92,7 +92,7 @@ export function LostFoundForm({
         onSuccess: (saved) => {
           toast.success(
             saved.status === "pending_review"
-              ? "Saved. It is shown to others once a moderator approves it."
+              ? "Saved. It stays hidden while a moderator looks at it."
               : editing
                 ? "Your post was updated."
                 : "Your post is up.",

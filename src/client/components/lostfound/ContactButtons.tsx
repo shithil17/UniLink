@@ -33,15 +33,15 @@ export function ContactButtons({ postId }: { postId: number }) {
     );
   }
   return (
-    <ul className="grid gap-2 sm:grid-cols-3">
+    <ul className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
       {links.map(({ kind, label, href }) => {
         const Icon = ICONS[kind];
         return (
-          <li key={kind}>
+          <li key={kind} className="sm:flex-auto">
             <a
               href={href}
               {...(kind === "phone" ? {} : { target: "_blank", rel: "noopener noreferrer" })}
-              className={buttonVariants({ variant: "outline", className: "w-full" })}
+              className={buttonVariants({ variant: "outline", className: "w-full px-4" })}
             >
               <Icon aria-hidden strokeWidth={1.75} />
               {label}

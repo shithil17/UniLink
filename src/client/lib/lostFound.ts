@@ -151,7 +151,7 @@ export function postState(
   post: Pick<LostFoundMine, "status" | "state" | "expiresAt">,
   now: number,
 ): StateInfo {
-  if (post.status === "pending_review") return { label: "Waiting for a moderator", tone: "held" };
+  if (post.status === "pending_review") return { label: "Hidden for review", tone: "held" };
   if (post.status === "rejected") return { label: "Not approved", tone: "rejected" };
   if (post.state === "resolved") return { label: "Resolved", tone: "closed" };
   if (post.expiresAt <= now) return { label: "Expired", tone: "closed" };

@@ -93,7 +93,10 @@ describe("toInput", () => {
 describe("post state and renewal", () => {
   it("shows the moderation state first, then resolved, expired or live", () => {
     const open = { status: "published", state: "open", expiresAt: 100 } as const;
-    expect(postState({ ...open, status: "pending_review" }, 1).tone).toBe("held");
+    expect(postState({ ...open, status: "pending_review" }, 1)).toEqual({
+      label: "Hidden for review",
+      tone: "held",
+    });
     expect(postState({ ...open, status: "rejected" }, 1).tone).toBe("rejected");
     expect(postState({ ...open, state: "resolved" }, 1).label).toBe("Resolved");
     expect(postState(open, 100).label).toBe("Expired");
