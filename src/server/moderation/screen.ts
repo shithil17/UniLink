@@ -1,7 +1,5 @@
 import type { z } from "zod";
 import type { postStatus } from "../../shared/schemas/common.ts";
-import { modelStepResult } from "../../shared/schemas/moderation.ts";
-import { ModelCapReachedError, type ModelStep } from "../adapters/modelStep";
 import { limits } from "../limits";
 import { runRules, type ReasonCategory, type RuleFlag, type RuleInput } from "./rules";
 
@@ -12,20 +10,15 @@ export type Verdict = "approve" | "review" | "reject";
 export type ScreenInput = RuleInput;
 
 export type ScreenDeps = {
-  model: ModelStep;
   /**
-   * Test-only. Holds every post that passes the rules for review, so the mod queue can be exercised
-   * before a real model exists. Set from the `SCREEN_FORCE_REVIEW` binding by `forceReviewFromEnv()`.
+   * Test-only. Holds every post that passes the rules for review, so the mod queue can be exercised.
+   * Set from the `SCREEN_FORCE_REVIEW` binding by `forceReviewFromEnv()`.
    */
   forceReview?: boolean;
-  /** Overrides `limits.screen.modelTimeoutMs`. Tests only. */
-  timeoutMs?: number;
 };
 
-/** Which link in the chain decided. `fail_safe` means the model step could not answer. */
-export type ScreenSource = "rules" | "forced" | "model" | "fail_safe";
-
-export type ScreenFailure = "error" | "timeout" | "cap";
+/** Which link in the chain decided: the rules (a hit rejects, a pass publishes) or the test-only switch. */
+export type ScreenSource = "rules" | "forced";
 
 export type ScreenOutcome = {
   verdict: Verdict;
@@ -36,11 +29,10 @@ export type ScreenOutcome = {
   /** The rules that fired. Empty unless the source is `rules`. */
   flags: RuleFlag[];
   confidence: number | null;
-  /** Per-category model scores. For the audit row only, never shown to the author. */
+  /** Per-category model scores. Always empty until an optional model step is added. */
   scores: Record<string, number>;
-  /** The model that judged it, or null when the rules decided alone. */
+  /** The model that judged it. Always null while the rules decide alone. */
   modelName: string | null;
-  failure: ScreenFailure | null;
   /** The screened text with IDs and card numbers blanked, cut to a length that fits an audit row. */
   snapshot: string;
 };
@@ -50,8 +42,6 @@ const STATUS_FOR: Record<Verdict, PostStatus> = {
   review: "pending_review",
   reject: "rejected",
 };
-
-class ModelTimeoutError extends Error {}
 
 /**
  * Reads the test-only forced-review switch. Only the exact value "1" turns it on, and it is unset in
@@ -74,44 +64,22 @@ function outcome(
     confidence: null,
     scores: {},
     modelName: null,
-    failure: null,
     snapshot,
     ...rest,
   };
 }
 
-async function askModel(model: ModelStep, input: ScreenInput, timeoutMs: number) {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new ModelTimeoutError());
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([
-      model.review(
-        { text: input.texts.join("\n\n"), images: input.images ?? [] },
-        controller.signal,
-      ),
-      timeout,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
- * The screening pipeline (Chain of Responsibility): rules, then the model step, then a verdict.
- * Every user-written post calls this on create and on any edit that changes screened text or photos.
+ * The screening pipeline: the deterministic rules, then a verdict. Every user-written post calls this
+ * on create and on any edit that changes screened text or photos.
  *
- * - A rule violation rejects at once and the model is never called.
- * - A model error, timeout, cap or malformed answer holds the post for a moderator. Unscreened text
- *   is never auto-published and never auto-rejected, but the rules above still apply.
+ * - A rule violation rejects at once.
+ * - A post that passes the rules is published at once ("post first"). Review happens on report: three
+ *   distinct reporters hide it (see `autoHide.ts`). No model is called here; the adapter in
+ *   `adapters/modelStep.ts` is kept for an optional later step.
  * - It decides only; `recordScreening()` writes the audit row once the post has an id.
  */
-export async function screen(input: ScreenInput, deps: ScreenDeps): Promise<ScreenOutcome> {
+export async function screen(input: ScreenInput, deps: ScreenDeps = {}): Promise<ScreenOutcome> {
   const rules = runRules(input);
   const snapshot = rules.redactedText.slice(0, limits.screen.snapshotMaxLength);
 
@@ -125,24 +93,7 @@ export async function screen(input: ScreenInput, deps: ScreenDeps): Promise<Scre
   if (deps.forceReview) {
     return outcome("review", snapshot, { category: "fine", source: "forced" });
   }
-
-  const modelName = deps.model.name;
-  const heldFor = (failure: ScreenFailure) =>
-    outcome("review", snapshot, { category: "fine", source: "fail_safe", modelName, failure });
-
-  let raw: unknown;
-  try {
-    raw = await askModel(deps.model, input, deps.timeoutMs ?? limits.screen.modelTimeoutMs);
-  } catch (err) {
-    if (err instanceof ModelTimeoutError) return heldFor("timeout");
-    return heldFor(err instanceof ModelCapReachedError ? "cap" : "error");
-  }
-
-  // Model output is data: it must match the schema before it decides anything.
-  const parsed = modelStepResult.safeParse(raw);
-  if (!parsed.success) return heldFor("error");
-  const { verdict, category, confidence, scores } = parsed.data;
-  return outcome(verdict, snapshot, { category, source: "model", modelName, confidence, scores });
+  return outcome("approve", snapshot, { category: "fine", source: "rules" });
 }
 
 /** The moderation columns of a post row for this outcome, to spread into the insert or update. */

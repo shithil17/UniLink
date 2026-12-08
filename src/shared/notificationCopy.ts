@@ -20,6 +20,11 @@ const COPY: Record<NotificationType, NotificationCopy> = {
     title: "Your post wasn't approved",
     detail: "A moderator reviewed it and decided it can't go up.",
   },
+  post_hidden: {
+    title: "Your post is hidden for now",
+    detail:
+      "Other students reported it. A moderator will look at it and tell you what they decide.",
+  },
   resource_requested: {
     title: "A student is looking for a resource",
     detail: "It matches a course you have taken. Have a look and share a link if you can help.",

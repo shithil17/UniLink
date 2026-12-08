@@ -168,6 +168,10 @@ export const modQueuePost = z.object({
   model: z.string().nullable(),
   /** True when the author tapped "Ask a moderator to look" on a rejection. */
   appealed: z.boolean(),
+  /** Open reports on this post. Reports hide a post automatically once enough different users file one. */
+  reportCount: z.number().int().nonnegative(),
+  /** The first reasons given, oldest first. Written by students, shown to mods only. */
+  reportReasons: z.array(z.string()),
 });
 
 export const modQueueReport = modReport.extend({ kind: z.literal("report") });

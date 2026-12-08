@@ -43,6 +43,8 @@ const post: ModQueuePost = {
   flags: [],
   model: null,
   appealed: false,
+  reportCount: 0,
+  reportReasons: [],
 };
 
 describe("user action summaries", () => {

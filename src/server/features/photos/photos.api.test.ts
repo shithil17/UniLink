@@ -4,7 +4,6 @@ import { Hono } from "hono";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import { makeWebp } from "../../../shared/webp.fixture";
-import { FakeModelStep } from "../../adapters/modelStep";
 import { getDb } from "../../db/client";
 import { moderationColumns } from "../../db/moderationColumns";
 import { postPhotos } from "../../db/schema";
@@ -34,12 +33,6 @@ const bucket = () => env.POST_PHOTOS;
 let author: number;
 let other: number;
 let mod: number;
-let model = new FakeModelStep(async () => ({
-  verdict: "approve",
-  category: "fine",
-  confidence: null,
-  scores: {},
-}));
 let failSave = false;
 
 function app() {
@@ -69,7 +62,7 @@ function app() {
     if (!form.ok) return fail(c, form);
     const { title } = form.data as { title: string };
     const result = await createWithPhotos(
-      { db: db(), bucket: bucket(), env: c.env, user, targetType: TYPE, model },
+      { db: db(), bucket: bucket(), env: c.env, user, targetType: TYPE },
       {
         input: { texts: [title] },
         photos: form.entries.flatMap((e) => (e.kind === "new" ? [e] : [])),
@@ -96,7 +89,7 @@ function app() {
     if (!form.ok) return fail(c, form);
     const { title } = form.data as { title: string };
     const result = await editWithPhotos(
-      { db: db(), bucket: bucket(), env: c.env, user, targetType: TYPE, model },
+      { db: db(), bucket: bucket(), env: c.env, user, targetType: TYPE },
       {
         postId: id,
         entries: form.entries,
@@ -159,12 +152,6 @@ beforeEach(async () => {
   const { objects: left } = await bucket().list();
   if (left.length > 0) await bucket().delete(left.map((o) => o.key));
   failSave = false;
-  model = new FakeModelStep(async () => ({
-    verdict: "approve",
-    category: "fine",
-    confidence: null,
-    scores: {},
-  }));
   author = (await createTestUser(db())).id;
   other = (await createTestUser(db())).id;
   mod = (await createTestUser(db(), { role: "mod" })).id;
@@ -179,13 +166,12 @@ describe("create with photos", () => {
     expect(await postRows()).toHaveLength(0);
   });
 
-  it("never lets a non-WebP reach R2 or the model", async () => {
+  it("never lets a non-WebP reach R2", async () => {
     for (const bad of [png, makeWebp({ exifChunk: true, format: "VP8X" }), webp(1601)]) {
       const { res } = await create([webp(), bad]);
       expect(res.status).toBe(400);
     }
     expect(await objects()).toHaveLength(0);
-    expect(model.calls).toHaveLength(0);
     expect(await postRows()).toHaveLength(0);
     const hits = await env.DB.prepare("SELECT count(*) AS n FROM rate_limits").first<{
       n: number;
@@ -193,11 +179,10 @@ describe("create with photos", () => {
     expect(hits?.n).toBe(0);
   });
 
-  it("holds a post with photos for a moderator under the stub model", async () => {
-    model = undefined as never;
+  it("publishes a clean post with photos at once", async () => {
     const res = await send("/posts", `${author}:student`, "POST", form("Keys", [webp()]));
     const body = (await res.json()) as { status: string };
-    expect(body.status).toBe("pending_review");
+    expect(body.status).toBe("published");
     expect(await objects()).toHaveLength(1);
     const rows = await photoRows();
     expect(rows).toHaveLength(1);
@@ -220,7 +205,6 @@ describe("edit with photos", () => {
     const before = await photoRows();
     const [a, b, c] = before.sort((x, y) => x.position - y.position).map((r) => r.key);
     expect(await objects()).toHaveLength(3);
-    const callsBefore = model.calls.length;
 
     const res = await send(
       `/posts/${body.id}`,
@@ -233,9 +217,6 @@ describe("edit with photos", () => {
     expect(after.map((r) => r.key)).toEqual([c, a]);
     expect((await objects()).sort()).toEqual([a, c].sort());
     expect(await bucket().head(b)).toBeNull();
-    // A changed photo set is screened again, with the kept photos read back from R2.
-    expect(model.calls.length).toBe(callsBefore + 1);
-    expect(model.calls.at(-1)?.images).toHaveLength(2);
   });
 
   it("adds a new photo, keeps the rest, and refuses a key the post does not own", async () => {
@@ -259,24 +240,20 @@ describe("edit with photos", () => {
   it("does nothing, and does not screen, when nothing changed", async () => {
     const { body } = await create([webp()]);
     const [kept] = await photoRows();
-    const calls = model.calls.length;
     await send(`/posts/${body.id}`, `${author}:student`, "PUT", form("t", [kept.key]));
-    expect(model.calls.length).toBe(calls);
+    expect(await photoRows()).toHaveLength(1);
   });
 });
 
 describe("serving", () => {
   async function key() {
-    // The stub model holds every post with photos, so the post starts as pending_review.
-    model = undefined as never;
     const { body } = await create([webp()]);
     return { id: body.id, key: (await photoRows())[0].key };
   }
   const get = (k: string, as: string | null) => send(`/photos/${k}`, as, "GET");
 
   it("needs a login and streams a published photo with long private caching", async () => {
-    const { id, key: k } = await key();
-    await env.DB.prepare("UPDATE photo_posts SET status = 'published' WHERE id = ?").bind(id).run();
+    const { key: k } = await key();
     expect((await get(k, null)).status).toBe(401);
     const res = await get(k, `${other}:student`);
     expect(res.status).toBe(200);
@@ -287,8 +264,12 @@ describe("serving", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(webp());
   });
 
-  it("hides a pending post's photo from other students, not from its author or a mod", async () => {
-    const { key: k } = await key();
+  it("hides a held post's photo from other students, not from its author or a mod", async () => {
+    const { id, key: k } = await key();
+    expect((await get(k, `${other}:student`)).status).toBe(200);
+    await env.DB.prepare("UPDATE photo_posts SET status = 'pending_review' WHERE id = ?")
+      .bind(id)
+      .run();
     expect((await get(k, `${other}:student`)).status).toBe(404);
     expect((await get(k, `${author}:student`)).status).toBe(200);
     expect((await get(k, `${mod}:mod`)).status).toBe(200);

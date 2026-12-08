@@ -27,6 +27,7 @@ export const auditActions = {
   automodApprove: "automod_approve",
   automodHold: "automod_hold",
   automodReject: "automod_reject",
+  autoHidePost: "auto_hide_post",
   cronPurge: "cron_purge",
 } as const;
 
@@ -78,6 +79,7 @@ const LABELS: Record<AuditAction, string> = {
   automod_approve: "Published a post",
   automod_hold: "Held a post for review",
   automod_reject: "Rejected a post",
+  auto_hide_post: "Hid a post after reports",
   cron_purge: "Purged expired content",
 };
 

@@ -10,7 +10,6 @@ import {
   type lostFoundMinePage,
 } from "../../../shared/schemas/lostFound";
 import { pageQuery } from "../../../shared/schemas/common";
-import type { ModelStep } from "../../adapters/modelStep";
 import { pushSenderFromEnv } from "../../adapters/push";
 import { getDb } from "../../db/client";
 import { lostFoundPosts } from "../../db/schema";
@@ -93,30 +92,18 @@ const fieldsOf = (body: LostFoundInput): LostFoundFields => ({
 });
 
 /**
- * "ID or card" posts with photos always go to a moderator, whatever the model says: they must check
- * that no number is readable. It rides the screen's force-review switch, so the rules still run first
- * (a number in the text is still rejected) and the audit row says the post was held.
- */
-const needsHold = (category: string, photoCount: number) =>
-  category === "id_or_card" && photoCount > 0;
-
-const envFor = (env: Env, hold: boolean): { SCREEN_FORCE_REVIEW?: string } =>
-  hold ? { SCREEN_FORCE_REVIEW: "1" } : env;
-
-/**
  * Lost and found, mounted at /api/lostfound. Posts are user-written: create and edit are multipart
  * (the fields as JSON plus up to 3 WebP photos), screened by `screen()`, and shown only through
  * `visibleTo()`. Other students get contacts from the kit's contact endpoint; the poster's own detail carries theirs (to prefill the
  * edit form), and the verification detail goes only to its poster.
  */
-export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
-  const photoDeps = (c: Context<AppEnv>, hold: boolean, now: number): PhotoDeps => ({
+export function lostFoundRoutesFor() {
+  const photoDeps = (c: Context<AppEnv>, now: number): PhotoDeps => ({
     db: getDb(c.env.DB),
     bucket: c.env.POST_PHOTOS,
-    env: envFor(c.env, hold),
+    env: c.env,
     user: user(c),
     targetType: LOST_FOUND,
-    model: deps.model,
     now,
   });
 
@@ -226,22 +213,13 @@ export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
         const photos = form.entries.flatMap((e) => (e.kind === "new" ? [e] : []));
         const repo = lostFoundRepo(db);
         const fields = fieldsOf(body);
-        const result = await createWithPhotos(
-          photoDeps(c, needsHold(body.category, photos.length), now),
-          {
-            input: { texts: screenedTexts(body), contacts: body.contacts },
-            photos,
-            save: (moderation) =>
-              repo.insert(
-                me.id,
-                fields,
-                moderation,
-                now,
-                expiresAtFor(limits.lostFound.expiry, now),
-              ),
-            discard: (id) => repo.discard(id),
-          },
-        );
+        const result = await createWithPhotos(photoDeps(c, now), {
+          input: { texts: screenedTexts(body), contacts: body.contacts },
+          photos,
+          save: (moderation) =>
+            repo.insert(me.id, fields, moderation, now, expiresAtFor(limits.lostFound.expiry, now)),
+          discard: (id) => repo.discard(id),
+        });
         if (!result.ok) return blocked(c, result);
         if (result.outcome.status === "published" && body.type === "found") {
           await announceFound(db, result.id, { now, push: pushSenderFromEnv(c.env) });
@@ -320,20 +298,17 @@ export function lostFoundRoutesFor(deps: { model?: ModelStep } = {}) {
           (before ?? null) !== fields.verificationDetail;
         const entries: PhotoEntry[] = form.entries;
 
-        const result = await editWithPhotos(
-          photoDeps(c, needsHold(body.category, entries.length), now),
-          {
-            postId: id,
-            entries,
-            textChanged,
-            input: { texts: screenedTexts(body), contacts: body.contacts },
-            save: async (moderation) => {
-              if (!(await repo.update(id, me.id, fields, moderation, now))) {
-                throw new Error("lost_found edit lost a race");
-              }
-            },
+        const result = await editWithPhotos(photoDeps(c, now), {
+          postId: id,
+          entries,
+          textChanged,
+          input: { texts: screenedTexts(body), contacts: body.contacts },
+          save: async (moderation) => {
+            if (!(await repo.update(id, me.id, fields, moderation, now))) {
+              throw new Error("lost_found edit lost a race");
+            }
           },
-        );
+        });
         if (!result.ok) {
           if ("reason" in result && result.reason === "unknown_photo") {
             return c.json(

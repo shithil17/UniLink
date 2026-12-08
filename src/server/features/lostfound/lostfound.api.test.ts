@@ -1,5 +1,4 @@
 import { env } from "cloudflare:workers";
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { dhakaToday } from "../../../shared/calendar";
 import type {
@@ -8,16 +7,13 @@ import type {
   LostFoundSummary,
 } from "../../../shared/schemas/lostFound";
 import { makeWebp } from "../../../shared/webp.fixture";
-import { FakeModelStep } from "../../adapters/modelStep";
 import { app } from "../../app";
 import { cronJobs, runCronJobs } from "../../cron";
 import { getDb } from "../../db/client";
 import { limits } from "../../limits";
-import { SESSION_COOKIE, sessionLoader } from "../../middleware/session";
-import type { AppEnv } from "../../middleware/types";
+import { SESSION_COOKIE } from "../../middleware/session";
 import { moderatedPostTypes } from "../../moderation/postTypes";
 import { createTestSession, createTestUser } from "../../test/factories";
-import { lostFoundRoutesFor } from "./routes";
 
 const db = () => getDb(env.DB);
 const HOUR = 60 * 60 * 1000;
@@ -35,19 +31,6 @@ const headers = (token: string | null, json = false) => ({
   ...(json ? { "content-type": "application/json" } : {}),
   ...(token ? { cookie: `${SESSION_COOKIE}=${token}` } : {}),
 });
-
-const approving = new FakeModelStep(async () => ({
-  verdict: "approve",
-  category: "fine",
-  confidence: null,
-  scores: {},
-}));
-
-/** The real routes under a model that approves everything, so only the lost-and-found rules decide. */
-const approvingApp = new Hono<AppEnv>()
-  .basePath("/api")
-  .use(sessionLoader)
-  .route("/lostfound", lostFoundRoutesFor({ model: approving }));
 
 type Target = {
   request: (path: string, init: RequestInit, env: Env) => Response | Promise<Response>;
@@ -133,6 +116,17 @@ const notices = async (userId: number) =>
   ).results;
 const objects = async () => (await env.POST_PHOTOS.list()).objects.map((o) => o.key);
 const photoRows = () => count("post_photos");
+/** What the third report does to a post, without filing the reports. */
+const hide = (id: number) =>
+  env.DB.prepare("UPDATE lost_found_posts SET status = 'pending_review' WHERE id = ?")
+    .bind(id)
+    .run();
+const reportPost = (who: Person, id: number) =>
+  call("POST", "/api/reports", who.token, {
+    targetType: "lost_found",
+    targetId: id,
+    reason: "Looks wrong",
+  });
 const age = (id: number, ms: number) =>
   env.DB.prepare("UPDATE lost_found_posts SET created_at = created_at - ? WHERE id = ?")
     .bind(ms, id)
@@ -223,42 +217,31 @@ describe("screening: student IDs and card numbers", () => {
 });
 
 describe("photos on an ID or card post", () => {
-  it("holds it for a moderator even when the model approves, and publishes other photo posts", async () => {
-    const held = await create(author, { category: "id_or_card" }, [webp()], approvingApp);
-    expect(held.res.status).toBe(201);
-    expect(held.body.status).toBe("pending_review");
-    expect(approving.calls.length).toBe(0);
-
-    const plain = await create(author, { category: "wallet" }, [webp()], approvingApp);
-    expect(plain.body.status).toBe("published");
-    expect(approving.calls.length).toBe(1);
-
-    // Without photos an ID or card post follows the model.
-    const noPhoto = await create(author, { category: "id_or_card" }, [], approvingApp);
+  it("publishes at once, like any other clean photo post", async () => {
+    const withPhoto = await create(author, { category: "id_or_card" }, [webp()]);
+    expect(withPhoto.res.status).toBe(201);
+    expect(withPhoto.body.status).toBe("published");
+    const noPhoto = await create(author, { category: "id_or_card" });
     expect(noPhoto.body.status).toBe("published");
   });
 
-  it("holds an edit that adds a photo to an ID or card post", async () => {
-    const created = await create(author, { category: "id_or_card" }, [], approvingApp);
-    expect(created.body.status).toBe("published");
+  it("keeps an edit that adds a photo published", async () => {
+    const created = await create(author, { category: "id_or_card" });
     const res = await sendForm(
-      approvingApp,
+      app,
       "PATCH",
       `${BASE}/${created.body.id}`,
       author.token,
       post({ category: "id_or_card" }),
       [webp()],
     );
-    expect((await res.json<LostFoundDetail>()).status).toBe("pending_review");
+    expect((await res.json<LostFoundDetail>()).status).toBe("published");
   });
 
-  it("still rejects a number in the text before the hold", async () => {
-    const { body } = await create(
-      author,
-      { category: "id_or_card", title: "ID 2212345042" },
-      [webp()],
-      approvingApp,
-    );
+  it("still rejects a number in the text", async () => {
+    const { body } = await create(author, { category: "id_or_card", title: "ID 2212345042" }, [
+      webp(),
+    ]);
     expect(body.status).toBe("rejected");
   });
 });
@@ -366,12 +349,8 @@ describe("the feed", () => {
     const expired = await createOk(author, { title: "Expired" });
     const resolved = await createOk(author, { title: "Resolved" });
     const deleted = await createOk(author, { title: "Deleted" });
-    const held = await create(
-      author,
-      { category: "id_or_card", title: "Held" },
-      [webp()],
-      approvingApp,
-    );
+    const held = await create(author, { title: "Held" }, [webp()]);
+    await hide(held.body.id);
     await env.DB.prepare("UPDATE lost_found_posts SET expires_at = ? WHERE id = ?")
       .bind(Date.now() - 1, expired.id)
       .run();
@@ -405,12 +384,9 @@ describe("the feed", () => {
   });
 
   it("shows the cover (first photo) of each post", async () => {
-    const created = await create(author, {}, [webp(), webp()], approvingApp);
-    expect(created.body.photos).toHaveLength(2);
-    // The real app's stub holds a post with photos, so a mod approves it first.
     const held = await createOk(author, {}, [webp(), webp()]);
-    expect(held.status).toBe("pending_review");
-    await call("POST", `/api/mod/posts/lost_found/${held.id}/approve`, mod.token, {});
+    expect(held.status).toBe("published");
+    expect(held.photos).toHaveLength(2);
     const feed = await (await call("GET", BASE, other.token)).json<{ items: LostFoundSummary[] }>();
     const item = feed.items.find((i) => i.id === held.id);
     expect(item?.cover?.key).toBe(held.photos[0].key);
@@ -689,7 +665,8 @@ describe("report, removal and reversal", () => {
   });
 
   it("cannot report a held post that is not yours", async () => {
-    const held = await create(author, { category: "id_or_card" }, [webp()], approvingApp);
+    const held = await create(author, {}, [webp()]);
+    await hide(held.body.id);
     const res = await call("POST", "/api/reports", other.token, {
       targetType: "lost_found",
       targetId: held.body.id,
@@ -720,8 +697,8 @@ describe("ask a moderator", () => {
 
 describe("photos for moderators and for other students", () => {
   it("lists a held post's photo keys in the mod queue", async () => {
-    const held = await createOk(author, { category: "id_or_card" }, [webp(), webp()]);
-    expect(held.status).toBe("pending_review");
+    const held = await createOk(author, {}, [webp(), webp()]);
+    await hide(held.id);
     const queue = await (
       await call("GET", "/api/mod/queue", mod.token)
     ).json<{ items: { kind: string; id: number; photos?: string[] }[] }>();
@@ -732,7 +709,6 @@ describe("photos for moderators and for other students", () => {
 
   it("stops serving photos of a resolved post to other students, but not to its poster or a mod", async () => {
     const held = await createOk(author, { category: "wallet" }, [webp()]);
-    await call("POST", `/api/mod/posts/lost_found/${held.id}/approve`, mod.token, {});
     const url = `/api/photos/${held.photos[0].key}`;
     expect((await call("GET", url, other.token)).status).toBe(200);
 
@@ -797,7 +773,7 @@ describe("possible match", () => {
     expect(await notices(matcher.id)).toHaveLength(1);
   });
 
-  it("waits for a mod's approval when the found post is held", async () => {
+  it("announces a found post at create, and a hide then a mod approval does not announce again", async () => {
     const matcher = await person();
     await createOk(matcher, { category: "id_or_card", title: "Lost card" });
     const found = await createOk(
@@ -805,18 +781,21 @@ describe("possible match", () => {
       { type: "found", category: "id_or_card", title: "Card found" },
       [webp()],
     );
-    expect(found.status).toBe("pending_review");
-    expect(await notices(matcher.id)).toEqual([]);
+    expect(found.status).toBe("published");
+    const told = async () =>
+      (await notices(matcher.id)).filter((n) => n.type === "lost_found_possible_match");
+    expect(await told()).toHaveLength(1);
 
+    await hide(found.id);
     expect(
       (await call("POST", `/api/mod/posts/lost_found/${found.id}/approve`, mod.token, {})).status,
     ).toBe(200);
-    expect((await notices(matcher.id)).map((n) => n.type)).toEqual(["lost_found_possible_match"]);
+    expect(await told()).toHaveLength(1);
     // The poster only gets the approval, not a match notice.
     expect((await notices(author.id)).map((n) => n.type)).toEqual(["post_approved"]);
   });
 
-  it("notifies once when a found post is approved, edited back into review and approved again", async () => {
+  it("does not announce again when a published found post is edited", async () => {
     const matcher = await person();
     await createOk(matcher, { category: "id_or_card", title: "Lost card" });
     const found = await createOk(
@@ -824,9 +803,6 @@ describe("possible match", () => {
       { type: "found", category: "id_or_card", title: "Card found" },
       [webp()],
     );
-    const approve = () =>
-      call("POST", `/api/mod/posts/lost_found/${found.id}/approve`, mod.token, {});
-    expect((await approve()).status).toBe(200);
     const edit = await sendForm(
       app,
       "PATCH",
@@ -835,8 +811,7 @@ describe("possible match", () => {
       post({ type: "found", category: "id_or_card", title: "Card found again" }),
       [found.photos[0].key, webp()],
     );
-    expect((await edit.json<LostFoundDetail>()).status).toBe("pending_review");
-    expect((await approve()).status).toBe(200);
+    expect((await edit.json<LostFoundDetail>()).status).toBe("published");
     const told = (await notices(matcher.id)).filter((n) => n.type === "lost_found_possible_match");
     expect(told).toHaveLength(1);
   });
@@ -850,5 +825,72 @@ describe("possible match", () => {
     await createOk(author, { type: "found", category: "phone" });
     const told = await Promise.all(owners.map(async (o) => (await notices(o.id)).length));
     expect(told).toEqual([1, 1, 1]);
+  });
+});
+
+describe("review on report", () => {
+  const hiddenFrom = async (who: Person, id: number) =>
+    (await call("GET", `${BASE}/${id}`, who.token)).status === 404;
+
+  async function reportedBy(count: number, post: { id: number }) {
+    for (let i = 0; i < count; i++) {
+      expect((await reportPost(await person(), post.id)).status).toBe(201);
+    }
+  }
+
+  it("keeps a post visible after 2 reports from different users", async () => {
+    const created = await createOk(author, {}, [webp()]);
+    await reportedBy(2, created);
+    expect((await rowOf(created.id))?.status).toBe("published");
+    expect(await hiddenFrom(other, created.id)).toBe(false);
+  });
+
+  it("hides it on the 3rd different reporter, with an audit row and a notice to the author", async () => {
+    const created = await createOk(author, {}, [webp()]);
+    await reportedBy(3, created);
+    expect((await rowOf(created.id))?.status).toBe("pending_review");
+    expect(await hiddenFrom(other, created.id)).toBe(true);
+    expect((await call("GET", `${BASE}/${created.id}`, author.token)).status).toBe(200);
+
+    const row = await one<{ actor: string; target_id: string }>(
+      "SELECT actor, target_id FROM audit_log WHERE action = 'auto_hide_post'",
+    );
+    expect(row).toEqual({ actor: "system", target_id: String(created.id) });
+    expect((await notices(author.id)).map((n) => n.type)).toEqual(["post_hidden"]);
+    // Its photos stop being served to other students too.
+    const url = `/api/photos/${created.photos[0].key}`;
+    expect((await call("GET", url, other.token)).status).toBe(404);
+    expect((await call("GET", url, author.token)).status).toBe(200);
+    expect((await call("GET", url, mod.token)).status).toBe(200);
+  });
+
+  it("does not count one user's repeated reports more than once", async () => {
+    const created = await createOk(author);
+    const reporter = await person();
+    expect((await reportPost(reporter, created.id)).status).toBe(201);
+    expect((await reportPost(reporter, created.id)).status).toBe(409);
+    await env.DB.prepare("UPDATE reports SET status = 'dismissed'").run();
+    expect((await reportPost(reporter, created.id)).status).toBe(201);
+    await reportedBy(1, created);
+    expect((await rowOf(created.id))?.status).toBe("published");
+  });
+
+  it("is brought back by a mod's approval, which closes the reports and announces nothing twice", async () => {
+    const created = await createOk(author);
+    await reportedBy(3, created);
+    const res = await call(
+      "POST",
+      `/api/mod/posts/lost_found/${created.id}/approve`,
+      mod.token,
+      {},
+    );
+    expect(res.status).toBe(200);
+    expect((await rowOf(created.id))?.status).toBe("published");
+    expect(await hiddenFrom(other, created.id)).toBe(false);
+    const open = await one<{ n: number }>("SELECT count(*) n FROM reports WHERE status = 'open'");
+    expect(open?.n).toBe(0);
+    // One more report starts a fresh count instead of hiding it again.
+    await reportedBy(1, created);
+    expect((await rowOf(created.id))?.status).toBe("published");
   });
 });

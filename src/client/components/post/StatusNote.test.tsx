@@ -11,9 +11,9 @@ describe("StatusNote", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("says a held post is waiting for a moderator", () => {
+  it("says a held post is hidden while a moderator looks", () => {
     render(<StatusNote status="pending_review" what="ride" />);
-    expect(screen.getByText(/Waiting for a moderator/)).toBeTruthy();
+    expect(screen.getByText(/Hidden while a moderator looks at it/)).toBeTruthy();
   });
 
   it("shows the rejection reason and asks a moderator to look on request", () => {

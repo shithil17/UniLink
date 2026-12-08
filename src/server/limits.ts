@@ -139,6 +139,12 @@ export const limits = {
   pushTest: { limit: 10, windowMs: HOUR },
   // ceiling: a student reports a handful of things a day; this stops a loop from flooding the queue. Revisit if mods say honest reporters are blocked.
   reportCreate: { limit: 10, windowMs: HOUR },
+  autoHide: {
+    // ceiling: three students agreeing is a strong signal and one or two angry reporters cannot silence a post alone, while a bad post is gone from the feed before many have seen it. Revisit if mods see many wrongly hidden posts (raise it) or bad posts stay up too long (lower it).
+    reportThreshold: 3,
+    // ceiling: the queue shows a held post's first reports so a mod sees why it was hidden without a long page. Revisit if mods want to read every reason.
+    queueReportsPerPost: 10,
+  },
   // ceiling: a student opens a handful of posts' contacts a day while looking for a ride, an item or a buy; this stops a scraper collecting every contact. Revisit if honest students are blocked.
   contactReveal: { limit: 30, windowMs: HOUR },
   // ceiling: long enough for a mod to see a post's author delete and for a reporter to file a report before the evidence is gone, short enough that deleted rows do not pile up. Revisit if reports arrive later than this.

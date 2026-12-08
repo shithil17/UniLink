@@ -2,6 +2,7 @@ import { z } from "zod";
 import { reasonCategory } from "../../../shared/schemas/common";
 import { ruleName, type ModQueueItem, type ModQueuePost } from "../../../shared/schemas/moderation";
 import type { Db } from "../../db/client";
+import { limits } from "../../limits";
 import { redactText } from "../../moderation/rules";
 import { moderatedPostTypes, type ModeratedPostTypes } from "../../moderation/postTypes";
 import { moderatedPostsRepo } from "../../repos/moderatedPosts";
@@ -26,6 +27,11 @@ function postSource(db: Db, targetType: string, postTypes: ModeratedPostTypes): 
     count: () => repo.heldCount(),
     async load(afterId, limit) {
       const held = await repo.heldPage(afterId, limit);
+      const reported = await reportsRepo(db).openSummaryFor(
+        targetType,
+        held.map((p) => String(p.id)),
+        limits.autoHide.queueReportsPerPost,
+      );
       return Promise.all(
         held.map(async (p) => {
           let flags: z.infer<typeof flagList> = [];
@@ -50,6 +56,8 @@ function postSource(db: Db, targetType: string, postTypes: ModeratedPostTypes): 
               flags,
               model: p.model,
               appealed: p.appealedAt !== null,
+              reportCount: reported.get(String(p.id))?.count ?? 0,
+              reportReasons: reported.get(String(p.id))?.reasons ?? [],
             } satisfies ModQueuePost,
           };
         }),

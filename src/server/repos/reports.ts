@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, lt } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { reports, users } from "../db/schema";
 
@@ -66,6 +66,56 @@ export function reportsRepo(db: Db) {
         .limit(limit)
         .all();
       return rows.map((r) => ({ ...r.report, reporter: r.reporter }));
+    },
+    /**
+     * How many different users have an open report on one target. A reporter counts once, however
+     * many reports they filed. Reads only the target's rows through `reports_target_idx`.
+     */
+    async countOpenReporters(targetType: string, targetId: string): Promise<number> {
+      const row = await db
+        .select({ n: countDistinct(reports.reporterId) })
+        .from(reports)
+        .where(
+          and(
+            eq(reports.targetType, targetType),
+            eq(reports.targetId, targetId),
+            eq(reports.status, "open"),
+          ),
+        )
+        .get();
+      return row?.n ?? 0;
+    },
+    /**
+     * The open reports on a page of posts of one type, for the review queue: each post's report
+     * count and first reasons. One query through `reports_target_idx`, at most `perPost` rows each.
+     */
+    async openSummaryFor(
+      targetType: string,
+      targetIds: string[],
+      perPost: number,
+    ): Promise<Map<string, { count: number; reasons: string[] }>> {
+      const summary = new Map<string, { count: number; reasons: string[] }>();
+      if (targetIds.length === 0) return summary;
+      const rows = await db
+        .select({ targetId: reports.targetId, reason: reports.reason })
+        .from(reports)
+        .where(
+          and(
+            eq(reports.targetType, targetType),
+            inArray(reports.targetId, targetIds),
+            eq(reports.status, "open"),
+          ),
+        )
+        .orderBy(asc(reports.id))
+        .limit(targetIds.length * perPost)
+        .all();
+      for (const r of rows) {
+        const entry = summary.get(r.targetId) ?? { count: 0, reasons: [] };
+        entry.count += 1;
+        entry.reasons.push(r.reason);
+        summary.set(r.targetId, entry);
+      }
+      return summary;
     },
     /** How many reports are open. Counts the (status, id) index. */
     async countOpen(): Promise<number> {

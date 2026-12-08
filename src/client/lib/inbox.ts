@@ -32,6 +32,7 @@ export { notificationCopy, type NotificationCopy } from "../../shared/notificati
 export const NOTIFICATION_HUE: Record<NotificationType, Hue> = {
   post_approved: "mint",
   post_rejected: "rose",
+  post_hidden: "butter",
   resource_requested: "sky",
   resource_submitted: "lilac",
   resource_accepted: "mint",
@@ -108,7 +109,7 @@ export function notificationTarget(
   }
   // A moderator's decision on a held post opens where that post lives. The id is never used as a
   // request id: a link's id is a submission id.
-  if (type === "post_approved" || type === "post_rejected") {
+  if (type === "post_approved" || type === "post_rejected" || type === "post_hidden") {
     const kind = removedContentKind.safeParse(payload?.targetType);
     if (kind.success && kind.data === "lost_found") {
       // The author can open their own post whatever its status, so the decision opens the post itself.

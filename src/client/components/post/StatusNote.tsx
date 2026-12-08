@@ -38,7 +38,7 @@ export function StatusNote({
       <div className="min-w-0 flex-1">
         <p className="break-words">
           {held
-            ? `Waiting for a moderator. Your ${what} is shown to others once it is approved.`
+            ? `Hidden while a moderator looks at it. Your ${what} is shown to others again once it is approved.`
             : `A moderator didn't approve this ${what}.${reason ? ` ${reason}` : ""}`}
         </p>
         {!held && onAskModerator ? (

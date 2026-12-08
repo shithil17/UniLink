@@ -5,6 +5,8 @@ import { id, instant, page } from "./common";
 export const notificationType = z.enum([
   "post_approved",
   "post_rejected",
+  // Reports hid the user's post until a moderator looks at it. The payload is `{ targetType, targetId }`.
+  "post_hidden",
   "resource_requested",
   "resource_submitted",
   "resource_accepted",

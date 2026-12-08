@@ -73,16 +73,31 @@ export function PostRow({
         </ul>
       ) : null}
       <div className="space-y-2">
-        <p className="text-[13px] text-soft">
-          {categoryLabel(post.category)}
-          {confidence ? (
-            <>
-              {" "}
-              <span className="tabular-nums">· {confidence} sure</span>
-            </>
-          ) : null}
-          {post.model ? <> · {post.model}</> : null}
-        </p>
+        {post.reportCount > 0 ? (
+          <div className="space-y-1">
+            <p className="text-[13px] font-semibold text-ink">
+              Hidden after {post.reportCount} {post.reportCount === 1 ? "report" : "reports"}
+            </p>
+            <ul className="space-y-0.5 text-[13px] text-soft" aria-label="Report reasons">
+              {post.reportReasons.map((reason, i) => (
+                <li key={i} className="break-words">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {post.category !== "fine" || confidence ? (
+          <p className="text-[13px] text-soft">
+            {post.category !== "fine" ? categoryLabel(post.category) : "Screening"}
+            {confidence ? (
+              <>
+                {" "}
+                <span className="tabular-nums">· {confidence} sure</span>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         {post.flags.length > 0 ? (
           <ul className="flex flex-wrap gap-1.5" aria-label="Rules that matched">
             {post.flags.map((flag) => (

@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
-import { FakeModelStep } from "../adapters/modelStep";
 import { app } from "../app";
 import { getDb } from "../db/client";
 import { moderationColumns, moderationConstraints } from "../db/moderationColumns";
@@ -90,7 +89,7 @@ const noEnv = {};
 function create(
   user: Student,
   title: string,
-  opts: { env?: { SCREEN_FORCE_REVIEW?: string }; now?: number; model?: FakeModelStep } = {},
+  opts: { env?: { SCREEN_FORCE_REVIEW?: string }; now?: number } = {},
 ) {
   return submitPost(
     db(),
@@ -108,7 +107,7 @@ function create(
         return row.id;
       },
     },
-    { now: opts.now, model: opts.model },
+    { now: opts.now },
   );
 }
 
@@ -182,6 +181,8 @@ describe("a held post", () => {
         flags: [],
         model: null,
         appealed: false,
+        reportCount: 0,
+        reportReasons: [],
       },
     ]);
   });
@@ -221,16 +222,18 @@ describe("a held post", () => {
     expect(json).toContain("student_id");
   });
 
-  it("shows the rule flags and model category of an automatic hold", async () => {
-    const model = new FakeModelStep(async () => ({
-      verdict: "review",
-      category: "scam_or_spam",
-      confidence: 0.64,
-      scores: {},
-    }));
-    await create(author, "Great deal, message me", { model });
+  it("shows how many reports a held post has and why, oldest first", async () => {
+    const created = await create(author, "Great deal, message me", { env: holdAll });
+    const id = created.ok ? created.id : 0;
+    for (const [n, reason] of ["spam", "scam"].entries()) {
+      await env.DB.prepare(
+        "INSERT INTO reports (target_type, target_id, reporter_id, reason, created_at) VALUES ('test_post', ?, ?, ?, ?)",
+      )
+        .bind(String(id), n === 0 ? other.id : mod.id, reason, 1000 + n)
+        .run();
+    }
     const [item] = (await modQueue(db(), { cursor: undefined, size: 20 }, { postTypes }))!.items;
-    expect(item).toMatchObject({ category: "scam_or_spam", confidence: 0.64, flags: [] });
+    expect(item).toMatchObject({ reportCount: 2, reportReasons: ["spam", "scam"] });
   });
 });
 
@@ -321,7 +324,7 @@ describe("a mod's decision", () => {
 });
 
 describe("the shared create and edit helper", () => {
-  it("publishes a clean post with the stub model and logs the automatic decision", async () => {
+  it("publishes a clean post and logs the automatic decision", async () => {
     const created = await create(author, "Lost my umbrella near the library");
     expect(created.ok && created.outcome.status).toBe("published");
     const rows = await auditRows();

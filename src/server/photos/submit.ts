@@ -1,6 +1,5 @@
 import type { Db } from "../db/client";
 import { limits } from "../limits";
-import type { ModelStep } from "../adapters/modelStep";
 import { rateLimit } from "../middleware/rateLimit";
 import type { SessionUser } from "../middleware/types";
 import { submitPost, type SubmitResult } from "../moderation/submit";
@@ -14,7 +13,7 @@ import { deleteObjects, getObjectBytes, newPhotoKey, putObjects, type PhotoObjec
  * Photo writes for every post type. Order matters: the objects are written to R2 first, then the post
  * and photo rows go to D1; if the D1 write fails the request deletes the objects it wrote. Photos a
  * request removes are deleted from R2 only after the D1 update. Photos go through `screen()` with the
- * text, so (without Clef) a post with photos is held for a moderator.
+ * text (the image rules); a clean post with photos is published at once.
  *
  * ceiling: a Worker killed between the R2 write and the D1 write leaves an orphan object. The key
  * prefix (`<target_type>/`) makes a later sweep possible. Revisit if the bucket size drifts from the
@@ -29,7 +28,6 @@ export type PhotoDeps = {
   env: { SCREEN_FORCE_REVIEW?: string };
   user: Pick<SessionUser, "id" | "createdAt">;
   targetType: string;
-  model?: ModelStep;
   now?: number;
 };
 
@@ -123,7 +121,7 @@ export async function createWithPhotos(
         }
       },
     },
-    { model: deps.model, now },
+    { now },
   );
 }
 
@@ -225,7 +223,7 @@ export async function editWithPhotos(deps: PhotoDeps, args: EditArgs): Promise<E
         }
       },
     },
-    { model: deps.model, now },
+    { now },
   );
   if (!result.ok) return result;
 
