@@ -6,6 +6,7 @@ import {
   USER_SEARCH_MIN_LENGTH,
 } from "../shared/schemas/moderation.ts";
 import { TARGET_CGPA_MAX, TARGET_CGPA_MIN } from "../shared/schemas/attempts.ts";
+import { CGPA_TARGET_DEFAULT, CGPA_TARGET_MAX, CGPA_TARGET_MIN } from "../shared/schemas/cgpa.ts";
 import {
   FACULTY_DESIGNATION_MAX_LENGTH,
   FACULTY_INITIALS_MAX_LENGTH,
@@ -104,6 +105,8 @@ export const limits = {
   plannerRowsShown: PLANNER_ROWS_SHOWN,
   // ceiling: the NSU scale tops out at 4.00, so a target above it can never be met and one at or below 0 means nothing. Defined in shared code for the client form. Revisit if NSU changes its scale.
   targetCgpa: { min: TARGET_CGPA_MIN, max: TARGET_CGPA_MAX },
+  // ceiling: the CGPA page's own goal, kept apart from the course map planner's target. The page's slider covers 2.00 to 4.00, a goal below 2.00 is not useful, and it opens at 3.50 until the student picks one. Defined in shared code for the client form. Revisit if NSU changes its scale or probation line.
+  cgpaPageTarget: { min: CGPA_TARGET_MIN, max: CGPA_TARGET_MAX, default: CGPA_TARGET_DEFAULT },
   // ceiling: bounds D1 rows per user and term; a term is five or six courses, each a lecture and sometimes a lab. Revisit if students report hitting it.
   routineEntriesMax: 40,
   // ceiling: a term is entered in one sitting, a few dozen writes; this stops a loop from churning rows. Revisit if students report hitting it.
