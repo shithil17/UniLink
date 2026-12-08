@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ListIcon, PackageSearchIcon, PlusIcon } from "lucide-react";
 import { FeedFilters } from "@/components/lostfound/FeedFilters";
-import { PostRow } from "@/components/lostfound/PostRow";
+import { PostRow, PostRowSkeleton } from "@/components/lostfound/PostRow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBlock } from "@/components/ui/error-block";
@@ -57,7 +57,7 @@ function LostFoundFeed() {
       <FeedFilters search={search} onChange={change} />
 
       {list.isPending ? (
-        <SkeletonRows rows={4} label="Loading posts" />
+        <SkeletonRows rows={4} row={<PostRowSkeleton />} label="Loading posts" />
       ) : list.isError ? (
         <ErrorBlock
           title="Posts didn't load"

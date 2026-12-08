@@ -6,6 +6,7 @@ import { OptionSelect } from "@/components/courses/OptionSelect";
 import { ContactInput } from "@/components/post/ContactInput";
 import { PhotoPicker } from "@/components/post/PhotoPicker";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { DateField } from "@/components/ui/date-field";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,7 @@ import type { FormPhoto } from "@/lib/photoForm";
 import { toastPostFailure } from "@/lib/resources";
 import { toast } from "@/lib/toast";
 import { dhakaToday } from "../../../shared/calendar";
+import { PLACE_QUICK_PICKS } from "../../../shared/places";
 import {
   LOST_FOUND_DESCRIPTION_MAX_LENGTH,
   LOST_FOUND_PLACE_MAX_LENGTH,
@@ -80,6 +82,7 @@ export function LostFoundForm({
   const { errors } = form.formState;
   const type = useWatch({ control: form.control, name: "type" });
   const category = useWatch({ control: form.control, name: "category" });
+  const place = useWatch({ control: form.control, name: "place" }) ?? "";
   const description = useWatch({ control: form.control, name: "description" }) ?? "";
 
   const submit = form.handleSubmit((values) => {
@@ -105,7 +108,7 @@ export function LostFoundForm({
     <FormProvider {...form}>
       <form onSubmit={submit} noValidate>
         <FieldGroup>
-          <p className="flex items-start gap-2 text-[13px] leading-[1.4] text-soft">
+          <p className="flex items-start gap-2 rounded-row bg-tint p-3 text-[13px] leading-[1.4] text-soft">
             <InfoIcon
               aria-hidden
               strokeWidth={1.75}
@@ -198,6 +201,24 @@ export function LostFoundForm({
               aria-invalid={Boolean(errors.place)}
               {...form.register("place")}
             />
+            <div
+              role="group"
+              aria-label="Quick picks for the place"
+              className="-m-1 flex gap-2 overflow-x-auto p-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden"
+            >
+              {PLACE_QUICK_PICKS.map((pick) => (
+                <Chip
+                  key={pick}
+                  className="shrink-0"
+                  pressed={place.trim().toLowerCase() === pick.toLowerCase()}
+                  onClick={() =>
+                    form.setValue("place", pick, { shouldDirty: true, shouldValidate: true })
+                  }
+                >
+                  {pick}
+                </Chip>
+              ))}
+            </div>
             <FieldError errors={[errors.place]} />
           </Field>
           <Field data-invalid={Boolean(errors.date)}>
@@ -240,11 +261,11 @@ export function LostFoundForm({
             </p>
           </PhotoPicker>
           <p className="text-[13px] leading-[1.4] text-soft">{LOST_PROPERTY_NOTE}</p>
-          <div className="flex flex-col gap-2">
-            <Button type="submit" loading={save.isPending}>
+          <div className="flex flex-col gap-2 border-t border-line pt-5 md:flex-row-reverse">
+            <Button type="submit" className="md:min-w-40" loading={save.isPending}>
               {editing ? "Save changes" : "Post"}
             </Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
+            <Button type="button" variant="ghost" onClick={onCancel}>
               Cancel
             </Button>
           </div>

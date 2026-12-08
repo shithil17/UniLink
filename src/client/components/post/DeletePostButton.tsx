@@ -26,6 +26,7 @@ export function DeletePostButton({
       <Button
         variant="ghost"
         size="sm"
+        className="text-danger hover:bg-danger-soft active:bg-danger-soft"
         onClick={() =>
           ask({
             title: `Delete this ${what}`,

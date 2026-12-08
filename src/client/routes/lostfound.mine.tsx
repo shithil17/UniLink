@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { PackageSearchIcon } from "lucide-react";
-import { PostRow } from "@/components/lostfound/PostRow";
+import { PostRow, PostRowSkeleton } from "@/components/lostfound/PostRow";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -46,7 +46,7 @@ function MyPosts() {
       </header>
 
       {list.isPending ? (
-        <SkeletonRows rows={3} label="Loading your posts" />
+        <SkeletonRows rows={3} row={<PostRowSkeleton />} label="Loading your posts" />
       ) : list.isError ? (
         <ErrorBlock
           title="Your posts didn't load"

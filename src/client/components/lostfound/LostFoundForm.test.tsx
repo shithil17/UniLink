@@ -82,4 +82,19 @@ describe("LostFoundForm", () => {
       screen.getByRole("radiogroup", { name: "What happened" }).getAttribute("aria-disabled"),
     ).toBe("true");
   });
+
+  it("fills the place from a quick pick, marks it, and still takes typed text", () => {
+    setup();
+    const place = screen.getByLabelText("Place") as HTMLInputElement;
+    const library = screen.getByRole("button", { name: "Library" });
+    expect(library.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(library);
+    expect(place.value).toBe("Library");
+    expect(library.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Gate 8" }));
+    expect(place.value).toBe("Gate 8");
+    expect(library.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.change(place, { target: { value: "Behind the gym" } });
+    expect(place.value).toBe("Behind the gym");
+  });
 });
