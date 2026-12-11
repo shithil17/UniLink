@@ -119,6 +119,119 @@ describe("URLs", () => {
   });
 });
 
+/** A number of `prefix.length + 1` digits that passes the card checksum. */
+function luhnNumber(prefix: string): string {
+  for (let d = 0; d < 10; d++) if (passesLuhn(prefix + d)) return prefix + d;
+  throw new Error("unreachable");
+}
+
+describe("trusted and passing links", () => {
+  const cardLike = luhnNumber("10009876543210"); // 15 digits
+  const cardLike2 = luhnNumber("612345678901234"); // 16 digits
+  const idLike = "2212345042";
+
+  it("has real checksum-valid ids to test with", () => {
+    expect(passesLuhn(cardLike)).toBe(true);
+    expect(passesLuhn(cardLike2)).toBe(true);
+  });
+
+  it("passes NSU, Meet, Drive and Forms links", () => {
+    for (const text of [
+      "https://www.northsouth.edu/academic/schedule-2024.pdf",
+      "join https://meet.google.com/abc-defg-hij",
+      "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view?usp=sharing",
+      "https://docs.google.com/forms/d/e/1FAIpQLSd0123456789/viewform",
+    ]) {
+      expect(rulesOf([text]), text).toEqual([]);
+    }
+  });
+
+  it("passes every Facebook link shape, even with ids that look like a card or a student ID", () => {
+    for (const id of [cardLike, cardLike2, idLike]) {
+      for (const text of [
+        `https://www.facebook.com/groups/123/posts/${id}/`,
+        `https://www.facebook.com/permalink.php?story_fbid=${id}&id=${cardLike}`,
+        `https://www.facebook.com/photo?fbid=${id}&set=a.${cardLike2}`,
+        `https://www.facebook.com/share/p/${id}/`,
+        `https://fb.watch/${id}/`,
+        `https://m.facebook.com/story.php?story_fbid=${id}&id=${idLike}`,
+        `see facebook.com/groups/nsu/posts/${id}`,
+      ]) {
+        const result = runRules({ texts: [text] });
+        expect(result.flags, text).toEqual([]);
+        expect(result.redactedText, text).toBe(text);
+      }
+    }
+  });
+
+  it("passes Google Maps long links and both short forms", () => {
+    for (const text of [
+      "https://www.google.com/maps/place/NSU/@23.8151,90.4254,17z/data=!3m1!4b1!4m6!3m5!1s0x3755c64d5:0x1234567890123456!8m2!3d23.815!4d90.4254",
+      "https://www.google.com.bd/maps/@23.8151,90.4254,15z",
+      "https://maps.google.com/?q=23.8151,90.4254",
+      "https://maps.app.goo.gl/AbCdEf123",
+      "https://goo.gl/maps/AbCdEf123",
+    ]) {
+      expect(rulesOf([text]), text).toEqual([]);
+    }
+  });
+
+  it("lets a checksum-valid number in an untrusted passing link through", () => {
+    expect(rulesOf([`https://example-site.com/item/${cardLike}`])).toEqual([]);
+  });
+
+  it("still refuses a student ID in an untrusted link, and look-alike hosts", () => {
+    for (const text of [
+      `https://example-site.com/u/${idLike}`,
+      `https://facebook.com.evil.net/${idLike}`,
+      `https://notfacebook.com/${idLike}`,
+      `https://google.com.evil.net/maps/${idLike}`,
+      `https://maps.google.evil.net/${idLike}`,
+    ]) {
+      expect(rulesOf([text]), text).toEqual(["student_id"]);
+    }
+  });
+
+  it("still refuses a card or student ID outside a link, even right after a Facebook link", () => {
+    expect(rulesOf([`https://fb.watch/1/ ${idLike}`])).toEqual(["student_id"]);
+    expect(rulesOf([`https://fb.watch/1/ ${cardLike}`])).toEqual(["card_number"]);
+    expect(rulesOf([`${cardLike} https://fb.watch/1/`])).toEqual(["card_number"]);
+    expect(rulesOf([`https://fb.watch/1/ 2212 345 042`])).toEqual(["student_id"]);
+    expect(rulesOf([`${cardLike}`])).toEqual(["card_number"]);
+  });
+
+  it("does not let digits either side of a link merge into one run", () => {
+    expect(rulesOf([`221 https://fb.watch/1/ 2345042`])).toEqual([]);
+  });
+
+  it("blanks an ID outside a link in the snapshot but keeps a trusted link whole", () => {
+    const link = `https://www.facebook.com/photo?fbid=${idLike}`;
+    const result = runRules({ texts: [`${link} mine is ${idLike}`] });
+    expect(result.redactedText).toBe(`${link} mine is [redacted]`);
+    expect(redactText(`${link} mine is ${idLike}`)).toBe(`${link} mine is [redacted]`);
+  });
+
+  it("refuses another goo.gl link and http, even to Facebook", () => {
+    for (const text of [
+      "https://goo.gl/AbCdEf",
+      "https://goo.gl/mapsx/AbCdEf",
+      "https://goo.gl/maps",
+      "https://x.goo.gl/maps/AbCdEf",
+      `http://facebook.com/groups/1/posts/${idLike}`,
+    ]) {
+      expect(rulesOf([text]), text).toEqual(expect.arrayContaining(["url"]));
+    }
+  });
+
+  it("says which link problem it was on the url flag, without the link", () => {
+    const flag = (text: string) => runRules({ texts: [text] }).flags.find((f) => f.rule === "url");
+    expect(flag("http://example-site.com/x")?.link).toBe("http");
+    expect(flag("https://bit.ly/x")?.link).toBe("shortener");
+    expect(flag("https://192.168.1.1/x")?.link).toBe("invalid");
+    expect(JSON.stringify(flag("https://bit.ly/secret-path"))).not.toContain("secret-path");
+  });
+});
+
 describe("contact format", () => {
   it("accepts well-formed contacts and flags a bad one", () => {
     const ok = { phone: "+8801712345678", whatsapp: "https://wa.me/8801712345678" };

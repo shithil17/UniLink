@@ -27,7 +27,11 @@ const typeLink = (value: string) =>
 
 describe("SubmitForm", () => {
   it.each([
-    ["http://drive.google.com/file/d/1", "plain http", "Use a full https link to a public website"],
+    [
+      "http://drive.google.com/file/d/1",
+      "plain http",
+      "Use the https link. Plain http links aren't allowed",
+    ],
     ["https://192.168.0.1/notes.pdf", "an IP address", "Use a full https link to a public website"],
     [
       "https://bit.ly/abc123",
