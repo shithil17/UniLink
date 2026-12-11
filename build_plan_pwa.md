@@ -1392,7 +1392,7 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 ### Demo run sheet (local only)
 
-1. Only if newer accounts are needed, and by Sunday: `vp run db:pull:staging`. It reads staging, then **deletes the whole local database** and replaces it, so local chat messages and local-only accounts are lost.
+1. Only if newer accounts are needed, and by Sunday: `vp run db:pull:staging`. It reads staging, then **deletes the whole local database** and replaces it, so local chat messages and local-only accounts are lost. Use fresh browser profiles afterwards (or clear the site data): message ids start over, so a last-read id kept by an old browser keeps the unread dot off.
 2. `vp run db:migrate:local`, always after a pull, because staging does not have the chat tables.
 3. `vp dev`, with `CF_REMOTE_BINDINGS` unset.
 4. Log in as two students of the same program in **separate browsers or profiles** (or one normal and one private window). Two normal windows of one browser share a login.
