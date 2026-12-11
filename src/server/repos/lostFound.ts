@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import type { contacts } from "../../shared/schemas/common";
@@ -286,7 +286,7 @@ export function lostFoundRepo(db: Db) {
 
     /**
      * Writes an edit: the fields and the new screening result. The type never changes. False when the
-     * post is not the author's, is deleted, or is no longer open.
+     * post is not the author's, is deleted, is no longer open, or is held for a moderator.
      */
     async update(
       id: number,
@@ -309,7 +309,15 @@ export function lostFoundRepo(db: Db) {
           ...moderation,
         })
         .where(
-          and(eq(t.id, id), eq(t.authorId, authorId), isNull(t.deletedAt), eq(t.state, "open")),
+          and(
+            eq(t.id, id),
+            eq(t.authorId, authorId),
+            isNull(t.deletedAt),
+            eq(t.state, "open"),
+            // A moderator holds it (reports moved it here): an edit must not republish it, even when
+            // the reports landed after the route's own check.
+            ne(t.status, "pending_review"),
+          ),
         )
         .returning({ id: t.id });
       return rows.length > 0;
@@ -331,7 +339,15 @@ export function lostFoundRepo(db: Db) {
           updatedAt: now,
         })
         .where(
-          and(eq(t.id, id), eq(t.authorId, authorId), isNull(t.deletedAt), eq(t.state, "open")),
+          and(
+            eq(t.id, id),
+            eq(t.authorId, authorId),
+            isNull(t.deletedAt),
+            eq(t.state, "open"),
+            // A moderator holds it (reports moved it here): an edit must not republish it, even when
+            // the reports landed after the route's own check.
+            ne(t.status, "pending_review"),
+          ),
         )
         .returning({ id: t.id });
       return rows.length > 0;

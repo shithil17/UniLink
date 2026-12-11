@@ -838,6 +838,66 @@ describe("review on report", () => {
     }
   }
 
+  describe("while a moderator holds it", () => {
+    const edit = (id: number, data: unknown, photos: (Uint8Array | string)[] = []) =>
+      sendForm(app, "PATCH", `${BASE}/${id}`, author.token, data, photos);
+
+    it("refuses an edit with 409 before touching photos, and the hold stays", async () => {
+      const created = await createOk(author, {}, [webp()]);
+      await reportedBy(3, created);
+      const before = await objects();
+      const res = await edit(created.id, post({ title: "Sneaky new title" }), [
+        created.photos[0].key,
+        webp(),
+      ]);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        error: "held_for_review",
+        message: "A moderator is looking at this post. You can edit it after they decide.",
+      });
+      const row = await rowOf(created.id);
+      expect(row?.status).toBe("pending_review");
+      expect(row?.title).toBe("Black wallet");
+      expect(await objects()).toEqual(before);
+      // Resolve and renew do not republish it either.
+      await call("POST", `${BASE}/${created.id}/renew`, author.token);
+      await call("POST", `${BASE}/${created.id}/resolve`, author.token);
+      expect((await rowOf(created.id))?.status).toBe("pending_review");
+    });
+
+    it("refuses a report that lands mid-edit, and deletes the objects it wrote", async () => {
+      const created = await createOk(author, {}, [webp()]);
+      const before = await objects();
+      // The 3rd report arrives after the route's own check and before the update is written.
+      await env.DB.prepare(
+        "CREATE TRIGGER race_hold AFTER INSERT ON rate_limits BEGIN UPDATE lost_found_posts SET status = 'pending_review'; END",
+      ).run();
+      try {
+        const res = await edit(created.id, post({ title: "Raced title" }), [
+          created.photos[0].key,
+          webp(),
+        ]);
+        expect(res.status).toBe(409);
+      } finally {
+        await env.DB.prepare("DROP TRIGGER race_hold").run();
+      }
+      const row = await rowOf(created.id);
+      expect(row?.status).toBe("pending_review");
+      expect(row?.title).toBe("Black wallet");
+      expect(await objects()).toEqual(before);
+      expect(await photoRows()).toBe(1);
+    });
+
+    it("lets the author edit again once a mod approves it", async () => {
+      const created = await createOk(author);
+      await reportedBy(3, created);
+      await env.DB.prepare("UPDATE lost_found_posts SET status = 'published' WHERE id = ?")
+        .bind(created.id)
+        .run();
+      expect((await edit(created.id, post({ title: "Fine now" }))).status).toBe(200);
+    });
+  });
+
   it("keeps a post visible after 2 reports from different users", async () => {
     const created = await createOk(author, {}, [webp()]);
     await reportedBy(2, created);

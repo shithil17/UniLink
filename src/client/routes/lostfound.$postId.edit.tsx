@@ -51,7 +51,9 @@ function EditPost() {
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : !post.mine || !isOpenPost(post, detail.dataUpdatedAt) ? (
+      ) : !post.mine ||
+        !isOpenPost(post, detail.dataUpdatedAt) ||
+        post.status === "pending_review" ? (
         <Navigate to="/lostfound/$postId" params={{ postId: String(id) }} replace />
       ) : (
         <div className="rounded-panel bg-surface p-4 md:rounded-[24px] md:p-5">

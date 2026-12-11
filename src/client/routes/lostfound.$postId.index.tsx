@@ -241,14 +241,22 @@ function PostDetail({ post, now }: { post: LostFoundDetail; now: number }) {
                     <CircleCheckIcon aria-hidden strokeWidth={1.75} />
                     Mark resolved
                   </Button>
-                  <Link
-                    to="/lostfound/$postId/edit"
-                    params={{ postId: String(post.id) }}
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
-                  >
-                    <PencilIcon aria-hidden strokeWidth={1.75} />
-                    Edit
-                  </Link>
+                  {status === "pending_review" ? (
+                    // A moderator is looking at it (the note above says so): an edit would only be refused.
+                    <Button variant="outline" size="sm" disabled>
+                      <PencilIcon aria-hidden strokeWidth={1.75} />
+                      Edit
+                    </Button>
+                  ) : (
+                    <Link
+                      to="/lostfound/$postId/edit"
+                      params={{ postId: String(post.id) }}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      <PencilIcon aria-hidden strokeWidth={1.75} />
+                      Edit
+                    </Link>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"

@@ -35,6 +35,19 @@ const factory = createFactory<AppEnv>();
 const user = (c: Context<AppEnv>): SessionUser => c.get("user") as SessionUser;
 const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
 
+/** 409: a moderator is looking at the post (3 reports held it), so the author can't edit it meanwhile. */
+const held = (c: Context) =>
+  c.json(
+    {
+      error: "held_for_review",
+      message: "A moderator is looking at this post. You can edit it after they decide.",
+    },
+    409,
+  );
+
+/** Thrown inside the edit's save when the guarded UPDATE matched nothing, so the photo helper cleans up. */
+class EditRefused extends Error {}
+
 function paramId(c: Context): number | null {
   const n = Number(c.req.param("id"));
   return Number.isSafeInteger(n) && n > 0 ? n : null;
@@ -268,6 +281,8 @@ export function lostFoundRoutesFor() {
             409,
           );
         }
+        // Held for a moderator: nothing is touched, so an edit can't undo the hold.
+        if (post.status === "pending_review") return held(c);
         if (body.type !== post.type) {
           return c.json(
             { error: "type_locked", message: "A post can't change between lost and found." },
@@ -298,17 +313,23 @@ export function lostFoundRoutesFor() {
           (before ?? null) !== fields.verificationDetail;
         const entries: PhotoEntry[] = form.entries;
 
-        const result = await editWithPhotos(photoDeps(c, now), {
-          postId: id,
-          entries,
-          textChanged,
-          input: { texts: screenedTexts(body), contacts: body.contacts },
-          save: async (moderation) => {
-            if (!(await repo.update(id, me.id, fields, moderation, now))) {
-              throw new Error("lost_found edit lost a race");
-            }
-          },
-        });
+        let result: Awaited<ReturnType<typeof editWithPhotos>>;
+        try {
+          result = await editWithPhotos(photoDeps(c, now), {
+            postId: id,
+            entries,
+            textChanged,
+            input: { texts: screenedTexts(body), contacts: body.contacts },
+            save: async (moderation) => {
+              if (!(await repo.update(id, me.id, fields, moderation, now))) throw new EditRefused();
+            },
+          });
+        } catch (err) {
+          // A report held the post while this edit was in flight. The photo helper has already deleted
+          // the objects it wrote, and nothing else was saved.
+          if (err instanceof EditRefused) return held(c);
+          throw err;
+        }
         if (!result.ok) {
           if ("reason" in result && result.reason === "unknown_photo") {
             return c.json(
@@ -322,8 +343,9 @@ export function lostFoundRoutesFor() {
           }
           return blocked(c, result as Parameters<typeof blocked>[1]);
         }
-        if ("unchanged" in result) await repo.updateUnscreened(id, me.id, fields, now);
-        else if (
+        if ("unchanged" in result) {
+          if (!(await repo.updateUnscreened(id, me.id, fields, now))) return held(c);
+        } else if (
           result.outcome.status === "published" &&
           post.status !== "published" &&
           post.type === "found"
