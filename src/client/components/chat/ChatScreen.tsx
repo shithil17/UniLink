@@ -203,6 +203,7 @@ export function ChatScreen({ program }: { program?: string }) {
           bubble={{
             me: username,
             canJump: (id) => loadedIds.has(id),
+            onReact: room.react,
             onActions: (m) => {
               setActionsFor(m);
               setActionsOpen(true);
@@ -229,6 +230,10 @@ export function ChatScreen({ program }: { program?: string }) {
       <MessageActionsSheet
         open={actionsOpen}
         actions={actions}
+        myReaction={
+          actionsFor ? (items.find((m) => m.id === actionsFor.id)?.myReaction ?? null) : null
+        }
+        onReact={(reaction) => actionsFor && room.react(actionsFor.id, reaction)}
         onClose={() => setActionsOpen(false)}
         onClosed={() => {
           if (!focusAfterClose) return;

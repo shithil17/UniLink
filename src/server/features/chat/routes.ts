@@ -1,10 +1,12 @@
 import { Hono, type Context } from "hono";
-import type { z } from "zod";
+import { z } from "zod";
 import {
+  chatReactInput,
   chatRoomQuery,
   chatSendInput,
   type chatMuted,
   type chatRefused,
+  type chatReactResult,
   type chatRooms,
   type chatSendResult,
 } from "../../../shared/schemas/chat";
@@ -23,16 +25,39 @@ import { softDeleteTargets } from "../../softDelete";
 import {
   announceChatMessage,
   announceNewMessage,
+  announceReactions,
   CHAT_MESSAGE,
   listRoom,
+  reactToMessage,
   resolveRoom,
   sendMessage,
+  type ReactOutcome,
+  type SendOutcome,
 } from "./service";
 
 const user = (c: Context<AppEnv>): SessionUser => c.get("user") as SessionUser;
 
 const noRoom = (c: Context) =>
   c.json({ error: "no_room", message: "Pick a program to open its chat." }, 400);
+
+const mutedResponse = (c: Context, m: Extract<SendOutcome | ReactOutcome, { kind: "muted" }>) =>
+  c.json(
+    {
+      error: "muted",
+      message: "You're muted in chat, so you can't send messages or react right now.",
+      until: m.until,
+      reason: m.reason,
+    } satisfies z.infer<typeof chatMuted>,
+    403,
+  );
+
+const cooldownResponse = (c: Context, retryAfterMs: number) => {
+  c.header("Retry-After", String(Math.ceil(retryAfterMs / 1000)));
+  return c.json(
+    { error: "cooldown", message: "You can send messages again shortly. Try again later." },
+    429,
+  );
+};
 
 /**
  * Program chat, mounted at /api/chat. A student's room always comes from their own student ID; the
@@ -119,21 +144,9 @@ export const chatRoutes = new Hono<AppEnv>()
     const result = await sendMessage(getDb(c.env.DB), c.env, user(c), room, c.req.valid("json"));
     switch (result.kind) {
       case "muted":
-        return c.json(
-          {
-            error: "muted",
-            message: "You're muted in chat, so you can't send messages right now.",
-            until: result.until,
-            reason: result.reason,
-          } satisfies z.infer<typeof chatMuted>,
-          403,
-        );
+        return mutedResponse(c, result);
       case "cooldown":
-        c.header("Retry-After", String(Math.ceil(result.retryAfterMs / 1000)));
-        return c.json(
-          { error: "cooldown", message: "You can send messages again shortly. Try again later." },
-          429,
-        );
+        return cooldownResponse(c, result.retryAfterMs);
       case "rate_limited":
         return rateLimitedResponse(c, result.result);
       case "reply_unavailable":
@@ -171,4 +184,38 @@ export const chatRoutes = new Hono<AppEnv>()
     ...authorDeleteHandlers(CHAT_MESSAGE, softDeleteTargets, (c, id) =>
       announceChatMessage(getDb(c.env.DB), chatBroadcasterFromEnv(c.env), id),
     ),
-  );
+  )
+
+  // One reaction per user per message, as an explicit desired state (null clears it), so a retry or a
+  // double tap cannot flip it back. The client decides "same one removes, another swaps".
+  .put("/messages/:id/reaction", validateJson(chatReactInput), async (c) => {
+    const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "not_found" }, 404);
+    const result = await reactToMessage(
+      getDb(c.env.DB),
+      user(c),
+      id.data,
+      c.req.valid("json").reaction,
+    );
+    switch (result.kind) {
+      case "muted":
+        return mutedResponse(c, result);
+      case "cooldown":
+        return cooldownResponse(c, result.retryAfterMs);
+      case "rate_limited":
+        return rateLimitedResponse(c, result.result);
+      case "not_found":
+        return c.json({ error: "not_found", message: "That message is no longer there." }, 404);
+      case "done":
+        // Nothing changed, nothing to tell the room. A failed broadcast never fails the request.
+        if (result.changed) {
+          await announceReactions(
+            chatBroadcasterFromEnv(c.env),
+            result.programCode,
+            id.data,
+            result.result.reactions,
+          );
+        }
+        return c.json(result.result satisfies z.infer<typeof chatReactResult>);
+    }
+  });

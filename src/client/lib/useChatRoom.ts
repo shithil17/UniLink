@@ -4,13 +4,16 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { z } from "zod";
 import {
   chatPage,
+  chatReactResult,
   chatSendResult,
   cutQuote,
   type ChatEvent,
   type ChatMuteState,
+  type ChatReactionKey,
 } from "../../shared/schemas/chat";
-import { ApiError, apiDelete, apiGet, apiPost, queryString } from "./api";
+import { ApiError, apiDelete, apiGet, apiPost, apiPut, queryString } from "./api";
 import { chatReducer, createFetchOrder, emptyChat, nextExpiry, type ChatState } from "./chatCache";
+import { createReactions } from "./chatReact";
 import { classifySendFailure, newClientId } from "./chatSend";
 import { CHAT_RECONNECTING_DELAY_MS, createChatSocket, type ChatSocket } from "./chatSocket";
 import { meQuery } from "./queries";
@@ -337,7 +340,69 @@ export function useChatRoom({
     for (const buffer of buffers.current) buffer.push(event);
   }, []);
 
+  // A muted person can see reactions but not change them.
+  const muteRef = useRef(mute);
+  useEffect(() => {
+    muteRef.current = mute;
+  });
+
+  const reactions = useRef<ReturnType<typeof createReactions> | null>(null);
+  useEffect(() => {
+    const drop = (id: number) => {
+      const event: ChatEvent = { type: "removed", id };
+      dispatch({ type: "event", event });
+      for (const buffer of buffers.current) buffer.push(event);
+    };
+    reactions.current = createReactions({
+      mine: (id) => stateRef.current.items.find((m) => m.id === id)?.myReaction,
+      move: (id, reaction) => dispatch({ type: "react", id, reaction }),
+      put: (id, reaction) =>
+        apiPut(`/api/chat/messages/${id}/reaction`, chatReactResult, { reaction }),
+      settle: (id, result) => {
+        dispatch({ type: "reacted", id, result });
+        // A resync in flight may have read the list before this reaction existed.
+        for (const buffer of buffers.current) {
+          buffer.push({ type: "reactions", id, reactions: result.reactions });
+        }
+      },
+      fail: (id, err) => {
+        if (err instanceof ApiError && err.status === 404) {
+          // The server says it is gone: drop it, and nothing else.
+          drop(id);
+          toast.error("That message is gone, so it can't be reacted to.");
+          return;
+        }
+        const failure = classifySendFailure(err);
+        if (failure.kind === "session") {
+          void lostSession();
+          return;
+        }
+        if (failure.kind === "muted") {
+          setMute(failure.mute);
+          toast.error(failure.message);
+          return;
+        }
+        toast.error(
+          failure.kind === "refused" ? failure.message : "Couldn't save your reaction. Try again.",
+        );
+      },
+    });
+  }, [lostSession]);
+
+  /** A tap on a reaction: the same one removes mine, another swaps it. */
+  const react = useCallback(
+    (id: number, reaction: ChatReactionKey) => {
+      if (muteRef.current) {
+        toast.error("You're muted in chat, so you can't react right now.");
+        return;
+      }
+      void reactions.current?.tap(id, reaction);
+    },
+    [reactions],
+  );
+
   return {
+    react,
     status,
     meta,
     mute,

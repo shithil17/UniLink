@@ -65,12 +65,21 @@ let muted: { until: number | null; reason: string } | null;
 let onPost: Handler;
 const posts: Array<Record<string, unknown>> = [];
 const deletes: string[] = [];
+const puts: Array<{ url: string; reaction: string | null }> = [];
+/** Answers a reaction request; the default confirms what was asked for. */
+let onPut: (reaction: string | null) => Response | Promise<Response>;
 
 beforeEach(() => {
   items = [];
   muted = null;
   posts.length = 0;
   deletes.length = 0;
+  puts.length = 0;
+  onPut = (reaction) =>
+    json(200, {
+      reactions: reaction ? [{ reaction, count: 1 }] : [],
+      myReaction: reaction,
+    });
   toasts.error.mockClear();
   toasts.info.mockClear();
   vi.stubGlobal("WebSocket", IdleSocket);
@@ -97,6 +106,11 @@ beforeEach(() => {
         const body = JSON.parse(init?.body as string);
         posts.push(body);
         return onPost(body);
+      }
+      if (method === "PUT") {
+        const { reaction } = JSON.parse(init?.body as string) as { reaction: string | null };
+        puts.push({ url, reaction });
+        return onPut(reaction);
       }
       if (method === "DELETE") {
         deletes.push(url);
@@ -232,5 +246,74 @@ describe("ChatScreen muted", () => {
     await screen.findByText(/Spam/);
     expect(screen.queryByLabelText("Message")).toBeNull();
     expect(screen.getByText("You're muted in chat")).toBeTruthy();
+  });
+});
+
+describe("ChatScreen reactions", () => {
+  const like = {
+    reactions: [{ reaction: "like" as const, count: 1 }],
+    myReaction: "like" as const,
+  };
+
+  it("picks a reaction from the actions sheet and shows it as a chip", async () => {
+    items = [msg(1, "alice", "hello")];
+    await renderChat();
+    await screen.findByText("hello");
+    fireEvent.click(screen.getByRole("button", { name: /Message actions, from alice/ }));
+    const love = await screen.findByRole("button", { name: "Love" });
+    expect(love.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(love);
+    await waitFor(() =>
+      expect(puts).toEqual([{ url: "/api/chat/messages/1/reaction", reaction: "love" }]),
+    );
+    const chip = await screen.findByRole("button", { name: "Love, 1" });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a tap on my chip removes it, and on another chip swaps it", async () => {
+    items = [
+      msg(1, "alice", "hello", {
+        ...like,
+        reactions: [
+          { reaction: "like", count: 1 },
+          { reaction: "wow", count: 2 },
+        ],
+      }),
+    ];
+    await renderChat();
+    fireEvent.click(await screen.findByRole("button", { name: "Wow, 2" }));
+    await waitFor(() => expect(puts.at(-1)?.reaction).toBe("wow"));
+    // Swapped from like to wow: like is gone, wow counts me.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Like/ })).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: /^Wow/ }));
+    await waitFor(() => expect(puts.at(-1)?.reaction).toBeNull());
+  });
+
+  it("rolls back and toasts the server's message when the request fails", async () => {
+    items = [msg(1, "alice", "hello", like)];
+    onPut = () => json(429, { error: "rate_limited", message: "Slow down a little." });
+    await renderChat();
+    fireEvent.click(await screen.findByRole("button", { name: "Like, 1" }));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Slow down a little."));
+    const back = await screen.findByRole("button", { name: "Like, 1" });
+    expect(back.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("toasts instead of sending when muted", async () => {
+    muted = { until: null, reason: "Spam" };
+    items = [msg(1, "alice", "hello", { ...like, myReaction: null })];
+    await renderChat();
+    fireEvent.click(await screen.findByRole("button", { name: "Like, 1" }));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled());
+    expect(puts).toEqual([]);
+  });
+
+  it("drops a message the server says is gone", async () => {
+    items = [msg(1, "alice", "hello", { ...like, myReaction: null })];
+    onPut = () => json(404, { error: "not_found", message: "That message is no longer there." });
+    await renderChat();
+    fireEvent.click(await screen.findByRole("button", { name: "Like, 1" }));
+    await waitFor(() => expect(screen.queryByText("hello")).toBeNull());
+    expect(toasts.error).toHaveBeenCalled();
   });
 });

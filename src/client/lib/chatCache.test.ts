@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { CHAT_MESSAGE_TTL_MS, type ChatEvent, type ChatMessage } from "../../shared/schemas/chat";
 import {
   applyReactions,
+  nextReaction,
+  setMine,
+  settleReaction,
   chatReducer,
   createFetchOrder,
   dropExpired,
@@ -78,9 +81,65 @@ describe("applyReactions", () => {
     expect(next[0].myReaction).toBe("like");
   });
 
-  it("clears my reaction when nobody has it any more", () => {
-    const next = applyReactions([msg(1, { myReaction: "like" })], 1, []);
-    expect(next[0].myReaction).toBeNull();
+  it("never clears my reaction on an event, and keeps its chip", () => {
+    // Computed by the server before my tap landed: it knows nothing of mine.
+    const next = applyReactions([msg(1, { myReaction: "love" })], 1, [
+      { reaction: "like", count: 1 },
+    ]);
+    expect(next[0].myReaction).toBe("love");
+    expect(next[0].reactions).toEqual([
+      { reaction: "like", count: 1 },
+      { reaction: "love", count: 1 },
+    ]);
+  });
+
+  it("does not double count when the event already includes mine", () => {
+    const next = applyReactions([msg(1, { myReaction: "like" })], 1, [
+      { reaction: "like", count: 2 },
+    ]);
+    expect(next[0].reactions).toEqual([{ reaction: "like", count: 2 }]);
+  });
+});
+
+describe("setMine and settleReaction", () => {
+  const base = msg(1, { reactions: [{ reaction: "like", count: 2 }], myReaction: "like" });
+
+  it("adds, swaps and removes mine with the counts", () => {
+    const add = setMine([msg(1)], 1, "wow");
+    expect(add[0]).toMatchObject({ myReaction: "wow", reactions: [{ reaction: "wow", count: 1 }] });
+    const swap = setMine([base], 1, "love");
+    expect(swap[0].reactions).toEqual([
+      { reaction: "like", count: 1 },
+      { reaction: "love", count: 1 },
+    ]);
+    const gone = setMine(
+      [msg(1, { reactions: [{ reaction: "like", count: 1 }], myReaction: "like" })],
+      1,
+      null,
+    );
+    expect(gone[0]).toMatchObject({ myReaction: null, reactions: [] });
+  });
+
+  it("rolls back to the confirmed reaction by moving mine back", () => {
+    const optimistic = setMine([base], 1, "love");
+    expect(setMine(optimistic, 1, "like")[0]).toEqual(base);
+  });
+
+  it("takes the server's answer as it is", () => {
+    const next = settleReaction([base], 1, {
+      reactions: [{ reaction: "love", count: 3 }],
+      myReaction: "love",
+    });
+    expect(next[0]).toMatchObject({
+      myReaction: "love",
+      reactions: [{ reaction: "love", count: 3 }],
+    });
+  });
+
+  it("nextReaction: the same one removes, another swaps", () => {
+    expect(nextReaction("like", "like")).toBeNull();
+    expect(nextReaction("like", "love")).toBe("love");
+    expect(nextReaction(null, "like")).toBe("like");
   });
 });
 

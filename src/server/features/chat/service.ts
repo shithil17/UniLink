@@ -3,6 +3,8 @@ import { chatRefusalMessage } from "../../../shared/rejectReasons";
 import {
   CHAT_REACTION_KEYS,
   type ChatMessage,
+  type ChatReactionKey,
+  type ChatReactResult,
   type ChatSendInput,
   type chatPage,
 } from "../../../shared/schemas/chat";
@@ -16,7 +18,7 @@ import { probingCooldown, recordRejection } from "../../moderation/probing";
 import { recordScreening } from "../../moderation/record";
 import { forceReviewFromEnv, moderationValues, screen } from "../../moderation/screen";
 import { pageParams, toPage } from "../../paging";
-import { chatRepo, isExpired, type ChatRow } from "../../repos/chat";
+import { chatRepo, isExpired, type ChatRow, type ReactionSummary } from "../../repos/chat";
 import { usersRepo } from "../../repos/users";
 
 /** The audit target type of a chat message. */
@@ -44,6 +46,13 @@ export function resolveRoom(
 }
 
 export const programName = (code: string) => NSU_PROGRAM_CODES[code] ?? code;
+
+/** A summary's counts in picker order, only those with at least one. */
+const countsOf = (summary: ReactionSummary | undefined): ChatReactResult["reactions"] =>
+  CHAT_REACTION_KEYS.flatMap((reaction) => {
+    const count = summary?.counts.find((c) => c.reaction === reaction)?.count;
+    return count ? [{ reaction, count }] : [];
+  });
 
 /**
  * Rows as the room shows them, with their reaction counts and reply quotes loaded in two queries
@@ -78,10 +87,7 @@ export async function toViews(
       createdAt: r.createdAt,
       replyTo:
         r.replyToId === null ? null : { id: r.replyToId, message: quotes.get(r.replyToId) ?? null },
-      reactions: CHAT_REACTION_KEYS.flatMap((reaction) => {
-        const count = summary?.counts.find((c) => c.reaction === reaction)?.count;
-        return count ? [{ reaction, count }] : [];
-      }),
+      reactions: countsOf(summary),
       myReaction: summary?.mine ?? null,
     };
   });
@@ -313,4 +319,69 @@ export async function closeChatSocketsOfUser(
   } catch (err) {
     console.error("chat close failed", err instanceof Error ? err.name : "unknown");
   }
+}
+
+export type ReactOutcome =
+  | { kind: "muted"; until: number | null; reason: string }
+  | { kind: "cooldown"; retryAfterMs: number }
+  | { kind: "rate_limited"; result: RateLimitResult }
+  | { kind: "not_found" }
+  | { kind: "done"; result: ChatReactResult; changed: boolean; programCode: string };
+
+/**
+ * Sets (or clears, with null) the caller's one reaction on a message. Mute, probing cooldown and the
+ * reaction rate limit come first, as for a send; then the message must be one the caller can open:
+ * published, not deleted, not expired, in their own room unless they are a mod or admin. Anything
+ * else is `not_found`, with no hint that it exists in another room. Writes no audit row. The caller
+ * broadcasts only when `changed`, to `programCode` (the message's room, not the mod's own).
+ */
+export async function reactToMessage(
+  db: Db,
+  user: Pick<SessionUser, "id" | "role" | "programCode">,
+  messageId: number,
+  reaction: ChatReactionKey | null,
+  now: number = Date.now(),
+): Promise<ReactOutcome> {
+  const repo = chatRepo(db);
+
+  const mute = await repo.activeMute(user.id, now);
+  if (mute) return { kind: "muted", until: mute.expiresAt, reason: mute.reason };
+
+  const cooldown = await probingCooldown(db, user, now);
+  if (!cooldown.ok) return { kind: "cooldown", retryAfterMs: cooldown.retryAfterMs };
+
+  const hit = await rateLimit(
+    db,
+    `chat:react:${user.id}`,
+    limits.chat.react.limit,
+    limits.chat.react.windowMs,
+    now,
+  );
+  if (!hit.allowed) return { kind: "rate_limited", result: hit };
+
+  const isStaff = user.role !== "student";
+  if (!isStaff && user.programCode === null) return { kind: "not_found" };
+  const target = await repo.reactable(messageId, isStaff ? null : user.programCode, now);
+  if (!target) return { kind: "not_found" };
+
+  const written = await repo.setReaction(messageId, user.id, reaction, now);
+  if (written === "gone") return { kind: "not_found" };
+
+  const summary = (await repo.reactionsFor([messageId], user.id)).get(messageId);
+  return {
+    kind: "done",
+    result: { reactions: countsOf(summary), myReaction: summary?.mine ?? null },
+    changed: written === "changed",
+    programCode: target.programCode,
+  };
+}
+
+/** Tells a room a message's fresh reaction counts: counts only, never who reacted. */
+export function announceReactions(
+  broadcaster: ChatBroadcaster,
+  programCode: string,
+  id: number,
+  reactions: ChatReactResult["reactions"],
+): Promise<void> {
+  return broadcaster.broadcast(programCode, { type: "reactions", id, reactions });
 }

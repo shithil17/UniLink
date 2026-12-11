@@ -1,5 +1,6 @@
 import {
   CHAT_MESSAGE_TTL_MS,
+  CHAT_REACTION_KEYS,
   type ChatEvent,
   type ChatMessage,
   type ChatReactionKey,
@@ -75,9 +76,19 @@ export function removeMessage(items: ChatMessage[], id: number): ChatMessage[] {
     .map((m) => (m.replyTo?.id === id ? { ...m, replyTo: { id, message: null } } : m));
 }
 
+const inPickerOrder = (reactions: Reactions): Reactions =>
+  reactions
+    .slice()
+    .sort(
+      (a, b) => CHAT_REACTION_KEYS.indexOf(a.reaction) - CHAT_REACTION_KEYS.indexOf(b.reaction),
+    );
+
 /**
- * Sets a message's reaction counts. My own reaction is kept, unless its count fell to nothing (then
- * it is gone for everyone, me included).
+ * Sets a message's reaction counts from an event (counts only, computed by the server at some
+ * moment). My own reaction is never cleared by an event: one computed before my tap landed would
+ * wipe it wrongly, and the response or the next resync is what settles it. When the counts lack my
+ * reaction it is added as one, so my chip never vanishes. (A reaction of mine removed on another
+ * device stays shown until the next resync.)
  */
 export function applyReactions(
   items: ChatMessage[],
@@ -86,10 +97,54 @@ export function applyReactions(
 ): ChatMessage[] {
   return items.map((m) => {
     if (m.id !== id) return m;
-    const mine: ChatReactionKey | null =
-      m.myReaction && reactions.some((r) => r.reaction === m.myReaction) ? m.myReaction : null;
-    return { ...m, reactions, myReaction: mine };
+    const mine = m.myReaction;
+    const counts =
+      mine && !reactions.some((r) => r.reaction === mine)
+        ? inPickerOrder([...reactions, { reaction: mine, count: 1 }])
+        : reactions;
+    return { ...m, reactions: counts };
   });
+}
+
+/** What a tap on `tapped` asks for: the same one removes mine, another swaps it. */
+export const nextReaction = (
+  mine: ChatReactionKey | null,
+  tapped: ChatReactionKey,
+): ChatReactionKey | null => (mine === tapped ? null : tapped);
+
+/**
+ * Moves my reaction to `to` before the server has answered: one off the old count, one on the new.
+ * Also the rollback (move back to the last confirmed one).
+ */
+export function setMine(
+  items: ChatMessage[],
+  id: number,
+  to: ChatReactionKey | null,
+): ChatMessage[] {
+  return items.map((m) => {
+    if (m.id !== id || m.myReaction === to) return m;
+    const counts = new Map(m.reactions.map((r) => [r.reaction, r.count]));
+    if (m.myReaction) {
+      const left = (counts.get(m.myReaction) ?? 1) - 1;
+      if (left > 0) counts.set(m.myReaction, left);
+      else counts.delete(m.myReaction);
+    }
+    if (to) counts.set(to, (counts.get(to) ?? 0) + 1);
+    return {
+      ...m,
+      myReaction: to,
+      reactions: inPickerOrder([...counts].map(([reaction, count]) => ({ reaction, count }))),
+    };
+  });
+}
+
+/** The server's answer for one message: its counts and my reaction, taken as they are. */
+export function settleReaction(
+  items: ChatMessage[],
+  id: number,
+  result: { reactions: Reactions; myReaction: ChatReactionKey | null },
+): ChatMessage[] {
+  return items.map((m) => (m.id === id ? { ...m, ...result } : m));
 }
 
 /** Messages and quotes past their 24 hours are gone. Returns the same array when nothing expired. */
@@ -216,6 +271,14 @@ export type ChatAction =
   | { type: "event"; event: ChatEvent }
   /** The send's HTTP answer: the saved message. */
   | { type: "sent"; message: ChatMessage }
+  /** My reaction moved before the server answered, or back after a failure. */
+  | { type: "react"; id: number; reaction: ChatReactionKey | null }
+  /** The server's answer to my last reaction request. */
+  | {
+      type: "reacted";
+      id: number;
+      result: { reactions: Reactions; myReaction: ChatReactionKey | null };
+    }
   | { type: "pendingAdd"; pending: PendingMessage }
   | { type: "pendingStatus"; clientId: string; status: PendingMessage["status"] }
   | { type: "pendingRemove"; clientId: string }
@@ -267,6 +330,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         pending: settle(state.pending, action.message.clientId),
         syncedTo: advance(state, { type: "message", message: action.message }),
       };
+    case "react":
+      return { ...state, items: setMine(state.items, action.id, action.reaction) };
+    case "reacted":
+      return { ...state, items: settleReaction(state.items, action.id, action.result) };
     case "pendingAdd":
       return {
         ...state,

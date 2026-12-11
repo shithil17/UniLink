@@ -128,6 +128,68 @@ export function chatRepo(db: Db) {
     },
 
     /**
+     * The room of a message a viewer may react to: published, not deleted, not expired, and in
+     * `programCode` (null for a mod or admin, who may open any room). Null otherwise, so a message in
+     * another room looks exactly like a missing one.
+     */
+    async reactable(
+      id: number,
+      programCode: string | null,
+      now: number,
+    ): Promise<{ programCode: string } | null> {
+      const row = await db
+        .select({ programCode: t.programCode, createdAt: t.createdAt })
+        .from(t)
+        .where(
+          and(
+            eq(t.id, id),
+            visibleTo(t, null),
+            isNull(t.deletedAt),
+            programCode === null ? undefined : eq(t.programCode, programCode),
+          ),
+        )
+        .get();
+      return row && !isExpired(row.createdAt, now) ? { programCode: row.programCode } : null;
+    },
+
+    /**
+     * Sets or clears one user's reaction on a message in a single statement, and says whether anything
+     * changed (the same reaction again, or clearing none, changes nothing). `gone` is a message that
+     * was purged in between: the foreign key refuses the row, and nothing was written.
+     */
+    async setReaction(
+      messageId: number,
+      userId: number,
+      reaction: ChatReactionKey | null,
+      now: number,
+    ): Promise<"changed" | "unchanged" | "gone"> {
+      try {
+        const rows =
+          reaction === null
+            ? await db
+                .delete(chatReactions)
+                .where(
+                  and(eq(chatReactions.messageId, messageId), eq(chatReactions.userId, userId)),
+                )
+                .returning({ id: chatReactions.messageId })
+            : await db
+                .insert(chatReactions)
+                .values({ messageId, userId, reaction, createdAt: now })
+                .onConflictDoUpdate({
+                  target: [chatReactions.messageId, chatReactions.userId],
+                  set: { reaction, createdAt: now },
+                  setWhere: ne(chatReactions.reaction, reaction),
+                })
+                .returning({ id: chatReactions.messageId });
+        return rows.length > 0 ? "changed" : "unchanged";
+      } catch (err) {
+        const exists = await db.select({ id: t.id }).from(t).where(eq(t.id, messageId)).get();
+        if (exists) throw err;
+        return "gone";
+      }
+    },
+
+    /**
      * The quotes of replied-to messages, by id, in one query. A message is left out (the quote reads
      * "Message unavailable") when it is missing, expired, not published, deleted or in another room.
      */

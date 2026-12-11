@@ -2,8 +2,14 @@ import { AtSignIcon, EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
 import { pressIcon } from "@/components/ui/press";
+import { CHAT_REACTION_LABELS } from "@/lib/chatActions";
 import { clockTime, mentionsUser, tokenizeBody, type ChatRow } from "@/lib/chatView";
-import { CHAT_REACTIONS, cutQuote, type ChatMessage } from "../../../shared/schemas/chat";
+import {
+  CHAT_REACTIONS,
+  cutQuote,
+  type ChatMessage,
+  type ChatReactionKey,
+} from "../../../shared/schemas/chat";
 
 type MessageRow = Extract<ChatRow, { kind: "message" | "pending" }>;
 
@@ -88,7 +94,7 @@ function Quote({
  * One message. Others' messages sit left on a `surface` bubble with the author's name above (once per
  * group); mine sit right on `brand-soft` and are named "You", so who wrote it never depends on colour.
  * A message that mentions me also gets a "Mentioned you" line and a 2px `brand` edge. Reaction counts sit
- * under the text as a row of chips, where the reaction picker will add its own control. The actions
+ * under the text as a row of chips; tapping one toggles or swaps mine (the sheet has the full picker). The actions
  * button is 44px, always there on touch and revealed on hover or focus with a mouse.
  */
 export function MessageBubble({
@@ -98,6 +104,7 @@ export function MessageBubble({
   canJump,
   onJump,
   onActions,
+  onReact,
   onRetry,
   onDiscard,
 }: {
@@ -108,6 +115,8 @@ export function MessageBubble({
   canJump: (id: number) => boolean;
   onJump: (id: number) => void;
   onActions: (message: ChatMessage) => void;
+  /** A tap on a count chip: the same one removes mine, another swaps it. */
+  onReact: (id: number, reaction: ChatReactionKey) => void;
   onRetry: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
 }) {
@@ -149,19 +158,23 @@ export function MessageBubble({
           <Body body={body} me={me} />
           {message && message.reactions.length > 0 ? (
             <ul aria-label="Reactions" className="mt-1.5 flex flex-wrap gap-1">
-              {message.reactions.map((r) => (
-                <li
-                  key={r.reaction}
-                  className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[13px] leading-none tabular-nums ${message.myReaction === r.reaction ? "bg-brand-soft text-brand-ink" : "bg-tint text-soft"}`}
-                >
-                  <span aria-hidden="true">{CHAT_REACTIONS[r.reaction]}</span>
-                  {r.count}
-                  <span className="sr-only">
-                    {r.reaction}
-                    {message.myReaction === r.reaction ? " (yours)" : ""}
-                  </span>
-                </li>
-              ))}
+              {message.reactions.map((r) => {
+                const mine = message.myReaction === r.reaction;
+                return (
+                  <li key={r.reaction}>
+                    <button
+                      type="button"
+                      aria-pressed={mine}
+                      aria-label={`${CHAT_REACTION_LABELS[r.reaction]}, ${r.count}`}
+                      onClick={() => onReact(message.id, r.reaction)}
+                      className={`relative inline-flex h-6 items-center gap-1 rounded-full px-2 text-[13px] leading-none tabular-nums before:absolute before:-inset-1 before:content-[''] ${mine ? "bg-brand-soft text-brand-ink inset-ring-1 inset-ring-brand" : "bg-tint text-soft"} ${focusRing}`}
+                    >
+                      <span aria-hidden="true">{CHAT_REACTIONS[r.reaction]}</span>
+                      <span aria-hidden="true">{r.count}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           <p className="mt-1 flex items-center justify-end gap-1 text-xs leading-none text-faint tabular-nums">

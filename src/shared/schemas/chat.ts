@@ -29,6 +29,22 @@ export const CHAT_REACTION_KEYS = Object.keys(CHAT_REACTIONS) as [
 export const chatReactionKey = z.enum(CHAT_REACTION_KEYS);
 export type ChatReactionKey = z.infer<typeof chatReactionKey>;
 
+/** Counts per reaction key, only those with at least one. Never who reacted. */
+export const chatReactionCounts = z.array(
+  z.object({ reaction: chatReactionKey, count: z.number().int().positive() }),
+);
+
+/** `PUT /messages/:id/reaction`: the reaction the person wants on the message, or null for none. The desired state, so a retry cannot flip it. */
+export const chatReactInput = z.object({ reaction: chatReactionKey.nullable() });
+export type ChatReactInput = z.infer<typeof chatReactInput>;
+
+/** The message's counts after the change, and the caller's own reaction. */
+export const chatReactResult = z.object({
+  reactions: chatReactionCounts,
+  myReaction: chatReactionKey.nullable(),
+});
+export type ChatReactResult = z.infer<typeof chatReactResult>;
+
 /** What a person sends. The body keeps its inner line breaks; only the ends are trimmed. */
 export const chatSendInput = z.object({
   body: z
@@ -62,8 +78,7 @@ export const chatMessage = z.object({
       message: z.object({ username: z.string(), body: z.string(), createdAt: instant }).nullable(),
     })
     .nullable(),
-  /** Counts per reaction key, only those with at least one. Never who reacted. */
-  reactions: z.array(z.object({ reaction: chatReactionKey, count: z.number().int().positive() })),
+  reactions: chatReactionCounts,
   myReaction: chatReactionKey.nullable(),
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
@@ -141,7 +156,7 @@ export const chatEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("reactions"),
     id,
-    reactions: z.array(z.object({ reaction: chatReactionKey, count: z.number().int().positive() })),
+    reactions: chatReactionCounts,
   }),
 ]);
 export type ChatEvent = z.infer<typeof chatEvent>;

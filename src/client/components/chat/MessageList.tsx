@@ -48,7 +48,7 @@ export function MessageList({
   /** What every bubble needs besides its row. */
   bubble: Pick<
     ComponentProps<typeof MessageBubble>,
-    "me" | "canJump" | "onActions" | "onRetry" | "onDiscard"
+    "me" | "canJump" | "onActions" | "onReact" | "onRetry" | "onDiscard"
   >;
 }) {
   const scroller = useRef<HTMLDivElement>(null);

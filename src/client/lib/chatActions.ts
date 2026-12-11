@@ -1,5 +1,15 @@
 import { CopyIcon, CornerUpLeftIcon, Trash2Icon, type LucideIcon } from "lucide-react";
-import type { ChatMessage } from "../../shared/schemas/chat";
+import type { ChatMessage, ChatReactionKey } from "../../shared/schemas/chat";
+
+/** The reaction names, for screen readers and labels: the emoji alone says nothing to them. */
+export const CHAT_REACTION_LABELS: Record<ChatReactionKey, string> = {
+  like: "Like",
+  love: "Love",
+  haha: "Haha",
+  wow: "Wow",
+  sad: "Sad",
+  angry: "Angry",
+};
 
 export type MessageAction = {
   id: string;

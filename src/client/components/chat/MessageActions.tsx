@@ -1,4 +1,9 @@
-import type { MessageAction } from "@/lib/chatActions";
+import { CHAT_REACTION_LABELS, type MessageAction } from "@/lib/chatActions";
+import {
+  CHAT_REACTIONS,
+  CHAT_REACTION_KEYS,
+  type ChatReactionKey,
+} from "../../../shared/schemas/chat";
 import { focusRing } from "@/components/ui/focus";
 import {
   Sheet,
@@ -10,17 +15,23 @@ import {
 
 /**
  * A bottom sheet of actions (the app's own pattern, centred at `md`), reachable by touch, mouse and
- * keyboard. Each row is 56px high. Choosing one closes the sheet and runs it.
+ * keyboard. A row of the six reactions comes first (44px targets, the current one pressed). Each action row is 56px high. Choosing one closes the sheet and runs it.
  */
 export function MessageActionsSheet({
   open,
   actions,
+  myReaction,
+  onReact,
   onClose,
   onClosed,
 }: {
   open: boolean;
   /** Kept while the sheet slides out, so its rows do not vanish first. */
   actions: MessageAction[];
+  /** The viewer's reaction on this message; null for none. */
+  myReaction: ChatReactionKey | null;
+  /** The same one removes, another swaps: the caller decides. */
+  onReact: (reaction: ChatReactionKey) => void;
   onClose: () => void;
   /** After the sheet has closed and given focus back. */
   onClosed?: () => void;
@@ -38,6 +49,30 @@ export function MessageActionsSheet({
             What you can do with this message.
           </SheetDescription>
         </SheetHeader>
+        <ul
+          aria-label="React"
+          className="flex items-center justify-between border-b border-line px-4 pb-3"
+        >
+          {CHAT_REACTION_KEYS.map((key) => {
+            const mine = myReaction === key;
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  aria-pressed={mine}
+                  aria-label={CHAT_REACTION_LABELS[key]}
+                  onClick={() => {
+                    onClose();
+                    onReact(key);
+                  }}
+                  className={`flex size-11 items-center justify-center rounded-full text-2xl leading-none active:bg-tint ${mine ? "bg-brand-soft inset-ring-2 inset-ring-brand" : "hover:bg-tint"} ${focusRing}`}
+                >
+                  <span aria-hidden="true">{CHAT_REACTIONS[key]}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         <ul className="divide-y divide-line">
           {actions.map(({ id, label, icon: Icon, destructive, run }) => (
             <li key={id}>
