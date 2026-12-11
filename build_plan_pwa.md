@@ -1387,7 +1387,7 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 - [x] **Step 3 — Chat screen:** the `/chat` route and navigation item, phone and desktop layouts, history, composer, replies, mentions, delete, unread dot, reconnecting state. No layout shifts. Mobile-first, Pocket Planner.
 - [ ] **Step 4 — Demo rehearsal:** the run sheet below, start to finish.
 - [x] **Step 5 — Reactions:** toggle route, broadcast, picker and counts.
-- [ ] **Step 6 — Moderation:** post type registration (reports, queue, auto-hide, soft-delete, reversal), report and remove actions in the chat, mute and unmute, room picker for mods and admins.
+- [x] **Step 6 — Moderation:** post type registration (reports, queue, auto-hide, soft-delete, reversal), report and remove actions in the chat, mute and unmute, room picker for mods and admins.
 - [ ] **Step 7 — Cleanup:** nightly purge job in `cronJobs`. Must land before any deploy; the demo does not need it, because reads already filter on age.
 
 ### Demo run sheet (local only)

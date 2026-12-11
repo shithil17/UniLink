@@ -289,6 +289,45 @@ export function chatRepo(db: Db) {
       return row ?? null;
     },
 
+    /** The active mutes among these users, by user id: what the mod user list shows. */
+    async activeMutes(
+      userIds: number[],
+      now: number,
+    ): Promise<Map<number, { expiresAt: number | null; reason: string }>> {
+      if (userIds.length === 0) return new Map();
+      const rows = await db
+        .select({
+          userId: chatMutes.userId,
+          expiresAt: chatMutes.expiresAt,
+          reason: chatMutes.reason,
+        })
+        .from(chatMutes)
+        .where(
+          and(
+            inArray(chatMutes.userId, userIds),
+            or(isNull(chatMutes.expiresAt), sql`${chatMutes.expiresAt} > ${now}`),
+          ),
+        )
+        .all();
+      return new Map(rows.map((r) => [r.userId, { expiresAt: r.expiresAt, reason: r.reason }]));
+    },
+
+    /** Sets the user's mute, replacing any earlier one: one row per user, so a single upsert. */
+    async setMute(
+      userId: number,
+      mute: { mutedBy: number; reason: string; mutedAt: number; expiresAt: number | null },
+    ): Promise<void> {
+      await db
+        .insert(chatMutes)
+        .values({ userId, ...mute })
+        .onConflictDoUpdate({ target: chatMutes.userId, set: mute });
+    },
+
+    /** Removes the user's mute row. */
+    async clearMute(userId: number): Promise<void> {
+      await db.delete(chatMutes).where(eq(chatMutes.userId, userId));
+    },
+
     /** A published, live, unexpired message as a report target: its author, or null. */
     async findReportable(id: number, now: number): Promise<{ authorId: number } | null> {
       const row = await db

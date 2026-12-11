@@ -9,7 +9,7 @@ import {
   type chatPage,
 } from "../../../shared/schemas/chat";
 import { NSU_PROGRAM_CODES, programCodeOfSuffix } from "../../../shared/studentId";
-import type { ChatBroadcaster } from "../../adapters/chatBroadcaster";
+import { chatBroadcasterFromEnv, type ChatBroadcaster } from "../../adapters/chatBroadcaster";
 import type { Db } from "../../db/client";
 import { limits } from "../../limits";
 import { rateLimit, type RateLimitResult } from "../../middleware/rateLimit";
@@ -276,6 +276,21 @@ export async function announceChatMessage(
   } catch (err) {
     console.error("chat announce failed", err instanceof Error ? err.name : "unknown");
   }
+}
+
+/**
+ * The one hook every moderation path calls after it hides, restores, approves, rejects or removes
+ * something: when it is a chat message, its room is told how it stands now. A no-op for any other
+ * type, so a call site needs no check of its own. Never throws.
+ */
+export async function announceModeratedChange(
+  env: Pick<Env, "CHAT_ROOMS">,
+  db: Db,
+  targetType: string,
+  id: number,
+): Promise<void> {
+  if (targetType !== CHAT_MESSAGE) return;
+  await announceChatMessage(db, chatBroadcasterFromEnv(env), id);
 }
 
 /**

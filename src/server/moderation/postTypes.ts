@@ -1,5 +1,6 @@
 import type { PushSender } from "../adapters/push";
 import type { Db } from "../db/client";
+import { chatMessagePostType } from "../features/chat/postTypes";
 import {
   resourceRequestPostType,
   resourceSubmissionPostType,
@@ -36,6 +37,7 @@ export const moderatedPostTypes: ModeratedPostTypes = {
   resource_request: resourceRequestPostType,
   resource_submission: resourceSubmissionPostType,
   lost_found: lostFoundPostType,
+  chat_message: chatMessagePostType,
 };
 
 /** The registered type for a key from a request. Own keys only, so "constructor" is not a post type. */

@@ -1,16 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronLeftIcon, MessagesSquareIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, MessagesSquareIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer, type ComposerApi } from "@/components/chat/Composer";
 import { MessageActionsSheet } from "@/components/chat/MessageActions";
+import { RemoveMessageSheet } from "@/components/chat/RemoveMessageSheet";
+import { RoomList, RoomPickerSheet } from "@/components/chat/RoomPicker";
+import { MuteSheet, type MuteTarget } from "@/components/mod/MuteSheet";
+import { ReportSheet } from "@/components/post/ReportSheet";
 import { MessageList } from "@/components/chat/MessageList";
 import { Button } from "@/components/ui/button";
+import { focusRing } from "@/components/ui/focus";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBlock } from "@/components/ui/error-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildMessageActions } from "@/lib/chatActions";
-import { markChatRead, useDocumentVisible } from "@/lib/chatUnread";
+import { markChatRead, readsOwnRoom, useDocumentVisible } from "@/lib/chatUnread";
+import { chatMessageAuthor } from "@/lib/mod";
 import { buildRows } from "@/lib/chatView";
 import { meQuery } from "@/lib/queries";
 import { toast } from "@/lib/toast";
@@ -69,7 +75,14 @@ export function ChatScreen({ program }: { program?: string }) {
   const [replyId, setReplyId] = useState<number | null>(null);
   const [actionsFor, setActionsFor] = useState<ChatMessage | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [reporting, setReporting] = useState<ChatMessage | null>(null);
+  const [removing, setRemoving] = useState<ChatMessage | null>(null);
+  const [muteFor, setMuteFor] = useState<{ user: MuteTarget; mode: "mute" | "unmute" } | null>(
+    null,
+  );
+  const [pickingRoom, setPickingRoom] = useState(false);
   const confirm = useConfirm();
+  const isStaff = me !== null && me.role !== "student";
 
   const room = useChatRoom({
     program,
@@ -92,10 +105,28 @@ export function ChatScreen({ program }: { program?: string }) {
   // It clears the dot at once, and `AppLayout` keeps it off while this is on screen.
   const newestId = items.at(-1)?.id ?? 0;
   useEffect(() => {
-    if (username && !program && visible && room.status === "ready" && newestId > 0) {
+    if (
+      username &&
+      readsOwnRoom(me, program) &&
+      visible &&
+      room.status === "ready" &&
+      newestId > 0
+    ) {
       markChatRead(username, newestId);
     }
-  }, [username, program, visible, room.status, newestId]);
+  }, [username, me, program, visible, room.status, newestId]);
+
+  // Another room: replace the entry, so Back leaves the chat instead of walking back through rooms.
+  // Your own program drops the parameter.
+  const pickRoom = (code: string) => {
+    setPickingRoom(false);
+    if (code === room.meta?.programCode) return;
+    void navigate({
+      to: "/chat",
+      search: code === me?.programCode ? {} : { program: code },
+      replace: true,
+    });
+  };
 
   const back = () => {
     if (router.history.canGoBack()) router.history.back();
@@ -103,9 +134,20 @@ export function ChatScreen({ program }: { program?: string }) {
   };
 
   const isMine = (m: ChatMessage) => m.username.toLowerCase() === username?.toLowerCase();
+  // A message has no user id, so a mod asks the mod API who wrote it (and whether they are muted).
+  const author = useQuery({
+    ...chatMessageAuthor(actionsFor?.id ?? 0),
+    enabled: isStaff && actionsOpen && actionsFor !== null && !isMine(actionsFor),
+  }).data;
   const actions = actionsFor
     ? buildMessageActions(actionsFor, {
         mine: isMine(actionsFor),
+        viewerRole: me?.role ?? "student",
+        author,
+        onReport: setReporting,
+        onRemove: setRemoving,
+        onMute: () => author && setMuteFor({ user: author, mode: "mute" }),
+        onUnmute: () => author && setMuteFor({ user: author, mode: "unmute" }),
         onReply: (m) => {
           setReplyId(m.id);
           setFocusAfterClose(true);
@@ -148,7 +190,22 @@ export function ChatScreen({ program }: { program?: string }) {
           <div className="min-w-0 flex-1 py-2 pl-1 md:pl-0">
             <h1 className="h-6 truncate text-lg leading-[1.3] font-semibold text-ink">
               {room.meta ? (
-                room.meta.programName
+                isStaff ? (
+                  <button
+                    type="button"
+                    aria-label={`${room.meta.programName}. Change room`}
+                    onClick={() => setPickingRoom(true)}
+                    className={`-mx-1 inline-flex max-w-full items-center gap-1 rounded-control px-1 hover:bg-tint ${focusRing}`}
+                  >
+                    <span className="truncate">{room.meta.programName}</span>
+                    <ChevronDownIcon
+                      aria-hidden="true"
+                      className="size-[18px] shrink-0 text-soft"
+                    />
+                  </button>
+                ) : (
+                  room.meta.programName
+                )
               ) : room.status === "loading" ? (
                 <>
                   <span className="sr-only">Chat</span>
@@ -180,11 +237,20 @@ export function ChatScreen({ program }: { program?: string }) {
         </div>
       ) : room.status === "no_room" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <EmptyState
-            icon={MessagesSquareIcon}
-            title="Pick a program"
-            description="You aren't in a program yet. Pick one to open its chat."
-          />
+          {isStaff ? (
+            <div className="mx-auto w-full max-w-3xl pt-4">
+              <p className="px-5 pb-3 text-soft">
+                You aren't in a program, so pick a room to open its chat.
+              </p>
+              <RoomList current={null} onPick={pickRoom} />
+            </div>
+          ) : (
+            <EmptyState
+              icon={MessagesSquareIcon}
+              title="Pick a program"
+              description="You aren't in a program yet. Pick one to open its chat."
+            />
+          )}
         </div>
       ) : empty ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -240,6 +306,23 @@ export function ChatScreen({ program }: { program?: string }) {
           setFocusAfterClose(false);
           composerApi.current?.focus();
         }}
+      />
+      <RoomPickerSheet
+        open={pickingRoom}
+        current={room.meta?.programCode ?? null}
+        onPick={pickRoom}
+        onClose={() => setPickingRoom(false)}
+      />
+      <ReportSheet
+        target={reporting ? { type: "chat_message", id: reporting.id } : null}
+        what="message"
+        onClose={() => setReporting(null)}
+      />
+      <RemoveMessageSheet message={removing} onClose={() => setRemoving(null)} />
+      <MuteSheet
+        user={muteFor?.user ?? null}
+        mode={muteFor?.mode ?? "mute"}
+        onClose={() => setMuteFor(null)}
       />
       {confirm.element}
     </div>

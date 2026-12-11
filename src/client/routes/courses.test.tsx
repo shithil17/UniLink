@@ -16,6 +16,7 @@ const me: Me = {
   username: "dev_cse",
   role: "student",
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 };
 

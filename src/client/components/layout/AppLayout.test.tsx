@@ -73,6 +73,7 @@ const user = (role: Me["role"]): Me => ({
   username: "u",
   role,
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 });
 

@@ -6,6 +6,8 @@ import { removedName } from "./removedNames";
 export const auditActions = {
   ban: "ban",
   unban: "unban",
+  mute: "mute",
+  unmute: "unmute",
   roleChange: "role_change",
   releaseKey: "release_key",
   softDelete: "soft_delete",
@@ -35,7 +37,8 @@ export type AuditAction = (typeof auditActions)[keyof typeof auditActions];
 
 /**
  * The actions an admin can reverse from the stored snapshot. A reversal is not one of them (do the
- * original action again instead), and neither are a password reset (the old hash is never stored),
+ * original action again instead), and neither are a chat mute or unmute (do the opposite action
+ * instead: unmute, or mute again), a password reset (the old hash is never stored),
  * a report resolution or an ID lookup (nothing to restore), adding a faculty member or a course (nothing to restore;
  * hide the row instead). A mod's decision on a held post is not
  * either: the author has already been told, so the author edits and resubmits instead.
@@ -58,6 +61,8 @@ export const reversibleActions: readonly string[] = [
 const LABELS: Record<AuditAction, string> = {
   ban: "Banned a user",
   unban: "Unbanned a user",
+  mute: "Muted a user in chat",
+  unmute: "Unmuted a user in chat",
   role_change: "Changed a role",
   release_key: "Released a student ID",
   soft_delete: "Removed a post",

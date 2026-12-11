@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { timeAgo } from "@/lib/inbox";
 import { photoUrl } from "@/lib/photoForm";
-import { confidenceLabel, categoryLabel, postTypeLabel, ruleLabel } from "@/lib/modQueue";
+import { confidenceLabel, categoryLabel, postKindLabel, ruleLabel } from "@/lib/modQueue";
 import { useDecidePost, useResolveReport } from "@/lib/mod";
 import {
   approvePostConfirm,
@@ -49,7 +49,7 @@ export function PostRow({
         <p className="min-w-0 truncate text-[15px] font-semibold text-ink">
           {post.author ?? "Removed account"}
         </p>
-        <p className="shrink-0 text-[13px] text-faint">{postTypeLabel(post.targetType)} post</p>
+        <p className="shrink-0 text-[13px] text-faint">{postKindLabel(post.targetType)}</p>
       </div>
       <div className="space-y-1 text-[15px] leading-[1.4] break-words whitespace-pre-wrap text-ink">
         {post.text.map((field, i) => (

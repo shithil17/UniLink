@@ -59,13 +59,20 @@ const expiresAt = (createdAt: number) => createdAt + CHAT_MESSAGE_TTL_MS;
  * Adds a message, or replaces the one with the same id, keeping the list sorted. A `message` event is
  * the same for everyone, so its `myReaction` is null: a message already loaded keeps its own.
  */
-export function upsertMessage(items: ChatMessage[], message: ChatMessage): ChatMessage[] {
+export function upsertMessage(
+  items: ChatMessage[],
+  message: ChatMessage,
+  hasOlder = false,
+): ChatMessage[] {
   const index = items.findIndex((m) => m.id === message.id);
   if (index >= 0) {
     const next = items.slice();
     next[index] = { ...message, myReaction: items[index].myReaction };
     return next;
   }
+  // A message restored from before the oldest loaded one (a mod's reversal) while older ones are still
+  // unloaded would sit apart from the rest with a hole between. It arrives with the older page instead.
+  if (hasOlder && items.length > 0 && message.id < items[0].id) return items;
   return [...items, message].sort(byId);
 }
 
@@ -177,11 +184,15 @@ export function nextExpiry(items: ChatMessage[]): number | null {
   return soonest;
 }
 
-/** One socket event applied to the list. */
-export function applyEvent(items: ChatMessage[], event: ChatEvent): ChatMessage[] {
+/** One socket event applied to the list. `hasOlder` says older messages are still unloaded. */
+export function applyEvent(
+  items: ChatMessage[],
+  event: ChatEvent,
+  hasOlder = false,
+): ChatMessage[] {
   switch (event.type) {
     case "message":
-      return upsertMessage(items, event.message);
+      return upsertMessage(items, event.message, hasOlder);
     case "removed":
       return removeMessage(items, event.id);
     case "reactions":
@@ -216,7 +227,7 @@ export function mergeLatest(
   if (page.length === 0) {
     return {
       ...current,
-      items: buffered.reduce(applyEvent, []),
+      items: buffered.reduce((rows, e) => applyEvent(rows, e), [] as ChatMessage[]),
       nextCursor: null,
       syncedTo: newest,
       owed: false,
@@ -229,7 +240,10 @@ export function mergeLatest(
   const nextCursor = older.length > 0 ? current.nextCursor : fetched.nextCursor;
   return {
     ...current,
-    items: buffered.reduce(applyEvent, [...older, ...page]),
+    items: buffered.reduce(
+      (rows, e) => applyEvent(rows, e, nextCursor !== null),
+      [...older, ...page],
+    ),
     nextCursor,
     syncedTo: newest,
     owed: false,
@@ -316,7 +330,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...merged, pending };
     }
     case "event": {
-      const items = applyEvent(state.items, action.event);
+      const items = applyEvent(state.items, action.event, state.nextCursor !== null);
       const pending =
         action.event.type === "message"
           ? settle(state.pending, action.event.message.clientId)

@@ -47,6 +47,7 @@ import {
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGE_TTL_MS,
+  CHAT_MUTE_LENGTHS,
   CHAT_QUOTE_MAX_LENGTH,
 } from "../shared/schemas/chat.ts";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
@@ -241,6 +242,8 @@ export const limits = {
     send: { limit: 10, windowMs: MINUTE },
     // ceiling: a tap-happy person swaps reactions a few times a second in bursts, and a reaction costs about 3 D1 writes, so a loop is stopped at 30 a minute. Revisit if students report hitting it.
     react: { limit: 30, windowMs: MINUTE },
+    // ceiling: a mute is a cooling-off of a few hours or days, or open-ended for someone who keeps coming back; a mod can lift any of them early. Defined in shared code because the mute form lists them. Revisit if mods ask for other lengths.
+    muteLengths: CHAT_MUTE_LENGTHS,
     // ceiling: a person may have the chat open on a phone, a laptop and a tab or two; the oldest socket is closed past this so one account cannot hold unlimited sockets. Revisit if students report being dropped.
     socketsPerUser: 5,
     // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.

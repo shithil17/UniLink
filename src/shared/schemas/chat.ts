@@ -6,6 +6,27 @@ import { id, instant } from "./common";
 export const CHAT_MESSAGE_MAX_LENGTH = 500;
 /** A message lasts this long from when it was sent. The client drops messages as they expire. */
 export const CHAT_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * The mute lengths a mod can pick, in picker order: a stable key (what the request carries), the words
+ * for it and its length in ms (null is indefinite). One place, so the form, the server and the audit
+ * row agree.
+ */
+export const CHAT_MUTE_LENGTHS = {
+  "1h": { label: "1 hour", ms: 60 * 60 * 1000 },
+  "6h": { label: "6 hours", ms: 6 * 60 * 60 * 1000 },
+  "12h": { label: "12 hours", ms: 12 * 60 * 60 * 1000 },
+  "1d": { label: "1 day", ms: 24 * 60 * 60 * 1000 },
+  "1w": { label: "1 week", ms: 7 * 24 * 60 * 60 * 1000 },
+  indefinite: { label: "Until lifted", ms: null },
+} as const;
+
+export const CHAT_MUTE_LENGTH_KEYS = Object.keys(CHAT_MUTE_LENGTHS) as [
+  keyof typeof CHAT_MUTE_LENGTHS,
+  ...(keyof typeof CHAT_MUTE_LENGTHS)[],
+];
+export const chatMuteLength = z.enum(CHAT_MUTE_LENGTH_KEYS);
+export type ChatMuteLength = z.infer<typeof chatMuteLength>;
+
 /** The longest reply quote; a longer message is cut and ends with an ellipsis. */
 export const CHAT_QUOTE_MAX_LENGTH = 100;
 

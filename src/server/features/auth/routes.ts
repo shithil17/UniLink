@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { changePasswordRequest, loginRequest, signupRequest } from "../../../shared/schemas/auth";
 import type { AccountBannedResponse, Me } from "../../../shared/schemas/auth";
-import { parseStudentId } from "../../../shared/studentId";
+import { parseStudentId, programCodeOfSuffix } from "../../../shared/studentId";
 import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { getDb } from "../../db/client";
 import { limits } from "../../limits";
@@ -35,6 +35,7 @@ function toMe(user: UserRow): Me {
     username: user.username,
     role: user.role,
     admissionYear: user.admissionYear,
+    programCode: programCodeOfSuffix(user.studentSuffix),
     mustChangePassword: user.mustChangePassword,
   };
 }
@@ -203,6 +204,7 @@ export const authRoutes = new Hono<AppEnv>()
       username: user.username,
       role: user.role,
       admissionYear: user.admissionYear,
+      programCode: user.programCode,
       mustChangePassword: user.mustChangePassword,
     } satisfies Me);
   });

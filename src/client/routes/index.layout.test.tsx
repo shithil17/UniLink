@@ -30,6 +30,7 @@ const me = {
   username: "abcdefghij_klmnopqrs",
   role: "student",
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 } as Me;
 

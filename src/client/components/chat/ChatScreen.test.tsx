@@ -23,6 +23,7 @@ const ME: Me = {
   username: "me_user",
   role: "student",
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 };
 const CID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -102,6 +103,27 @@ beforeEach(() => {
           nextCursor: null,
         });
       }
+      if (method === "GET" && url.startsWith("/api/chat/rooms")) {
+        return json(200, {
+          rooms: [
+            { programCode: "42", programName: "BS in Computer Science & Engineering" },
+            { programCode: "50", programName: "MS in Computer Science & Engineering" },
+          ],
+        });
+      }
+      if (method === "GET" && /^\/api\/mod\/chat\/messages\/\d+\/author/.test(url)) {
+        return json(200, {
+          id: 77,
+          username: "alice",
+          role: "student",
+          bannedAt: null,
+          mustChangePassword: false,
+          createdAt: 1,
+          probingFlaggedAt: null,
+          postingBlockedUntil: null,
+          mute: null,
+        });
+      }
       if (method === "POST") {
         const body = JSON.parse(init?.body as string);
         posts.push(body);
@@ -125,11 +147,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderChat() {
+async function renderChat(me: Me = ME) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(["me"], ME);
+  client.setQueryData(["me"], me);
   const root = createRootRoute({ component: () => <ChatScreen /> });
   const router = createRouter({
     routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: "/chat" })]),
@@ -315,5 +337,36 @@ describe("ChatScreen reactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Like, 1" }));
     await waitFor(() => expect(screen.queryByText("hello")).toBeNull());
     expect(toasts.error).toHaveBeenCalled();
+  });
+});
+
+describe("ChatScreen moderation", () => {
+  const MOD: Me = { ...ME, username: "mod_1", role: "mod" };
+
+  it("gives a student Report on someone else's message, no Remove and no room picker", async () => {
+    items = [msg(1, "alice", "hi")];
+    await renderChat();
+    await screen.findByText("hi");
+    expect(screen.queryByRole("button", { name: /Change room/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Message actions, from alice/ }));
+    expect(await screen.findByRole("button", { name: "Report" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove message" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mute in chat" })).toBeNull();
+  });
+
+  it("gives a mod Remove and, once the author is known, Mute", async () => {
+    items = [msg(1, "alice", "hi")];
+    await renderChat(MOD);
+    await screen.findByText("hi");
+    fireEvent.click(screen.getByRole("button", { name: /Message actions, from alice/ }));
+    expect(await screen.findByRole("button", { name: "Remove message" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Mute in chat" })).toBeTruthy();
+  });
+
+  it("shows a mod the room name as a control that opens the picker", async () => {
+    items = [msg(1, "alice", "hi")];
+    await renderChat(MOD);
+    fireEvent.click(await screen.findByRole("button", { name: /Change room/ }));
+    expect(await screen.findByRole("button", { name: /MS in Computer/ })).toBeTruthy();
   });
 });

@@ -7,6 +7,7 @@ const FAILURES: Record<ActionFailure, { status: 403 | 404 | 409; message: string
   forbidden_target: { status: 403, message: "You can't do that to this account." },
   already_banned: { status: 409, message: "That account is already banned." },
   not_banned: { status: 409, message: "That account is not banned." },
+  not_muted: { status: 409, message: "That account is not muted." },
   key_already_released: { status: 409, message: "That student ID was already released." },
   role_unchanged: { status: 409, message: "That account already has this role." },
   conflict: { status: 409, message: "That changed while you were working. Reload and try again." },

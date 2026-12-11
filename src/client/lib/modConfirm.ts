@@ -2,6 +2,7 @@ import { auditActionLabel, auditActions } from "../../shared/auditActions";
 import { removedName, type RemovedName } from "../../shared/removedNames";
 import { DEPARTMENTS } from "../../shared/departments";
 import type { Role } from "../../shared/modPolicy";
+import { CHAT_MUTE_LENGTHS, type ChatMuteLength } from "../../shared/schemas/chat";
 import { notificationCopy } from "../../shared/notificationCopy";
 import type { FacultyInput, FacultyPatch, ModFaculty } from "../../shared/schemas/faculty";
 import type {
@@ -12,7 +13,7 @@ import type {
 } from "../../shared/schemas/moderation";
 import type { z } from "zod";
 import type { UserAction } from "./mod";
-import { categoryLabel, postTypeLabel } from "./modQueue";
+import { categoryLabel, postKindLabel } from "./modQueue";
 
 /*
  * What the confirm dialog says before a mod or admin action goes out. Every action builds its words
@@ -114,6 +115,14 @@ export function userActionConfirm(
           "This can't be reversed.",
         ],
       };
+    case "unmute":
+      return {
+        title: "Unmute user",
+        confirmLabel: "Unmute user",
+        lead: `${user.username} will be unmuted in chat.`,
+        facts,
+        effects: ["They can send messages and react again at once."],
+      };
     case "clear-probing":
       return {
         title: "Clear flag",
@@ -126,6 +135,49 @@ export function userActionConfirm(
         ],
       };
   }
+}
+
+export function muteConfirm(
+  user: UserTarget,
+  { length, reason }: { length: ChatMuteLength; reason: string },
+): ConfirmContent {
+  const { label, ms } = CHAT_MUTE_LENGTHS[length];
+  return {
+    title: "Mute user",
+    confirmLabel: "Mute user",
+    destructive: true,
+    lead: `${user.username} will be muted in chat.`,
+    facts: [userFact(user), { label: "Length", value: label }, reasonFact(reason)],
+    effects: [
+      "They can read and report, but can't send messages or react, in any room.",
+      ms === null
+        ? "It lasts until a mod unmutes them."
+        : "It ends by itself. You can unmute them sooner.",
+      "They see when it ends and your reason. A mute that is already running is replaced.",
+    ],
+  };
+}
+
+/** A mod removing one chat message from the room. */
+export function removeChatMessageConfirm(
+  message: { username: string; body: string },
+  reason: string,
+): ConfirmContent {
+  return {
+    title: "Remove message",
+    confirmLabel: "Remove message",
+    destructive: true,
+    lead: "This message will be removed for everyone in the room.",
+    facts: [
+      { label: "From", value: message.username },
+      { label: "Message", value: excerpt(message.body) },
+      reasonFact(reason),
+    ],
+    effects: [
+      "Any open reports on it close as handled.",
+      "The author is told it was removed. Your reason stays in the audit log. An admin can reverse the removal from there.",
+    ],
+  };
 }
 
 export function roleChangeConfirm(
@@ -233,7 +285,7 @@ export function removeReportedConfirm(
 
 const postFacts = (post: ModQueuePost): Fact[] => [
   { label: "Author", value: post.author ?? "Removed account" },
-  { label: "Post", value: `${postTypeLabel(post.targetType)} post` },
+  { label: "Post", value: postKindLabel(post.targetType) },
   { label: "Text", value: excerpt(post.text.join(" · ")) },
 ];
 
@@ -245,9 +297,11 @@ export function approvePostConfirm(post: ModQueuePost): ConfirmContent {
     lead: "This held post will go live.",
     facts: postFacts(post),
     effects: [
-      removedName(post.targetType) === "link"
-        ? "The student who asked can see it now."
-        : "Other students can see it now.",
+      post.targetType === "chat_message"
+        ? "It shows in the room now, if it is less than a day old."
+        : removedName(post.targetType) === "link"
+          ? "The student who asked can see it now."
+          : "Other students can see it now.",
       `The author gets an inbox message: "${detail}"`,
     ],
   };

@@ -39,6 +39,18 @@ export function hasUnreadChat(latestId: number | null | undefined, lastRead: num
   return latestId != null && latestId > lastRead;
 }
 
+/**
+ * Whether the room on screen is the person's own: no `program` in the URL, or the server gives them
+ * their own room anyway (a student's room never follows the URL), or they named their own program.
+ * Only then does reading it clear the unread dot.
+ */
+export function readsOwnRoom(
+  me: { role: string; programCode: string | null } | null | undefined,
+  program: string | undefined,
+): boolean {
+  return !program || me?.role === "student" || (me != null && program === me.programCode);
+}
+
 function subscribe(fn: () => void) {
   listeners.add(fn);
   // Another tab of the same browser moved it forward.

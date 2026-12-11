@@ -167,7 +167,7 @@ export function MessageBubble({
                       aria-pressed={mine}
                       aria-label={`${CHAT_REACTION_LABELS[r.reaction]}, ${r.count}`}
                       onClick={() => onReact(message.id, r.reaction)}
-                      className={`relative inline-flex h-6 items-center gap-1 rounded-full px-2 text-[13px] leading-none tabular-nums before:absolute before:-inset-1 before:content-[''] ${mine ? "bg-brand-soft text-brand-ink inset-ring-1 inset-ring-brand" : "bg-tint text-soft"} ${focusRing}`}
+                      className={`relative inline-flex h-6 items-center gap-1 rounded-full px-2 text-[13px] leading-none tabular-nums before:absolute before:-inset-x-0.5 before:-inset-y-2.5 before:content-[''] ${mine ? "bg-brand-soft text-brand-ink inset-ring-1 inset-ring-brand" : "bg-tint text-soft"} ${focusRing}`}
                     >
                       <span aria-hidden="true">{CHAT_REACTIONS[r.reaction]}</span>
                       <span aria-hidden="true">{r.count}</span>

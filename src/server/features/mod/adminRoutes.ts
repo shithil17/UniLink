@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { z } from "zod";
-import { reversibleActions } from "../../../shared/auditActions";
+import { auditActions, reversibleActions } from "../../../shared/auditActions";
 import {
   auditQuery,
   reasonBody,
@@ -18,7 +18,7 @@ import { facultyRepo } from "../../repos/faculty";
 import { usersRepo } from "../../repos/users";
 import { reverse, type ReverseFailure } from "../../reverse";
 import { validateJson, validateQuery } from "../../validate";
-import { closeChatSocketsOfUser } from "../chat/service";
+import { announceModeratedChange, closeChatSocketsOfUser } from "../chat/service";
 import { changeRole } from "./actions";
 import { pageParams, toPage } from "../../paging";
 import { actionFailure, actorOf, badCursor, paramId } from "./respond";
@@ -103,6 +103,7 @@ export const adminRoutes = new Hono<AppEnv>()
       resourceIds("resource_submission"),
     );
     const postLabels = await reportTargets.lost_found.labels(db, resourceIds("lost_found"));
+    const chatLabels = await reportTargets.chat_message.labels(db, resourceIds("chat_message"));
     const reversals = await log.reversalsOf(page.items.map((r) => r.id));
     const nameOf = (id: string) => names.get(Number(id)) ?? `user #${id}`;
 
@@ -128,7 +129,9 @@ export const adminRoutes = new Hono<AppEnv>()
                       ? (linkLabels.get(Number(r.targetId)) ?? null)
                       : r.targetType === "lost_found"
                         ? (postLabels.get(Number(r.targetId)) ?? null)
-                        : null,
+                        : r.targetType === "chat_message"
+                          ? (chatLabels.get(Number(r.targetId)) ?? null)
+                          : null,
           reason: r.reason,
           createdAt: r.createdAt,
           reverses: r.reversesId,
@@ -160,6 +163,10 @@ export const adminRoutes = new Hono<AppEnv>()
         Number(original.targetId),
         true,
       );
+    }
+    // Reversing a removal brings a chat message back (or leaves it removed once it is a day old).
+    if (original?.action === auditActions.softDelete && /^\d+$/.test(original.targetId)) {
+      await announceModeratedChange(c.env, db, original.targetType, Number(original.targetId));
     }
     return c.json({ id: result.id } satisfies z.infer<typeof reverseResult>, 201);
   });

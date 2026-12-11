@@ -44,7 +44,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { useDockHidden } from "@/lib/useDockHidden";
 import { badgeLabel } from "@/lib/inbox";
-import { hasUnreadChat, useDocumentVisible, useLastRead } from "@/lib/chatUnread";
+import { hasUnreadChat, readsOwnRoom, useDocumentVisible, useLastRead } from "@/lib/chatUnread";
 import { AuthAside } from "@/components/auth/AuthForm";
 import { Logo } from "@/components/layout/Logo";
 import { activeTab, barPillIndex, isSplitAuthPath, mainTabs, type MainTab } from "@/lib/nav";
@@ -183,8 +183,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const chatScreen = hasTabs && pathname === "/chat";
   // The dot says a message from someone else is waiting in the person's own room. It clears at once
   // on opening the chat, without waiting for the poll: the room being open and shown is enough.
-  // `?program` is another room (a mod's picker), so it does not count as reading their own.
-  const readingOwnRoom = chatScreen && pageVisible && !(search as { program?: string }).program;
+  // `?program` is another room for a mod or admin (their picker), so it does not count as reading
+  // their own; a student always gets their own room, whatever the URL says.
+  const readingOwnRoom =
+    chatScreen && pageVisible && readsOwnRoom(me.data, (search as { program?: string }).program);
   const chatDot = !readingOwnRoom && hasUnreadChat(unreadData?.chatLatestId, lastChatRead);
   const username = me.data?.username ?? "";
   // Signed out, log in and sign up go edge to edge from `lg`: `AuthAside` is the left column and

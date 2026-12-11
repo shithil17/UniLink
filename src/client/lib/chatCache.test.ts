@@ -60,6 +60,28 @@ describe("upsertMessage", () => {
   });
 });
 
+describe("a restored old message", () => {
+  const restored = { type: "message", message: msg(20) } satisfies ChatEvent;
+
+  it("is left for the older page while older messages are unloaded, so there is no hole", () => {
+    const loaded = state([msg(50), msg(60)], "50");
+    expect(ids(chatReducer(loaded, { type: "event", event: restored }).items)).toEqual([50, 60]);
+  });
+
+  it("is inserted in order once everything older is loaded", () => {
+    const loaded = state([msg(50), msg(60)], null);
+    expect(ids(chatReducer(loaded, { type: "event", event: restored }).items)).toEqual([
+      20, 50, 60,
+    ]);
+  });
+
+  it("still replaces a loaded message of that id, and a newer new one is added", () => {
+    const loaded = state([msg(50), msg(60)], "50");
+    const live = { type: "message", message: msg(70) } satisfies ChatEvent;
+    expect(ids(chatReducer(loaded, { type: "event", event: live }).items)).toEqual([50, 60, 70]);
+  });
+});
+
 describe("removeMessage", () => {
   it("drops the message and makes loaded quotes of it unavailable", () => {
     const quoted = msg(2, {

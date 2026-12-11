@@ -66,7 +66,7 @@ function RemoveForm({
               ...removeReportedConfirm(report, reason),
               run: async () => {
                 await remove.mutateAsync({ id: report.id, reason });
-                toast.success(`${name === "link" ? "Link" : "Request"} removed. Reports closed.`);
+                toast.success(`${name[0].toUpperCase()}${name.slice(1)} removed. Reports closed.`);
                 onClose();
               },
             })

@@ -24,6 +24,7 @@ const student: ModUser = {
   createdAt: 1,
   probingFlaggedAt: null,
   postingBlockedUntil: null,
+  mute: null,
 };
 
 /** The confirm sheet whose heading is `title`, once it is open. */
@@ -86,6 +87,26 @@ describe("UserSheet", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Clear flag" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock.mock.calls[0][0]).toBe("/api/mod/users/5/clear-probing");
+  });
+
+  it("shows a mute with its end and reason, and offers Unmute and a changed mute", () => {
+    renderSheet(
+      { ...student, mute: { until: null, reason: "spamming" } },
+      { username: "mod_1", role: "mod" },
+    );
+    expect(screen.getByText(/Muted in chat until a moderator lifts it/)).toBeTruthy();
+    expect(screen.getByText(/spamming/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change mute" })).toBeTruthy();
+  });
+
+  it("offers Mute in chat to a mod for an unmuted student, and nothing on another mod", () => {
+    renderSheet(student, { username: "mod_1", role: "mod" });
+    expect(screen.getByRole("button", { name: "Mute in chat" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Unmute" })).toBeNull();
+    cleanup();
+    renderSheet({ ...student, role: "mod" }, { username: "mod_1", role: "mod" });
+    expect(screen.queryByRole("button", { name: "Mute in chat" })).toBeNull();
   });
 
   it("offers no clear-flag button for an unflagged user", () => {
