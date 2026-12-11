@@ -34,6 +34,8 @@ flowchart TD
 
 A hidden post is visible only to its author and mods. A mod who approves it republishes it and resolves its open reports; one who removes it soft-deletes it. Reports on a user never hide anything.
 
+A chat message is a moderated post type (target type `chat_message`), so the same steps apply, with two differences. A held chat message is not shown in the room to anyone, its author included, and mods read it in the queue. And every change of state (hidden after reports, approved, rejected, removed, or an admin's reversal) is also broadcast to the open chats of its room, so the message leaves or returns at once. A mod can also remove a chat message straight from the room, with or without a report. The sequence is in [`chat-flow.md`](chat-flow.md).
+
 ## Acting on a user
 
 ```mermaid
@@ -56,6 +58,33 @@ flowchart TD
   J --> K
   K --> Z([End])
 ```
+
+## Mute and unmute in chat
+
+A mute covers chat only: sending and reacting in every room. The muted user can still read and report. It follows the same who-may-act-on-whom rule as a ban.
+
+```mermaid
+flowchart TD
+  A([Mod picks Mute in chat or Unmute, from a user or from a chat message]) --> B{Target is the actor or an admin?}
+  B -- yes --> X[/403 forbidden_target/]
+  B -- no --> C{Actor is mod and target is a mod?}
+  C -- yes --> X
+  C -- no --> D{Action}
+  D -- unmute --> E{A mute in force?}
+  E -- no --> Y[/409 not_muted/]
+  E -- yes --> F[Delete the mute row]
+  F --> J[Audit row unmute with the earlier mute as snapshot]
+  D -- mute --> G[Pick 1 hour, 6 hours, 12 hours, 1 day, 1 week or until lifted, and a reason]
+  G --> H[Save the mute and replace any mute in force]
+  H --> I[Audit row mute, the length and the reason together, the earlier mute as snapshot]
+  I --> K[Close the user's chat sockets]
+  J --> K
+  K --> L[Their chat resyncs and the composer shows the mute or comes back]
+  L --> M[A nightly job deletes mutes whose end has passed, indefinite ones stay]
+  M --> Z([End])
+```
+
+A mute sends no inbox row and no push: it is shown in the chat itself, with when it ends and the reason. A mute or an unmute is not reversible from the audit log (409 `not_reversible`), so the opposite action is used instead.
 
 ## ID conflict
 
