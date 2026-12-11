@@ -51,6 +51,8 @@ The order is objects first, rows second, so a post never points at a photo that 
 
 A post the rules refuse is saved all the same, as `rejected`: only its poster (and mods) can see it, it shows "Not approved" with the reason category, and the poster can edit it or tap "Ask a moderator to look" (`POST /api/lostfound/id/resubmit`, which sends it to the review queue). Nothing of it is in the feed and no possible-match notice goes out.
 
+A post that 3 reports (or the screen) moved to `pending_review` cannot be edited until a moderator decides: `PATCH` answers 409 `held_for_review` before any photo, upload cap or R2 write, and the UPDATE is guarded with `status <> 'pending_review'`, so a report landing mid-edit gets the same 409 and the objects the edit just wrote are deleted. Without that, an edit would be screened, pass and write `published`, undoing the hold. Resolve and renew change only the state and the expiry, never the status, and "Ask a moderator to look" only moves a rejected post to the queue, so none of them can republish a held post. Resources have no edit or resubmit route for requests or links, so they have no such path.
+
 The screening rules read the title, description, place and the private verification detail. A student ID or a card number makes the post `rejected` in every category. The category ID or card allows photos, and the form asks the poster to cover the number, but no photo is read and none is held for review.
 
 ## Possible match

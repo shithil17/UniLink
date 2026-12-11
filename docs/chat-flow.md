@@ -32,6 +32,9 @@ sequenceDiagram
     API->>DB: Is this client id already stored for this author?
     alt already stored
       API-->>UI: The earlier result again, nothing is broadcast a second time
+    else stored, then deleted or expired
+      API-->>UI: 410 message_gone, nothing is sent again
+      UI->>UI: Remove the bubble and toast, the text is not given back
     else new message
       API->>DB: Is the reply target visible in this room?
       alt reply target gone, expired, held or in another room
@@ -66,13 +69,13 @@ sequenceDiagram
   end
 ```
 
-If the request never reaches the server, or the server answers with an error of its own, the bubble stays as **Not sent** with Retry and Discard. Retry sends the **same client id**, so a first attempt that did arrive is not posted twice (the stored result comes back and nothing is broadcast again). A retry still counts against the rate limit. A refused or limited message is dropped from the list and its text goes back to an empty composer, where the fixed text is sent with a new client id.
+If the request never reaches the server, or the server answers with an error of its own, the bubble stays as **Not sent** with Retry and Discard. Retry sends the **same client id**, so a first attempt that did arrive is not posted twice (the stored result comes back and nothing is broadcast again). A retry still counts against the rate limit. A retry of a message that was saved and has since been deleted or expired is answered `410 message_gone` (the stored message is never put back): the bubble is dropped with a short toast and the text is not restored. A refused or limited message is dropped from the list and its text goes back to an empty composer, where the fixed text is sent with a new client id.
 
 A reaction follows the same first checks (mute, probing cooldown, 30 a minute), then `PUT /api/chat/messages/:id/reaction` stores the wanted state in one write. Only a real change is broadcast (`reactions` event with counts, never who). An author's delete is a soft delete with an audit row, followed by a `removed` event.
 
 ## Open, drop, reconnect and catch up
 
-The client keeps the socket open only while the chat screen is open and the page is visible. Every time a socket opens, and every time the page comes back to the foreground, it refetches the latest page over HTTP. That page replaces what the client holds in its range, so a deletion, a reaction or a mute it missed is picked up, and events that arrived during the fetch are applied on top.
+The client keeps the socket open only while the chat screen is open and the page is visible. Every time a socket opens, and every time the page comes back to the foreground, it refetches the latest page over HTTP. That page replaces what the client holds in its range, so a deletion, a reaction or a mute it missed is picked up, and events that arrived during the fetch are applied on top. Every row the client shows after a resync was confirmed by the server in that resync: when the client holds rows older than the latest page and the room has older history, it walks back over older pages (50 a page, the largest allowed) until it covers the oldest row it holds or the history ends, up to 10 pages (`limits.chat.resyncMaxPages`). The page, the walked pages and the buffered events are merged in one step, so a half-merged list is never shown, and a failed walk applies nothing, like a failed resync. Rows older than what the walk covered (or older than the latest page when the room has nothing older) are dropped and scrolling up continues from the walk's last cursor. Reactions and quotes in those rows are refreshed the same way.
 
 ```mermaid
 sequenceDiagram
@@ -91,6 +94,7 @@ sequenceDiagram
   API->>API: 426 if not an upgrade, 403 if the Origin differs, then session, ban, room, 60 connects a minute
   API->>Room: Forward the upgrade with the user id set by the server
   Room-->>UI: 101 and the socket opens, the oldest socket past 5 is closed with 4002
+  API->>DB: After the accept, is the session still there, the user not banned and the role the same? If not, close the user's sockets in this room with 4001
   UI->>API: GET the latest page again, the resync on open
   API-->>UI: Page, merged with the events seen meanwhile
 
