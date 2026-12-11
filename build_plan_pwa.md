@@ -1388,7 +1388,7 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 - [ ] **Step 4 — Demo rehearsal:** the run sheet below, start to finish.
 - [x] **Step 5 — Reactions:** toggle route, broadcast, picker and counts.
 - [x] **Step 6 — Moderation:** post type registration (reports, queue, auto-hide, soft-delete, reversal), report and remove actions in the chat, mute and unmute, room picker for mods and admins.
-- [ ] **Step 7 — Cleanup:** nightly purge job in `cronJobs`. Must land before any deploy; the demo does not need it, because reads already filter on age.
+- [x] **Step 7 — Cleanup:** nightly purge job in `cronJobs`. Must land before any deploy; the demo does not need it, because reads already filter on age.
 
 ### Demo run sheet (local only)
 
@@ -1405,10 +1405,10 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 ### Checklist — Test Scripts & Smoke Tests
 
-- [ ] `src/server/features/chat/chat.api.test.ts`: a student reads and writes only their own program's room even when the request names another, BS and MS CSE are separate, a mod can open any room, no email, full name or student ID in a response, a brand-new account can send, banned and muted users cannot send or react, each mute length and the indefinite one, the length and rate caps, a refused message is neither stored as published nor broadcast, a repeated client id posts once, replies across rooms are refused, one reaction per user, only the author or a mod can delete.
-- [ ] Same file, time and delivery: messages older than 24 hours are not listed, the purge keeps ones with an open report or in the queue, removals are audited and broadcast, a failed broadcast still returns the saved message, the upgrade refuses a missing session and a foreign `Origin`, a ban closes the socket.
+- [x] `src/server/features/chat/chat.api.test.ts`: a student reads and writes only their own program's room even when the request names another, BS and MS CSE are separate, a mod can open any room, no email, full name or student ID in a response, a brand-new account can send, banned and muted users cannot send or react, each mute length and the indefinite one, the length and rate caps, a refused message is neither stored as published nor broadcast, a repeated client id posts once, replies across rooms are refused, one reaction per user, only the author or a mod can delete.
+- [x] Same file, time and delivery: messages older than 24 hours are not listed, the purge keeps ones with an open report or in the queue, removals are audited and broadcast, a failed broadcast still returns the saved message, the upgrade refuses a missing session and a foreign `Origin`, a ban closes the socket.
 - [x] `src/server/moderation/rules.test.ts` and `src/shared/resourceUrl.test.ts`: NSU PDF, Google Meet, Drive and Forms links pass. Every Facebook link shape passes (group post, permalink, photo, share, `fb.watch`), including ids that pass the card checksum or look like a student ID. Google Maps long links with coordinates and both short forms pass. Still refused: a card number or student ID outside a link, a student ID inside an untrusted link, a look-alike host, another `goo.gl` link, and `http`.
-- [ ] Run: `vp test chat rules resourceUrl`
+- [x] Run: `vp test chat rules resourceUrl`
 
 ### Test Gate 13c
 

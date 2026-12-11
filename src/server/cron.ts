@@ -5,6 +5,7 @@ import { getDb } from "./db/client";
 import { lostFoundPosts } from "./db/schema";
 import { limits } from "./limits";
 import { purgeDueWithPhotos } from "./photos/purge";
+import { chatRepo } from "./repos/chat";
 import { lostFoundPurgeWindow } from "./repos/lostFound";
 import { resourceRequestsRepo } from "./repos/resources";
 
@@ -63,10 +64,29 @@ export const purgeLostFound: CronJob = {
   },
 };
 
+/**
+ * Chat messages a day old, whatever their status, except ones with an open report or waiting in the
+ * mod queue. Reactions go by cascade. Bounded batches per run (`limits.chat.purge`).
+ */
+export const purgeChatMessages: CronJob = {
+  name: "chat_messages:purge",
+  targetType: "chat_message",
+  run: (db, now) => chatRepo(db).purgeDue(now),
+};
+
+/** Chat mutes whose end has passed, so a long-gone reason is not kept. Indefinite mutes stay. */
+export const purgeChatMutes: CronJob = {
+  name: "chat_mutes:expired",
+  targetType: "chat_mute",
+  run: (db, now) => chatRepo(db).purgeExpiredMutes(now),
+};
+
 export const cronJobs: readonly CronJob[] = [
   purgeExpiredResourceRequests,
   purgeFulfilledResourceRequests,
   purgeLostFound,
+  purgeChatMessages,
+  purgeChatMutes,
 ];
 
 /**

@@ -280,6 +280,19 @@ describe("live delivery", () => {
     expect(a.texts).toEqual([]);
   });
 
+  it("answers 202 for a held message, and neither lists nor broadcasts it", async () => {
+    const a = await connect(bob);
+    const res = await send(ann, "held for review", {}, { ...env, SCREEN_FORCE_REVIEW: "1" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ status: "pending_review" });
+    await settle();
+    expect(a.texts).toEqual([]);
+    const page = await request("GET", "/api/chat/messages", bob.token);
+    expect(((await page.json()) as { items: unknown[] }).items).toEqual([]);
+    const stored = await db().select().from(chatMessages).all();
+    expect(stored.map((m) => m.status)).toEqual(["pending_review"]);
+  });
+
   it("carries no user id, email, full name or student ID", async () => {
     const a = await connect(bob);
     await send(ann, "who am i");
