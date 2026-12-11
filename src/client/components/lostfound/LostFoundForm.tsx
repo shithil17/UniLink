@@ -256,7 +256,7 @@ export function LostFoundForm({
           ) : null}
           <ContactInput />
           <PhotoPicker value={photos} onChange={setPhotos} disabled={save.isPending}>
-            <p className="min-h-[2.8em] text-[13px] leading-[1.4] text-soft">
+            <p className="min-h-[4.2em] text-[13px] leading-[1.4] text-soft">
               {needsCoverNote(category) ? COVER_NUMBER_NOTE : PHOTO_NOTE}
             </p>
           </PhotoPicker>

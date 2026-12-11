@@ -11,6 +11,7 @@ import {
   missingTargetLabel,
   rejectPostConfirm,
   removableName,
+  removeChatMessageConfirm,
   removeReportedConfirm,
   releaseKeyConfirm,
   resolveReportConfirm,
@@ -225,6 +226,14 @@ describe("excerpt", () => {
   });
 });
 
+describe("removeChatMessageConfirm", () => {
+  it("tells the mod the author sees the reason", () => {
+    const c = removeChatMessageConfirm({ username: "sam_1", body: "hello" }, "spam");
+    expect(c.effects.join(" ")).toMatch(/sees your reason/);
+    expect(c.effects.join(" ")).not.toMatch(/stays in the audit log/);
+  });
+});
+
 describe("removeReportedConfirm", () => {
   it("names what is removed, the reporter and the reason, and says it can be reversed", () => {
     const c = removeReportedConfirm(
@@ -243,6 +252,7 @@ describe("removeReportedConfirm", () => {
       { label: "Reason", value: "not course material" },
     ]);
     expect(c.effects.join(" ")).toMatch(/reverse/);
+    expect(c.effects.join(" ")).toMatch(/sees your reason/);
   });
 
   it("is offered for requests and links, not users", () => {

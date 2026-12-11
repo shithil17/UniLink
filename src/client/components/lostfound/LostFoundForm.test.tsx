@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { COVER_NUMBER_NOTE, ID_WARNING, LOST_PROPERTY_NOTE } from "@/lib/lostFound";
+import { COVER_NUMBER_NOTE, ID_WARNING, LOST_PROPERTY_NOTE, PHOTO_NOTE } from "@/lib/lostFound";
 import { toast } from "@/lib/toast";
 import type { LostFoundDetail } from "../../../shared/schemas/lostFound";
 import { LostFoundForm } from "./LostFoundForm";
@@ -81,6 +81,17 @@ describe("LostFoundForm", () => {
     expect(
       screen.getByRole("radiogroup", { name: "What happened" }).getAttribute("aria-disabled"),
     ).toBe("true");
+  });
+
+  it("states the photo rules and holds the note's height when the category swaps it", () => {
+    setup();
+    const general = screen.getByText(PHOTO_NOTE);
+    expect(general.textContent).toMatch(/Up to 3 photos. The first one is the cover./);
+    expect(general.textContent).toMatch(/No documents and no faces/);
+    expect(general.className).toContain("min-h-[4.2em]");
+    expect(COVER_NUMBER_NOTE).toMatch(/Up to 3 photos. The first one is the cover./);
+    expect(COVER_NUMBER_NOTE).toMatch(/No faces/);
+    expect(COVER_NUMBER_NOTE).not.toMatch(/No documents/);
   });
 
   it("fills the place from a quick pick, marks it, and still takes typed text", () => {

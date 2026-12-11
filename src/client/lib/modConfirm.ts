@@ -175,7 +175,7 @@ export function removeChatMessageConfirm(
     ],
     effects: [
       "Any open reports on it close as handled.",
-      "The author is told it was removed. Your reason stays in the audit log. An admin can reverse the removal from there.",
+      "The author is told it was removed and sees your reason. An admin can reverse the removal from the audit log.",
     ],
   };
 }
@@ -278,7 +278,7 @@ export function removeReportedConfirm(
     ],
     effects: [
       "Every open report on it closes as handled.",
-      "Your reason stays in the audit log. An admin can reverse the removal from there.",
+      "The author is told it was removed and sees your reason. An admin can reverse the removal from the audit log.",
     ],
   };
 }

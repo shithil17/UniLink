@@ -46,6 +46,7 @@ function RemoveForm({ message, onClose }: { message: ChatMessage; onClose: () =>
           id={`remove-message-${message.id}`}
           submitLabel="Remove message"
           variant="destructive"
+          hint="The author sees this reason in their inbox. It also goes in the audit log."
           onCancel={onClose}
           onSubmit={(reason) =>
             confirm.ask({

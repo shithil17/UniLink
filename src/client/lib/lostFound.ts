@@ -57,11 +57,16 @@ export const ID_WARNING =
 export const LOST_PROPERTY_NOTE =
   "The app does not hold items or verify ownership. You can also check with campus security or the lost-property office.";
 
-/** The note above the photo picker for the "ID or card" category. */
-export const COVER_NUMBER_NOTE =
-  "Cover the student ID or card number before you add a photo. Anyone can see the photos, so make sure no number can be read.";
+/**
+ * The note above the photo picker. It swaps with the category, so the form holds a three-line
+ * height for it (4.2em) and nothing shifts at 390px.
+ */
+export const PHOTO_NOTE =
+  "Up to 3 photos. The first one is the cover. No documents and no faces of people.";
 
-export const PHOTO_NOTE = "Up to 3 photos. The first one is the cover.";
+/** The "ID or card" category allows a photo of the card itself, with the number covered. */
+export const COVER_NUMBER_NOTE =
+  "Up to 3 photos. The first one is the cover. No faces. Cover the ID or card number so it can't be read. Anyone can see the photos.";
 
 export const VERIFICATION_NOTE =
   "Optional. Something only the real owner would know, such as a sticker or what is inside. Only you can see it, nobody else.";

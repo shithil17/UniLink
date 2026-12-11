@@ -60,6 +60,7 @@ function RemoveForm({
           id={`remove-reason-${report.id}`}
           submitLabel={`Remove ${name}`}
           variant="destructive"
+          hint="The author sees this reason in their inbox. It also goes in the audit log."
           onCancel={onClose}
           onSubmit={(reason) =>
             confirm.ask({
