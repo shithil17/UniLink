@@ -36,6 +36,7 @@ export const reportTargetType = z.enum([
   "resource_request",
   "resource_submission",
   "lost_found",
+  "chat_message",
 ]);
 
 /**
@@ -47,6 +48,7 @@ export const removableReportTargets: readonly z.infer<typeof reportTargetType>[]
   "resource_request",
   "resource_submission",
   "lost_found",
+  "chat_message",
 ];
 
 /** Contact details; only ever returned by the per-post contact endpoint, never in feeds. */

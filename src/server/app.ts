@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { authRoutes } from "./features/auth/routes";
 import { attemptRoutes } from "./features/attempts/routes";
+import { chatRoutes } from "./features/chat/routes";
 import { cgpaRoutes } from "./features/cgpa/routes";
 import { routineRoutes } from "./features/routine/routes";
 import { courseRoutes, studentCourseRoutes } from "./features/courses/routes";
@@ -26,6 +27,7 @@ export const app = new Hono<AppEnv>()
   .route("/courses", courseRoutes)
   .route("/attempts", attemptRoutes)
   .route("/cgpa", cgpaRoutes)
+  .route("/chat", chatRoutes)
   .route("/routine", routineRoutes)
   .route("/student-courses", studentCourseRoutes)
   .route("/faculty", facultyRoutes)

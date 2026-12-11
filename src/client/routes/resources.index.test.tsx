@@ -64,7 +64,7 @@ function renderAt(path: string, helpable: HelpableResourceRequestList | Error) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnMount: false } },
   });
   queryClient.setQueryData(["me"], me);
-  queryClient.setQueryData(["inbox", "unread-count"], { count: 0 });
+  queryClient.setQueryData(["inbox", "unread-count"], { count: 0, chatLatestId: null });
   queryClient.setQueryData(["resources", "mine"], {
     pages: [{ items: [], nextCursor: null }],
     pageParams: [""],

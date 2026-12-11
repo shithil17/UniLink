@@ -103,7 +103,7 @@ function renderCourses(path: string) {
   queryClient.setQueryData(["attempts", "list"], []);
   queryClient.setQueryData(["attempts", "summary"], summary);
   queryClient.setQueryData(["planner", "target"], { targetCgpa: null });
-  queryClient.setQueryData(["inbox", "unread-count"], { count: 0 });
+  queryClient.setQueryData(["inbox", "unread-count"], { count: 0, chatLatestId: null });
   const router = createRouter({
     routeTree,
     context: { queryClient },

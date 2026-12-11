@@ -63,12 +63,17 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
     title: "Your lost or found post is live",
     detail: "A moderator approved it, so other students can see it now.",
   },
+  chat_message: {
+    title: "Your chat message is live",
+    detail: "A moderator approved it, so your program's room can see it now.",
+  },
 };
 
 const REMOVED_TITLE: Record<RemovedContentKind, string> = {
   resource_request: "A moderator removed your request for materials",
   resource_submission: "A moderator removed a link you sent to a request",
   lost_found: "A moderator removed your lost or found post",
+  chat_message: "A moderator removed your chat message",
 };
 
 /**

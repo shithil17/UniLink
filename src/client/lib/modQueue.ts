@@ -36,6 +36,7 @@ const POST_TYPE_LABELS: Record<string, string> = {
   resource_request: "Resource request",
   resource_submission: "Resource submission",
   lost_found: "Lost and found",
+  chat_message: "Chat",
 };
 
 /** A post type key as words ("lost_found" is "Lost and found"); callers add " post". Unknown keys fall back to the key spaced out. */

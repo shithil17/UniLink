@@ -44,6 +44,11 @@ import {
   LOST_FOUND_TITLE_MAX_LENGTH,
   LOST_FOUND_VERIFICATION_MAX_LENGTH,
 } from "../shared/schemas/lostFound.ts";
+import {
+  CHAT_MESSAGE_MAX_LENGTH,
+  CHAT_MESSAGE_TTL_MS,
+  CHAT_QUOTE_MAX_LENGTH,
+} from "../shared/schemas/chat.ts";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
@@ -220,6 +225,20 @@ export const limits = {
     change: { limit: 30, windowMs: HOUR },
     // ceiling: the date of a post may be at most this many Asia/Dhaka days in the past, so a post cannot claim an item from years ago. Revisit if students report valid older dates refused.
     dateMaxAgeDays: LOST_FOUND_DATE_MAX_AGE_DAYS,
+  },
+  /** Program chat: message lifetime and size, page sizes and the send rate. */
+  // ceiling: D1 free allows 100,000 row writes a day for the whole app, and a write counts the row plus each index. A message writes its row and 4 indexes (client id, room, age, status) plus the rate-limit upsert, about 6, and the nightly purge deletes the row and its 4 indexes again, about 5 more, so about 11 over its life: roughly 9,000 messages a day at the very most. A reaction is about 3 (row, its key index, rate-limit upsert) plus 2 at the purge. Revisit on a paid plan, or when chat nears half the allowance (about 4,500 messages a day).
+  chat: {
+    // ceiling: a message lasts a day from when it was sent, so a room stays about one day of talk and the table stays small. Reads filter on age; the nightly job deletes the rows, so one can be stored for up to about 48 hours. Defined in shared code because the open chat drops messages as they expire. Revisit if students ask for history.
+    messageTtlMs: CHAT_MESSAGE_TTL_MS,
+    // ceiling: a few sentences; a longer text is a post, not a chat line. Defined in shared code for the composer. Revisit if students hit it.
+    messageMax: CHAT_MESSAGE_MAX_LENGTH,
+    // ceiling: a reply quote is a glance at the original, not a copy of it. Revisit if quotes feel cut too short.
+    quoteMax: CHAT_QUOTE_MAX_LENGTH,
+    // ceiling: a phone screen shows about this many messages; older ones arrive through the cursor. Revisit if the room feels short.
+    page: { defaultSize: 30, maxSize: 50 },
+    // ceiling: a fast conversation is a message every few seconds in bursts; this stops a loop from flooding a room. Revisit if students report hitting it.
+    send: { limit: 10, windowMs: MINUTE },
   },
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {

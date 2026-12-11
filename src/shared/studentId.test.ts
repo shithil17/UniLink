@@ -3,6 +3,7 @@ import {
   isValidStudentId,
   normalizeStudentId,
   parseStudentId,
+  programCodeOfSuffix,
   STUDENT_ID_MAX_AGE_YEARS,
 } from "./studentId";
 
@@ -80,5 +81,20 @@ describe("parseStudentId", () => {
   it("returns null for an invalid ID", () => {
     expect(parseStudentId("2341234042", NOW)).toBeNull();
     expect(parseStudentId("2711234042", NOW)).toBeNull();
+  });
+});
+
+describe("programCodeOfSuffix", () => {
+  it("takes the last two digits of the suffix, whatever the verification digit", () => {
+    expect(programCodeOfSuffix("042")).toBe("42");
+    expect(programCodeOfSuffix("642")).toBe("42");
+    expect(programCodeOfSuffix("050")).toBe("50");
+  });
+
+  it("is null for a code that is not an NSU program", () => {
+    expect(programCodeOfSuffix("000")).toBeNull();
+    expect(programCodeOfSuffix("099")).toBeNull();
+    expect(programCodeOfSuffix("")).toBeNull();
+    expect(programCodeOfSuffix("2")).toBeNull();
   });
 });

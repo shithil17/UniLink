@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { PrereqRule } from "../../shared/prereq";
+import { CHAT_REACTION_KEYS } from "../../shared/schemas/chat";
 import { lostFoundCategory, lostFoundState, lostFoundType } from "../../shared/schemas/lostFound";
 import { moderationColumns, moderationConstraints } from "./moderationColumns";
 
@@ -549,5 +550,73 @@ export const lostFoundPosts = sqliteTable(
     index("lost_found_posts_deleted_idx").on(t.deletedAt),
   ],
 );
+
+// Program chat: one room per program code. A message lives 24 hours (reads filter on age, the nightly
+// job deletes the rows). `status` (from `moderationColumns`) is the screening result; only published
+// messages are shown, held and refused ones live in the mod queue. The id is AUTOINCREMENT on purpose:
+// an id is never reused after a purge, which the unread marker and reports depend on.
+export const chatMessages = sqliteTable(
+  "chat_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    authorId: integer("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES.
+    programCode: text("program_code").notNull(),
+    body: text("body").notNull(),
+    // The replied-to message. Deliberately no foreign key: the original may be purged before the reply,
+    // and the quote then reads "Message unavailable".
+    replyToId: integer("reply_to_id"),
+    // Made by the client, unique per author, so a retry after a dropped connection cannot post twice.
+    clientId: text("client_id").notNull(),
+    ...moderationColumns,
+    createdAt: integer("created_at").notNull(),
+    deletedAt: integer("deleted_at"),
+    deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    ...moderationConstraints("chat_messages", t),
+    uniqueIndex("chat_messages_client_idx").on(t.authorId, t.clientId),
+    // The room: newest first by id, which rises with the time.
+    index("chat_messages_room_idx").on(t.programCode, t.id),
+    // The nightly purge.
+    index("chat_messages_created_idx").on(t.createdAt),
+  ],
+);
+
+// One reaction per user per message. The stable key is stored, not the emoji.
+export const chatReactions = sqliteTable(
+  "chat_reactions",
+  {
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reaction: text("reaction", { enum: CHAT_REACTION_KEYS }).notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId] }),
+    check(
+      "chat_reactions_reaction_check",
+      sql`${t.reaction} in (${sql.raw(CHAT_REACTION_KEYS.map((k) => `'${k}'`).join(", "))})`,
+    ),
+  ],
+);
+
+// One row per muted user. A mute covers chat in every room and nothing else.
+export const chatMutes = sqliteTable("chat_mutes", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  mutedBy: integer("muted_by").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
+  mutedAt: integer("muted_at").notNull(),
+  // Null means indefinite.
+  expiresAt: integer("expires_at"),
+});
 
 export * from "./ridesSchema";

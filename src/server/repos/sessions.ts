@@ -14,6 +14,7 @@ export type SessionWithUser = {
     mustChangePassword: boolean;
     bannedAt: number | null;
     createdAt: number;
+    studentSuffix: string;
   };
 };
 
@@ -40,6 +41,7 @@ export function sessionsRepo(db: Db) {
             mustChangePassword: users.mustChangePassword,
             bannedAt: users.bannedAt,
             createdAt: users.createdAt,
+            studentSuffix: users.studentSuffix,
           },
         })
         .from(sessions)

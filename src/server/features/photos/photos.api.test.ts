@@ -49,6 +49,7 @@ function app() {
         mustChangePassword: false,
         createdAt: 0,
         sessionId: 1,
+        programCode: null,
       });
     } else c.set("user", null);
     await next();

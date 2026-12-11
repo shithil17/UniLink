@@ -1,0 +1,250 @@
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { cutQuote, type ChatReactionKey } from "../../shared/schemas/chat";
+import type { Db } from "../db/client";
+import { chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
+import { limits } from "../limits";
+import { visibleTo } from "./visibility";
+
+export type ChatRow = {
+  id: number;
+  authorId: number;
+  username: string;
+  body: string;
+  replyToId: number | null;
+  clientId: string;
+  status: "published" | "pending_review" | "rejected";
+  moderationCategory: (typeof t.moderationCategory.enumValues)[number] | null;
+  createdAt: number;
+};
+
+const columns = {
+  id: t.id,
+  authorId: t.authorId,
+  username: users.username,
+  body: t.body,
+  replyToId: t.replyToId,
+  clientId: t.clientId,
+  status: t.status,
+  moderationCategory: t.moderationCategory,
+  createdAt: t.createdAt,
+};
+
+/**
+ * What a student sees in a room: published only, for everyone (a held or refused message lives in the
+ * mod queue, even for its author), not deleted. The age limit is NOT here: see `isExpired()`.
+ */
+const inRoom = (programCode: string) =>
+  and(eq(t.programCode, programCode), visibleTo(t, null), isNull(t.deletedAt));
+
+/** Whether a message is past its 24 hours. Applied in code, never in the room queries (see `recentPage`). */
+export const isExpired = (createdAt: number, now: number) =>
+  createdAt <= now - limits.chat.messageTtlMs;
+
+export type ReactionSummary = {
+  counts: { reaction: ChatReactionKey; count: number }[];
+  mine: ChatReactionKey | null;
+};
+
+export type Quote = { username: string; body: string; createdAt: number };
+
+export function chatRepo(db: Db) {
+  return {
+    /**
+     * One page of a room, newest first: up to `limit` rows older than `cursor` (a message id). It walks
+     * the (program_code, id) index from the newest end with a LIMIT and leaves the age out of the SQL,
+     * so a quiet room holding thousands of expired, not yet purged rows is never scanned. Ids and
+     * `created_at` rise together, so the rows are cut at the first expired one: once a row has expired
+     * everything older has too, and there is no next page. Callers ask for `size + 1` rows to know
+     * whether another page exists.
+     */
+    async recentPage(
+      programCode: string,
+      limit: number,
+      cursor: number | null,
+      now: number,
+    ): Promise<ChatRow[]> {
+      const rows = (await db
+        .select(columns)
+        .from(t)
+        .innerJoin(users, eq(users.id, t.authorId))
+        .where(and(inRoom(programCode), cursor === null ? undefined : lt(t.id, cursor)))
+        .orderBy(desc(t.id))
+        .limit(limit)
+        .all()) as ChatRow[];
+      const firstExpired = rows.findIndex((r) => isExpired(r.createdAt, now));
+      return firstExpired === -1 ? rows : rows.slice(0, firstExpired);
+    },
+
+    /**
+     * The newest visible message of a room that `exceptAuthor` did not write, or null when there is none
+     * or it has expired (older ones are older still). One row off the same index, so it is cheap; a
+     * student who wrote the whole recent tail makes it walk past their own rows, a few more reads.
+     */
+    async latestVisibleId(
+      programCode: string,
+      now: number,
+      exceptAuthor: number | null = null,
+    ): Promise<number | null> {
+      const row = await db
+        .select({ id: t.id, createdAt: t.createdAt })
+        .from(t)
+        .where(
+          and(
+            inRoom(programCode),
+            exceptAuthor === null ? undefined : ne(t.authorId, exceptAuthor),
+          ),
+        )
+        .orderBy(desc(t.id))
+        .limit(1)
+        .get();
+      return row && !isExpired(row.createdAt, now) ? row.id : null;
+    },
+
+    /** Reaction counts per message and the viewer's own, in one grouped query over the page's ids. */
+    async reactionsFor(
+      messageIds: number[],
+      viewerId: number,
+    ): Promise<Map<number, ReactionSummary>> {
+      const out = new Map<number, ReactionSummary>();
+      if (messageIds.length === 0) return out;
+      const rows = await db
+        .select({
+          messageId: chatReactions.messageId,
+          reaction: chatReactions.reaction,
+          count: sql<number>`count(*)`,
+          mine: sql<number>`sum(${chatReactions.userId} = ${viewerId})`,
+        })
+        .from(chatReactions)
+        .where(inArray(chatReactions.messageId, messageIds))
+        .groupBy(chatReactions.messageId, chatReactions.reaction)
+        .all();
+      for (const r of rows) {
+        const entry = out.get(r.messageId) ?? { counts: [], mine: null };
+        entry.counts.push({ reaction: r.reaction, count: r.count });
+        if (r.mine > 0) entry.mine = r.reaction;
+        out.set(r.messageId, entry);
+      }
+      return out;
+    },
+
+    /**
+     * The quotes of replied-to messages, by id, in one query. A message is left out (the quote reads
+     * "Message unavailable") when it is missing, expired, not published, deleted or in another room.
+     */
+    async quotesFor(ids: number[], programCode: string, now: number): Promise<Map<number, Quote>> {
+      const out = new Map<number, Quote>();
+      const unique = [...new Set(ids)];
+      if (unique.length === 0) return out;
+      const rows = await db
+        .select({ id: t.id, username: users.username, body: t.body, createdAt: t.createdAt })
+        .from(t)
+        .innerJoin(users, eq(users.id, t.authorId))
+        .where(and(inArray(t.id, unique), inRoom(programCode)))
+        .all();
+      for (const r of rows) {
+        if (isExpired(r.createdAt, now)) continue;
+        out.set(r.id, { username: r.username, body: cutQuote(r.body), createdAt: r.createdAt });
+      }
+      return out;
+    },
+
+    /** A message visible in this room right now (a valid reply target). */
+    async isVisibleInRoom(id: number, programCode: string, now: number): Promise<boolean> {
+      return (await this.quotesFor([id], programCode, now)).has(id);
+    },
+
+    /** This author's message with this client id, whatever its status (a retry gets the same outcome). */
+    async findByClientId(authorId: number, clientId: string): Promise<ChatRow | null> {
+      const row = await db
+        .select(columns)
+        .from(t)
+        .innerJoin(users, eq(users.id, t.authorId))
+        .where(and(eq(t.authorId, authorId), eq(t.clientId, clientId)))
+        .get();
+      return (row as ChatRow | undefined) ?? null;
+    },
+
+    /**
+     * Inserts a message with the screening result spread into `moderation`. A second insert with the
+     * same (author, client id) changes nothing and returns the existing row, with `created: false`.
+     */
+    async insert(
+      v: {
+        authorId: number;
+        programCode: string;
+        body: string;
+        replyToId: number | null;
+        clientId: string;
+      },
+      moderation: Record<string, unknown>,
+      now: number,
+    ): Promise<{ row: ChatRow; created: boolean }> {
+      const inserted = await db
+        .insert(t)
+        .values({ ...v, createdAt: now, ...moderation })
+        .onConflictDoNothing({ target: [t.authorId, t.clientId] })
+        .returning({ id: t.id });
+      const row = await this.findByClientId(v.authorId, v.clientId);
+      if (!row) throw new Error("chat insert vanished");
+      return { row, created: inserted.length > 0 };
+    },
+
+    /** The mute on this user that is in force now, or null (an expired one does not count). */
+    async activeMute(
+      userId: number,
+      now: number,
+    ): Promise<{ expiresAt: number | null; reason: string } | null> {
+      const row = await db
+        .select({ expiresAt: chatMutes.expiresAt, reason: chatMutes.reason })
+        .from(chatMutes)
+        .where(
+          and(
+            eq(chatMutes.userId, userId),
+            or(isNull(chatMutes.expiresAt), sql`${chatMutes.expiresAt} > ${now}`),
+          ),
+        )
+        .get();
+      return row ?? null;
+    },
+
+    /** A published, live, unexpired message as a report target: its author, or null. */
+    async findReportable(id: number, now: number): Promise<{ authorId: number } | null> {
+      const row = await db
+        .select({ authorId: t.authorId, createdAt: t.createdAt })
+        .from(t)
+        .where(and(eq(t.id, id), visibleTo(t, null), isNull(t.deletedAt)))
+        .get();
+      return row && !isExpired(row.createdAt, now) ? { authorId: row.authorId } : null;
+    },
+
+    /** Report-queue labels: the short quote of each message, by id. */
+    async labelsByIds(ids: number[]): Promise<Map<number, string>> {
+      const out = new Map<number, string>();
+      const unique = [...new Set(ids)];
+      for (let i = 0; i < unique.length; i += limits.d1MaxBoundParams) {
+        const rows = await db
+          .select({ id: t.id, body: t.body })
+          .from(t)
+          .where(inArray(t.id, unique.slice(i, i + limits.d1MaxBoundParams)))
+          .all();
+        for (const r of rows) out.set(r.id, cutQuote(r.body));
+      }
+      return out;
+    },
+
+    /** The author of each message, by id. */
+    async authorIdsByIds(ids: number[]): Promise<Map<number, number>> {
+      const out = new Map<number, number>();
+      const unique = [...new Set(ids)];
+      for (let i = 0; i < unique.length; i += limits.d1MaxBoundParams) {
+        const rows = await db
+          .select({ id: t.id, authorId: t.authorId })
+          .from(t)
+          .where(inArray(t.id, unique.slice(i, i + limits.d1MaxBoundParams)))
+          .all();
+        for (const r of rows) out.set(r.id, r.authorId);
+      }
+      return out;
+    },
+  };
+}

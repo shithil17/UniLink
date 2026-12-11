@@ -103,6 +103,8 @@ export function notificationTarget(
   // Removed content is gone for its author too, so this opens the Materials screen, not the item.
   if (type === "content_removed") {
     const kind = removedContentKind.safeParse(payload?.kind);
+    // A removed chat message is gone and the chat screen has no place for it, so nothing opens.
+    if (kind.success && kind.data === "chat_message") return null;
     // A removed post is gone, so the author's own list is the screen that makes sense.
     if (kind.success && kind.data === "lost_found") return { to: "/lostfound/mine" };
     if (kind.success) return resourcesFor(kind.data);
@@ -111,6 +113,7 @@ export function notificationTarget(
   // request id: a link's id is a submission id.
   if (type === "post_approved" || type === "post_rejected" || type === "post_hidden") {
     const kind = removedContentKind.safeParse(payload?.targetType);
+    if (kind.success && kind.data === "chat_message") return null;
     if (kind.success && kind.data === "lost_found") {
       // The author can open their own post whatever its status, so the decision opens the post itself.
       const post = decisionPayload.safeParse(payload);
