@@ -4,6 +4,7 @@ import {
   chatReactInput,
   chatRoomQuery,
   chatSendInput,
+  type chatGone,
   type chatMuted,
   type chatRefused,
   type chatReactResult,
@@ -29,6 +30,7 @@ import {
   CHAT_MESSAGE,
   listRoom,
   reactToMessage,
+  recheckSocketSession,
   resolveRoom,
   sendMessage,
   type ReactOutcome,
@@ -110,7 +112,13 @@ export const chatRoutes = new Hono<AppEnv>()
       if (!hit.allowed) return rateLimitedResponse(c, hit);
       const headers = new Headers(c.req.raw.headers);
       headers.set(CHAT_USER_HEADER, String(me.id));
-      return c.env.CHAT_ROOMS.getByName(room).fetch(new Request(c.req.raw, { headers }));
+      const res = await c.env.CHAT_ROOMS.getByName(room).fetch(new Request(c.req.raw, { headers }));
+      // A ban or logout can land between the session check above and the accept: its close ran before
+      // this socket existed. Look again now that it is open.
+      if (res.status === 101) {
+        await recheckSocketSession(getDb(c.env.DB), chatBroadcasterFromEnv(c.env), me, room);
+      }
+      return res;
     },
   )
 
@@ -164,6 +172,14 @@ export const chatRoutes = new Hono<AppEnv>()
           >,
           422,
         );
+      case "gone":
+        return c.json(
+          {
+            error: "message_gone",
+            message: "That message is gone, so it was not sent again.",
+          } satisfies z.infer<typeof chatGone>,
+          410,
+        );
       case "pending_review":
         return c.json({ status: "pending_review" } satisfies z.infer<typeof chatSendResult>, 202);
       case "published":
@@ -210,10 +226,10 @@ export const chatRoutes = new Hono<AppEnv>()
         // Nothing changed, nothing to tell the room. A failed broadcast never fails the request.
         if (result.changed) {
           await announceReactions(
+            getDb(c.env.DB),
             chatBroadcasterFromEnv(c.env),
             result.programCode,
             id.data,
-            result.result.reactions,
           );
         }
         return c.json(result.result satisfies z.infer<typeof chatReactResult>);

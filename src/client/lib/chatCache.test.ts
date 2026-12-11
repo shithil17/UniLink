@@ -10,6 +10,8 @@ import {
   dropExpired,
   emptyChat,
   mergeLatest,
+  resyncWalkTarget,
+  walkResync,
   prependOlder,
   nextExpiry,
   removeMessage,
@@ -206,11 +208,11 @@ describe("mergeLatest", () => {
     expect(next.items[1].reactions).toHaveLength(1);
   });
 
-  it("keeps older loaded pages when they touch the fetched page, with their cursor", () => {
+  it("drops held rows older than the fetched page: only confirmed rows stay", () => {
     const current = state([msg(1), msg(2), msg(3), msg(4)], "older");
-    const next = mergeLatest(current, page([3, 4, 5], "f"));
-    expect(ids(next.items)).toEqual([1, 2, 3, 4, 5]);
-    expect(next.nextCursor).toBe("older");
+    const next = mergeLatest(current, page([3, 4, 5], null));
+    expect(ids(next.items)).toEqual([3, 4, 5]);
+    expect(next.nextCursor).toBeNull();
   });
 
   it("drops older pages across a gap and uses the fetched cursor", () => {
@@ -246,16 +248,6 @@ describe("mergeLatest", () => {
     expect(next.owed).toBe(false);
   });
 
-  it("follows live messages while nothing is owed, so older rows survive the next resync", () => {
-    const live = chatReducer(state([msg(1), msg(2)], "older"), {
-      type: "event",
-      event: { type: "message", message: msg(3) },
-    });
-    const next = mergeLatest(live, page([3], "f"));
-    expect(ids(next.items)).toEqual([1, 2, 3]);
-    expect(next.nextCursor).toBe("older");
-  });
-
   it("lets an event received during the fetch win over the snapshot", () => {
     const next = mergeLatest(state([msg(1)]), page([1, 2, 3]), [
       { type: "removed", id: 2 },
@@ -269,6 +261,91 @@ describe("mergeLatest", () => {
       items: [],
       nextCursor: null,
     });
+  });
+});
+
+describe("resync walk", () => {
+  // The room: ids 1..9, held 1..9 with 1..5 older than the latest page [6..9].
+  const held = () =>
+    state(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => msg(i)),
+      "held",
+    );
+  const olderPages = (pages: Record<string, ReturnType<typeof page>>) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      fetchOlder: async (cursor: string) => {
+        asked.push(cursor);
+        return pages[cursor];
+      },
+    };
+  };
+
+  it("drops a removed older row that the walk no longer finds, and keeps the rest", async () => {
+    const first = page([6, 7, 8, 9], "c1");
+    const { fetchOlder, asked } = olderPages({ c1: page([1, 2, 4, 5], null) }); // 3 was removed
+    const walked = await walkResync(held(), first, fetchOlder, 10);
+    const next = mergeLatest(held(), walked);
+    expect(ids(next.items)).toEqual([1, 2, 4, 5, 6, 7, 8, 9]);
+    expect(next.nextCursor).toBeNull();
+    expect(asked).toEqual(["c1"]);
+  });
+
+  it("walks no further than the oldest held row, and continues from the last cursor", async () => {
+    const first = page([6, 7, 8, 9], "c1");
+    const { fetchOlder, asked } = olderPages({
+      c1: page([3, 4, 5], "c2"),
+      c2: page([1, 2], null),
+    });
+    const current = state(
+      [3, 4, 5, 6, 7, 8, 9].map((i) => msg(i)),
+      "held",
+    );
+    const walked = await walkResync(current, first, fetchOlder, 10);
+    expect(asked).toEqual(["c1"]);
+    expect(walked.nextCursor).toBe("c2");
+    expect(ids(mergeLatest(current, walked).items)).toEqual([3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("stops at the page cap, drops what it could not confirm and keeps the last cursor", async () => {
+    const first = page([8, 9], "c1");
+    const { fetchOlder, asked } = olderPages({
+      c1: page([6, 7], "c2"),
+      c2: page([4, 5], "c3"),
+      c3: page([2, 3], null),
+    });
+    const walked = await walkResync(held(), first, fetchOlder, 2);
+    expect(asked).toEqual(["c1", "c2"]);
+    const next = mergeLatest(held(), walked);
+    expect(ids(next.items)).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(next.nextCursor).toBe("c3");
+  });
+
+  it("does not walk when the page already covers the held rows, or across a gap", () => {
+    expect(resyncWalkTarget(held(), page([1, 2, 3, 4, 5, 6, 7, 8, 9], "x"))).toBeNull();
+    expect(resyncWalkTarget(held(), page([6, 7], null))).toBeNull();
+    const gap = state([msg(1), msg(2)], "held");
+    expect(resyncWalkTarget(gap, page([10, 11], "c1"))).toBeNull();
+    expect(resyncWalkTarget(held(), page([6, 7, 8, 9], "c1"))).toBe(1);
+  });
+
+  it("throws when an older page fails, so nothing is applied", async () => {
+    const boom = async () => {
+      throw new Error("offline");
+    };
+    await expect(walkResync(held(), page([6, 7, 8, 9], "c1"), boom, 10)).rejects.toThrow("offline");
+  });
+
+  it("refreshes reactions and quotes in older rows from the walked page", async () => {
+    const first = page([6, 7], "c1");
+    const current = state(
+      [msg(2, { reactions: [{ reaction: "like", count: 3 }] }), msg(6), msg(7)],
+      "held",
+    );
+    const fresh = { items: [msg(2, { reactions: [] })], nextCursor: null };
+    const walked = await walkResync(current, first, async () => fresh, 10);
+    expect(mergeLatest(current, walked).items[0].reactions).toEqual([]);
   });
 });
 

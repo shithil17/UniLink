@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   CHAT_MESSAGE_MAX_LENGTH,
@@ -255,6 +256,29 @@ describe("sending", () => {
 
     expect((await send(bob, "mine too", { clientId })).status).toBe(201);
     expect((await list(bob)).page!.items).toHaveLength(2);
+  });
+
+  it("answers 410 to a retry of a message that was deleted or has expired", async () => {
+    const deletedId = crypto.randomUUID();
+    const sent = chatSendResult.parse(
+      await (await send(ann, "to delete", { clientId: deletedId })).json(),
+    );
+    if (sent.status !== "published") throw new Error("expected published");
+    expect((await call("DELETE", `/api/chat/messages/${sent.message.id}`, ann.token)).status).toBe(
+      200,
+    );
+    const again = await send(ann, "to delete", { clientId: deletedId });
+    expect(again.status).toBe(410);
+    expect(await again.json()).toMatchObject({ error: "message_gone" });
+    expect((await list(bob)).page!.items).toHaveLength(0);
+
+    const oldId = crypto.randomUUID();
+    await send(ann, "old", { clientId: oldId });
+    await db()
+      .update(chatMessages)
+      .set({ createdAt: Date.now() - DAY - 1000 })
+      .where(eq(chatMessages.clientId, oldId));
+    expect((await send(ann, "old", { clientId: oldId })).status).toBe(410);
   });
 });
 

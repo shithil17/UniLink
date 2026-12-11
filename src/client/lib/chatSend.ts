@@ -1,5 +1,5 @@
 import { ApiError, errorMessage, isOffline } from "./api";
-import { chatMuted, type ChatMuteState } from "../../shared/schemas/chat";
+import { chatGone, chatMuted, type ChatMuteState } from "../../shared/schemas/chat";
 
 /** What went wrong with a send, in the terms the screen acts on. */
 export type SendFailure =
@@ -7,6 +7,8 @@ export type SendFailure =
   | { kind: "unsent" }
   /** The server said no (refused, cooldown, rate limit, reply gone): toast, drop the bubble, give the text back. */
   | { kind: "refused"; message: string }
+  /** 410 `message_gone`: the first attempt was saved, then deleted or expired. Drop the bubble, keep the text. */
+  | { kind: "gone"; message: string }
   /** 403 `muted`: as refused, and the composer flips to its muted state. */
   | { kind: "muted"; message: string; mute: ChatMuteState }
   /** The session is gone: the app's own session handling takes over. */
@@ -15,6 +17,8 @@ export type SendFailure =
 export function classifySendFailure(err: unknown): SendFailure {
   if (isOffline(err) || !(err instanceof ApiError)) return { kind: "unsent" };
   if (err.status === 401) return { kind: "session" };
+  const gone = chatGone.safeParse(err.body);
+  if (err.status === 410 && gone.success) return { kind: "gone", message: gone.data.message };
   if (err.status === 403) {
     const muted = chatMuted.safeParse(err.body);
     if (muted.success) {

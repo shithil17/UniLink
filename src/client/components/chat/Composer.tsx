@@ -44,6 +44,13 @@ const MAX_FIELD_PX = 136;
 const finePointer = () => window.matchMedia("(pointer: fine)").matches;
 
 /**
+ * The least height of what sits inside the composer's padding: the one-line row (the 48px field, with the
+ * send button's 2px margin under it: 50px) plus its count line (20px). The muted note and the form both use it, so a mute starting or ending never
+ * moves the list above.
+ */
+const COMPOSER_BODY_MIN = "min-h-17.5";
+
+/**
  * The composer. It sits in the same place and at the same height whether or not you can write: muted,
  * the field is replaced by what the mute is (until when, and why) and writes itself back when it ends.
  *
@@ -175,7 +182,9 @@ export function Composer({
     <div ref={composerRef} className="border-t border-line bg-surface">
       <div className="relative mx-auto w-full max-w-3xl px-4 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {muted ? (
-          <div className="flex h-16 items-center gap-3 overflow-hidden rounded-control bg-tint px-4">
+          <div
+            className={`flex ${COMPOSER_BODY_MIN} items-center gap-3 overflow-hidden rounded-control bg-tint px-4`}
+          >
             <BellOffIcon aria-hidden="true" className="size-5 shrink-0 text-soft" />
             <div className="min-w-0">
               <p className="truncate text-[15px] leading-[1.3] font-semibold text-ink">
@@ -188,6 +197,7 @@ export function Composer({
           </div>
         ) : (
           <form
+            className={COMPOSER_BODY_MIN}
             onSubmit={(e) => {
               e.preventDefault();
               void submit();

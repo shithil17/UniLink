@@ -6,6 +6,10 @@ import { id, instant } from "./common";
 export const CHAT_MESSAGE_MAX_LENGTH = 500;
 /** A message lasts this long from when it was sent. The client drops messages as they expire. */
 export const CHAT_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
+/** The largest page the list route serves; a resync asks for it when it walks back over held rows. */
+export const CHAT_PAGE_MAX_SIZE = 50;
+/** The most older pages one resync walks back over (see `limits.chat.resyncMaxPages`). */
+export const CHAT_RESYNC_MAX_PAGES = 10;
 /**
  * The mute lengths a mod can pick, in picker order: a stable key (what the request carries), the words
  * for it and its length in ms (null is indefinite). One place, so the form, the server and the audit
@@ -129,6 +133,9 @@ export type ChatSendResult = z.infer<typeof chatSendResult>;
 
 /** 422: the screen refused the message. The text says what to change, never what was matched. */
 export const chatRefused = z.object({ error: z.literal("message_refused"), message: z.string() });
+
+/** 410: a retry of a message that was saved, then deleted or expired. Nothing was sent again. */
+export const chatGone = z.object({ error: z.literal("message_gone"), message: z.string() });
 
 /** 403: the sender is muted. */
 export const chatMuted = z.object({

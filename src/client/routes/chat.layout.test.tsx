@@ -49,8 +49,10 @@ class IdleSocket {
 }
 
 let items = allItems;
+let muted: { until: number | null; reason: string } | null = null;
 beforeEach(() => {
   items = allItems;
+  muted = null;
   vi.stubGlobal("WebSocket", IdleSocket);
   vi.stubGlobal(
     "fetch",
@@ -60,7 +62,7 @@ beforeEach(() => {
             JSON.stringify({
               programCode: "42",
               programName: "BS in Computer Science and Engineering",
-              muted: null,
+              muted,
               items: [...items].reverse(),
               nextCursor: null,
             }),
@@ -98,7 +100,8 @@ async function renderChat() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await screen.findByLabelText("Message");
+  if (muted) await screen.findByText("You're muted in chat");
+  else await screen.findByLabelText("Message");
   await screen.findByText(new RegExp(`Message ${items.length - 1} `));
 }
 
@@ -122,6 +125,19 @@ describe.each(PHONES.filter((p) => WIDTHS.includes(p.width)))(
     });
   },
 );
+
+describe("The composer when a mute starts or ends", () => {
+  it("is exactly as tall muted as it is ready to type, so nothing above it moves", async () => {
+    await onPhone(PHONES[4]);
+    await renderChat();
+    const ready = screen.getByLabelText("Message").closest(".border-t")!.getBoundingClientRect();
+    cleanup();
+    muted = { until: null, reason: "A reason long enough to need a second line of text here" };
+    await renderChat();
+    const note = (await screen.findByText("You're muted in chat")).closest(".border-t")!;
+    expect(note.getBoundingClientRect().height).toBe(ready.height);
+  });
+});
 
 describe("Chat with few messages", () => {
   it("keeps them against the composer, and gives the page no scrollbar strip", async () => {

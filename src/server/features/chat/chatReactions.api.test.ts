@@ -11,6 +11,7 @@ import { getDb } from "../../db/client";
 import { chatMessages, chatMutes } from "../../db/schema";
 import { limits } from "../../limits";
 import { SESSION_COOKIE } from "../../middleware/session";
+import { announceReactions } from "./service";
 import { createTestSession, createTestUser } from "../../test/factories";
 
 const db = () => getDb(env.DB);
@@ -187,6 +188,22 @@ describe("PUT /api/chat/messages/:id/reaction", () => {
     expect(text).not.toMatch(
       new RegExp(`${mod.username}|${ann.username}|Secret|userId|@northsouth`),
     );
+  });
+
+  it("broadcasts the counts as they are when it sends, not as they were when the reaction was saved", async () => {
+    expect((await put(ann, msg, "like")).status).toBe(200);
+    // Another reaction lands after ann's write and before her broadcast goes out.
+    expect((await put(bob, msg, "like")).status).toBe(200);
+    const sent: ChatEvent[] = [];
+    await announceReactions(
+      db(),
+      { broadcast: async (_room, event) => void sent.push(event), closeUser: async () => {} },
+      BS_CSE,
+      msg,
+    );
+    expect(sent).toEqual([
+      { type: "reactions", id: msg, reactions: [{ reaction: "like", count: 2 }] },
+    ]);
   });
 
   it("answers 404 for another program's message, like a missing one", async () => {

@@ -64,8 +64,8 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
     detail: "A moderator approved it, so other students can see it now.",
   },
   chat_message: {
-    title: "Your chat message is live",
-    detail: "A moderator approved it, so your program's room can see it now.",
+    title: "A moderator approved your chat message",
+    detail: "A moderator approved it. It shows in the room if it is less than a day old.",
   },
 };
 

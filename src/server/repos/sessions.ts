@@ -50,6 +50,20 @@ export function sessionsRepo(db: Db) {
         .get();
       return row ?? null;
     },
+    /** The user's current role and ban for a session id (two primary-key lookups), or null once the session is gone. */
+    async userOfSession(sessionId: number): Promise<{
+      role: "student" | "mod" | "admin";
+      bannedAt: number | null;
+      expiresAt: number;
+    } | null> {
+      const row = await db
+        .select({ role: users.role, bannedAt: users.bannedAt, expiresAt: sessions.expiresAt })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(eq(sessions.id, sessionId))
+        .get();
+      return row ?? null;
+    },
     async deleteById(id: number) {
       await db.delete(sessions).where(eq(sessions.id, id));
     },

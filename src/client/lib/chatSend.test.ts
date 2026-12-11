@@ -31,6 +31,12 @@ describe("classifySendFailure", () => {
     ).toEqual({ kind: "muted", message: "Muted.", mute: { until: 5, reason: "spam" } });
   });
 
+  it("reads a retry of a deleted or expired message as gone, so its text is not restored", () => {
+    expect(
+      classifySendFailure(new ApiError(410, { error: "message_gone", message: "It is gone." })),
+    ).toEqual({ kind: "gone", message: "It is gone." });
+  });
+
   it("hands a lost session to the app", () => {
     expect(classifySendFailure(new ApiError(401, null))).toEqual({ kind: "session" });
   });

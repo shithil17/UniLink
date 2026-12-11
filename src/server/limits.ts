@@ -47,6 +47,8 @@ import {
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGE_TTL_MS,
+  CHAT_PAGE_MAX_SIZE,
+  CHAT_RESYNC_MAX_PAGES,
   CHAT_MUTE_LENGTHS,
   CHAT_QUOTE_MAX_LENGTH,
 } from "../shared/schemas/chat.ts";
@@ -237,7 +239,7 @@ export const limits = {
     // ceiling: a reply quote is a glance at the original, not a copy of it. Revisit if quotes feel cut too short.
     quoteMax: CHAT_QUOTE_MAX_LENGTH,
     // ceiling: a phone screen shows about this many messages; older ones arrive through the cursor. Revisit if the room feels short.
-    page: { defaultSize: 30, maxSize: 50 },
+    page: { defaultSize: 30, maxSize: CHAT_PAGE_MAX_SIZE },
     // ceiling: a fast conversation is a message every few seconds in bursts; this stops a loop from flooding a room. Revisit if students report hitting it.
     send: { limit: 10, windowMs: MINUTE },
     // ceiling: a tap-happy person swaps reactions a few times a second in bursts, and a reaction costs about 3 D1 writes, so a loop is stopped at 30 a minute. Revisit if students report hitting it.
@@ -248,6 +250,8 @@ export const limits = {
     socketsPerUser: 5,
     // ceiling: the nightly purge is one DELETE ... WHERE id IN (SELECT ... LIMIT batchRows) per batch, so it takes no bound ids, and at most `maxBatches` of them per run: up to 5,000 rows a night, a bigger backlog finishes the next night. D1 allows 50 queries per Worker invocation on the free plan (1,000 paid, per Cloudflare's D1 limits page), and the other cron jobs share that invocation, so the run stays well under it. A busy day is about 9,000 messages at the very most (see above), so two nights clear the worst case. Revisit if chat grows past that or runs hit the cap often.
     purge: { batchRows: 1000, maxBatches: 5 },
+    // ceiling: after a reconnect the open chat refetches the latest page, then walks back over older pages (50 messages each) until it has re-confirmed every row it holds, so a message removed while the socket was down never lingers. 10 pages is 500 messages, far more than a phone scrolls back through; rows older than that are dropped and load again from the cursor. Defined in shared code because the client does the walk. Revisit if rooms get busy enough that people routinely scroll back further.
+    resyncMaxPages: CHAT_RESYNC_MAX_PAGES,
     // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
     connect: { limit: 60, windowMs: MINUTE },
   },

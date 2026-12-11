@@ -6,13 +6,22 @@ import {
   chatPage,
   chatReactResult,
   chatSendResult,
+  CHAT_PAGE_MAX_SIZE,
+  CHAT_RESYNC_MAX_PAGES,
   cutQuote,
   type ChatEvent,
   type ChatMuteState,
   type ChatReactionKey,
 } from "../../shared/schemas/chat";
 import { ApiError, apiDelete, apiGet, apiPost, apiPut, queryString } from "./api";
-import { chatReducer, createFetchOrder, emptyChat, nextExpiry, type ChatState } from "./chatCache";
+import {
+  chatReducer,
+  createFetchOrder,
+  emptyChat,
+  nextExpiry,
+  walkResync,
+  type ChatState,
+} from "./chatCache";
 import { createReactions } from "./chatReact";
 import { classifySendFailure, newClientId } from "./chatSend";
 import { CHAT_RECONNECTING_DELAY_MS, createChatSocket, type ChatSocket } from "./chatSocket";
@@ -76,7 +85,8 @@ export function useChatRoom({
   const resyncOrder = useRef(createFetchOrder());
 
   const listPath = useCallback(
-    (cursor?: string) => `/api/chat/messages${queryString({ program, cursor })}` as const,
+    (cursor?: string, limit?: number) =>
+      `/api/chat/messages${queryString({ program, cursor, limit: limit?.toString() })}` as const,
     [program],
   );
 
@@ -93,15 +103,24 @@ export function useChatRoom({
     }
   }, [navigate, queryClient]);
 
-  /** Refetches the latest page and merges it. Throws on failure. */
+  /**
+   * Refetches the latest page, walks back over older pages until every row held is re-confirmed, and
+   * merges the lot in one step. Throws on failure, with nothing applied.
+   */
   const resync = useCallback(async () => {
     const buffer: ChatEvent[] = [];
     buffers.current.add(buffer);
     const seq = resyncOrder.current.start();
     try {
       const page = await apiGet(listPath(), chatPage);
+      const walked = await walkResync(
+        stateRef.current,
+        page,
+        (cursor) => apiGet(listPath(cursor, CHAT_PAGE_MAX_SIZE), chatPage),
+        CHAT_RESYNC_MAX_PAGES,
+      );
       if (!resyncOrder.current.accept(seq)) return;
-      dispatch({ type: "resync", page, buffered: buffer });
+      dispatch({ type: "resync", page: { ...page, ...walked }, buffered: buffer });
       setMeta({ programCode: page.programCode, programName: page.programName });
       setMute(page.muted);
       setStatus("ready");
@@ -268,6 +287,11 @@ export function useChatRoom({
         dispatch({ type: "pendingRemove", clientId });
         if (failure.kind === "session") {
           void lostSession();
+          return;
+        }
+        if (failure.kind === "gone") {
+          // The message is deleted or expired: nothing to fix and resend, so the text is not restored.
+          toast.error(failure.message);
           return;
         }
         if (failure.kind === "muted") setMute(failure.mute);

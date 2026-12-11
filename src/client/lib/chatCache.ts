@@ -32,9 +32,9 @@ export type ChatState = {
   pending: PendingMessage[];
   /**
    * The newest id known to be in one unbroken run with the oldest loaded rows. A successful load or
-   * resync sets it; message events move it only while no resync is owed. `mergeLatest` keeps older
-   * rows only when the fetched page reaches back to it, so a gap of missed messages is never hidden
-   * by a row that arrived live after the socket came back.
+   * resync sets it; message events move it only while no resync is owed. A resync walks back over
+   * held older rows only when the fetched page reaches back to it (`resyncWalkTarget`), so a gap of
+   * missed messages is never hidden by a row that arrived live after the socket came back.
    */
   syncedTo: number;
   /** True from the socket dropping (or opening) until the next successful resync. */
@@ -201,17 +201,57 @@ export function applyEvent(
 }
 
 /**
+ * The oldest row held that a resync must walk back to re-confirm, or null when the latest page already
+ * settles every held row: no older row is held, the room has nothing older (`nextCursor` null), or the
+ * page does not reach back to `syncedTo` (a gap, so older rows are dropped, not kept).
+ */
+export function resyncWalkTarget(current: ChatState, first: ChatPageData): number | null {
+  if (first.items.length === 0 || first.nextCursor === null) return null;
+  const min = first.items.reduce((n, m) => Math.min(n, m.id), Infinity);
+  if (min > current.syncedTo) return null;
+  const held = current.items.reduce((n, m) => Math.min(n, m.id), Infinity);
+  return held < min ? held : null;
+}
+
+/**
+ * Extends a freshly fetched latest page with older pages until it covers the oldest row held (see
+ * `resyncWalkTarget`), the history ends, or `maxPages` older pages were read. The result is one page,
+ * newest first, whose cursor continues from the last page read. A failed fetch throws, so the caller
+ * applies nothing, exactly like a failed resync.
+ */
+export async function walkResync(
+  current: ChatState,
+  first: ChatPageData,
+  fetchOlder: (cursor: string) => Promise<ChatPageData>,
+  maxPages: number,
+): Promise<ChatPageData> {
+  const target = resyncWalkTarget(current, first);
+  if (target === null) return first;
+  let items = first.items;
+  let cursor = first.nextCursor;
+  let oldest = items.reduce((n, m) => Math.min(n, m.id), Infinity);
+  for (let read = 0; cursor !== null && oldest > target && read < maxPages; read++) {
+    const older = await fetchOlder(cursor);
+    items = [...items, ...older.items];
+    cursor = older.nextCursor;
+    oldest = items.reduce((n, m) => Math.min(n, m.id), Infinity);
+  }
+  return { items, nextCursor: cursor };
+}
+
+/**
  * What a list holds after the latest page is fetched again (on every socket open and on return to the
- * foreground).
+ * foreground). `fetched` is the latest page, already extended back over the held rows by `walkResync`,
+ * so every row it holds was confirmed by the server just now.
  *
  * - Rows inside the fetched id range are replaced by the fetched ones: that picks up deletions and
  *   reactions that were missed. Nothing newer than the page is kept except what `buffered` brings
  *   back: a newest message deleted while the socket was down must not stay as a ghost.
- * - Rows older than the fetched page stay only when there is no gap: the page must reach back to
- *   `syncedTo`, the newest id known to be contiguous. Otherwise they are dropped and the fetched
- *   page's cursor is used, so scrolling up never skips messages.
- * - `buffered` are the events that arrived while the fetch was in flight. They are applied last, so a
- *   message received or removed during the fetch wins over the snapshot.
+ * - Rows older than the fetched page are dropped, never kept on trust: either the walk covered them,
+ *   or the room has nothing older, or the walk stopped at its page cap or a gap (then the fetched
+ *   cursor continues from the last page read, so scrolling up never skips messages).
+ * - `buffered` are the events that arrived while the fetches were in flight. They are applied last, so
+ *   a message received or removed during them wins over the snapshot.
  */
 export function mergeLatest(
   current: ChatState,
@@ -224,26 +264,10 @@ export function mergeLatest(
     page.length > 0 ? page[page.length - 1].id : 0,
   );
   // An empty room now: nothing is in range and nothing older can exist.
-  if (page.length === 0) {
-    return {
-      ...current,
-      items: buffered.reduce((rows, e) => applyEvent(rows, e), [] as ChatMessage[]),
-      nextCursor: null,
-      syncedTo: newest,
-      owed: false,
-    };
-  }
-  const min = page[0].id;
-  const touches = min <= current.syncedTo;
-  const older = touches ? current.items.filter((m) => m.id < min) : [];
-  // Kept older rows bring their own cursor; with none, the fetched page is now the oldest.
-  const nextCursor = older.length > 0 ? current.nextCursor : fetched.nextCursor;
+  const nextCursor = page.length === 0 ? null : fetched.nextCursor;
   return {
     ...current,
-    items: buffered.reduce(
-      (rows, e) => applyEvent(rows, e, nextCursor !== null),
-      [...older, ...page],
-    ),
+    items: buffered.reduce((rows, e) => applyEvent(rows, e, nextCursor !== null), page),
     nextCursor,
     syncedTo: newest,
     owed: false,

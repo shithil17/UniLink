@@ -19,6 +19,7 @@ import { recordScreening } from "../../moderation/record";
 import { forceReviewFromEnv, moderationValues, screen } from "../../moderation/screen";
 import { pageParams, toPage } from "../../paging";
 import { chatRepo, isExpired, type ChatRow, type ReactionSummary } from "../../repos/chat";
+import { sessionsRepo } from "../../repos/sessions";
 import { usersRepo } from "../../repos/users";
 
 /** The audit target type of a chat message. */
@@ -127,6 +128,8 @@ export type SendOutcome =
   // `created` is false for a retry of a message already stored: nothing new to broadcast.
   | { kind: "published"; message: ChatMessage; created: boolean }
   | { kind: "pending_review" }
+  // A retry of a message that was saved, then deleted or expired: it must not come back.
+  | { kind: "gone" }
   | { kind: "refused"; message: string };
 
 /** The refusal text for a body, built from the rules' verdict. Pure: no counting, no audit row. */
@@ -145,6 +148,7 @@ async function outcomeOfRow(
   now: number,
 ): Promise<SendOutcome> {
   if (row.status === "published") {
+    if (row.deletedAt !== null || isExpired(row.createdAt, now)) return { kind: "gone" };
     const [message] = await toViews(db, [row], user.id, programCode, now);
     return { kind: "published", message, created: false };
   }
@@ -316,6 +320,32 @@ export async function closeChatSockets(
   if (codes.length > 0) await broadcaster.closeUser(who.id, codes);
 }
 
+/**
+ * Run after a socket upgrade was accepted: a ban, logout or role change that landed between the
+ * session check and the accept ran its `closeUser` before this socket existed, so it would survive.
+ * Looks the session up again (one cheap indexed read) and, when it is gone, expired, banned or the
+ * role changed, closes this user's sockets in this room. Never throws.
+ */
+export async function recheckSocketSession(
+  db: Db,
+  broadcaster: ChatBroadcaster,
+  me: Pick<SessionUser, "id" | "role" | "sessionId">,
+  room: string,
+  now: number = Date.now(),
+): Promise<void> {
+  try {
+    const current = await sessionsRepo(db).userOfSession(me.sessionId);
+    const ok =
+      current !== null &&
+      current.expiresAt > now &&
+      current.bannedAt === null &&
+      current.role === me.role;
+    if (!ok) await broadcaster.closeUser(me.id, [room]);
+  } catch (err) {
+    console.error("chat recheck failed", err instanceof Error ? err.name : "unknown");
+  }
+}
+
 /** `closeChatSockets` for a user known only by id (the target of a mod action). A missing user is skipped. */
 export async function closeChatSocketsOfUser(
   broadcaster: ChatBroadcaster,
@@ -391,12 +421,25 @@ export async function reactToMessage(
   };
 }
 
-/** Tells a room a message's fresh reaction counts: counts only, never who reacted. */
-export function announceReactions(
+/**
+ * Tells a room a message's reaction counts, read now, after the write and right before the broadcast,
+ * so a slower request never sends counts older than a faster one's. Counts only, never who reacted.
+ *
+ * ceiling: two reactions landing at the same moment can still broadcast in the opposite order of
+ * their reads (the read and the send are two steps with no lock between them), so a room may briefly
+ * show the older counts. They heal on the next reaction or the next resync, and the reactor's own
+ * response is exact. Revisit if rooms visibly disagree for long.
+ */
+export async function announceReactions(
+  db: Db,
   broadcaster: ChatBroadcaster,
   programCode: string,
   id: number,
-  reactions: ChatReactResult["reactions"],
 ): Promise<void> {
-  return broadcaster.broadcast(programCode, { type: "reactions", id, reactions });
+  const summary = (await chatRepo(db).reactionsFor([id], 0)).get(id);
+  await broadcaster.broadcast(programCode, {
+    type: "reactions",
+    id,
+    reactions: countsOf(summary),
+  });
 }

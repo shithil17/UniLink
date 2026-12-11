@@ -30,6 +30,8 @@ export type ChatRow = {
   status: "published" | "pending_review" | "rejected";
   moderationCategory: (typeof t.moderationCategory.enumValues)[number] | null;
   createdAt: number;
+  /** Set when a mod or the author removed it. */
+  deletedAt: number | null;
 };
 
 const columns = {
@@ -42,6 +44,7 @@ const columns = {
   status: t.status,
   moderationCategory: t.moderationCategory,
   createdAt: t.createdAt,
+  deletedAt: t.deletedAt,
 };
 
 /**

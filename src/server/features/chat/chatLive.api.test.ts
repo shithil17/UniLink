@@ -17,7 +17,8 @@ import { SESSION_COOKIE } from "../../middleware/session";
 import { app } from "../../app";
 import { hashPassword } from "../../password";
 import { createTestSession, createTestUser } from "../../test/factories";
-import { announceChatMessage, closeChatSockets } from "./service";
+import { announceChatMessage, closeChatSockets, recheckSocketSession } from "./service";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 
 const db = () => getDb(env.DB);
 const BS_CSE = "42";
@@ -434,6 +435,44 @@ describe("closing sockets", () => {
     });
     expect(res.status).toBe(201);
     await closedWithCode(again);
+  });
+});
+
+describe("a socket accepted just after a logout or ban", () => {
+  const sessionOf = async (p: Person) =>
+    (await env.DB.prepare("SELECT id FROM sessions WHERE user_id = ?").bind(p.id).first<{
+      id: number;
+    }>())!.id;
+
+  it("is closed by the re-check once its session is gone, and left alone while it is valid", async () => {
+    const a = await connect(ann);
+    const sessionId = await sessionOf(ann);
+    const me = { id: ann.id, role: "student" as const, sessionId };
+    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, BS_CSE);
+    await settle();
+    expect(a.closed).toBeNull();
+
+    // The logout landed after the session check and before the accept: its close found no socket.
+    await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sessionId).run();
+    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, BS_CSE);
+    await vi.waitFor(() => expect(a.closed?.code).toBe(CHAT_SOCKET_CLOSED_CODE));
+  });
+
+  it("is closed when the user was banned or lost the role it connected with", async () => {
+    const fake = fakeChatBroadcaster();
+    const sessionId = await sessionOf(ann);
+    const me = { id: ann.id, role: "student" as const, sessionId };
+    await env.DB.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
+      .bind(Date.now(), ann.id)
+      .run();
+    await recheckSocketSession(db(), fake, me, BS_CSE);
+    expect(fake.closed).toEqual([{ userId: ann.id, programCodes: [BS_CSE] }]);
+
+    const mod = await person("mod");
+    const modMe = { id: mod.id, role: "mod" as const, sessionId: await sessionOf(mod) };
+    await env.DB.prepare("UPDATE users SET role = 'student' WHERE id = ?").bind(mod.id).run();
+    await recheckSocketSession(db(), fake, modMe, MS_CSE);
+    expect(fake.closed.at(-1)).toEqual({ userId: mod.id, programCodes: [MS_CSE] });
   });
 });
 
