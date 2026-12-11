@@ -213,7 +213,7 @@ Tests sit next to the code: `*.test.ts` for unit tests and `*.api.test.ts` for A
 
 ## Phase numbering
 
-Phases are numbered 0 to 15 in **build order, not strict sequence**. Two developer tracks run in parallel (see Suggested Build Order). Within a track, do one phase at a time and pass its gate before moving on. A phase may start once its **Depends on** phases have passed their gates. Stretch work uses the `S` prefix (S1 to S3) and stays parked until the go/no-go at the start of Sprint 4. Phase 4b (design language) was inserted on 2026-10-20 and keeps the letter so later numbers stay stable. Phase 9b (grade planner) was inserted the same way on 2026-11-02. On 2026-11-12 the phases after 10 were renumbered so rides, lost and found and marketplace come first (old 12, 15, 16 are now 11, 12, 13; Clef stays 14; hardening and delivery are 15 and 16), and faculty profiles and the finder (old 11 and 13) became optional phases O1 and O2 at the bottom. Later the same day Clef auto-moderation (14) became optional phase O3, and hardening and delivery became 14 and 15. Phase 13b (help and contact admins) was inserted the same day, after marketplace. Phase 11b (ride map) was inserted the same day, after rides and before lost and found.
+Phases are numbered 0 to 15 in **build order, not strict sequence**. Two developer tracks run in parallel (see Suggested Build Order). Within a track, do one phase at a time and pass its gate before moving on. A phase may start once its **Depends on** phases have passed their gates. Stretch work uses the `S` prefix (S1 to S3) and stays parked until the go/no-go at the start of Sprint 4. Phase 4b (design language) was inserted on 2026-10-20 and keeps the letter so later numbers stay stable. Phase 9b (grade planner) was inserted the same way on 2026-11-02. On 2026-11-12 the phases after 10 were renumbered so rides, lost and found and marketplace come first (old 12, 15, 16 are now 11, 12, 13; Clef stays 14; hardening and delivery are 15 and 16), and faculty profiles and the finder (old 11 and 13) became optional phases O1 and O2 at the bottom. Later the same day Clef auto-moderation (14) became optional phase O3, and hardening and delivery became 14 and 15. Phase 13b (help and contact admins) was inserted the same day, after marketplace. Phase 11b (ride map) was inserted the same day, after rides and before lost and found. Phase 13c (program chat) was inserted on 2026-12-11, after help and contact admins.
 
 Each phase header carries **Owner · When · Depends on**. "Docs & QA (C, D)" checklists inside a phase are the non-developer work tied to that feature. They do not block the dev's gate unless the gate says so.
 
@@ -1316,6 +1316,105 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 
 - [ ] **Support tests pass.**
 - [ ] **(Manual) On staging, a student files a ticket, an admin replies with their email, the student follows up, and the admin closes it, each step showing in the other side's inbox on a phone.**
+
+---
+
+## Phase 13c — Program chat
+
+**Owner:** Dev A (Dev B reviews) · **When:** Local demo on Monday 14 Dec 2026, then release if faculty approve · **Depends on:** Phase 2, Phase 4, Phase 7, Phase 8, Phase 12
+
+**Goal:** Students of the same program chat live in one shared room, opened from its own Chat item in the main navigation. Built to release quality, but demoed from a laptop with nothing pushed or deployed.
+
+> **Design decisions (locked in):**
+>
+> **Rooms and access**
+>
+> - **One room per program code**, for every program in `NSU_PROGRAM_CODES`. BS CSE and MS CSE are separate rooms. No department or course rooms.
+> - A student's room comes from the program code in their student ID, worked out on the server. A student request never names a room. Mods and admins get a room picker listing every program and can read and write in any room, checked by role on the server. The seeded admin has no program, so it starts at the picker.
+> - **New accounts can chat at once.** Chat does not call `canPost()`'s 24-hour new-account check, unlike every other post type. The probing cooldown (`posting_blocked_until`) and chat mutes still apply. `ceiling:` signup does not verify the email or the student ID, so an unused, well-formed ID is enough to get in, held back only by the per-IP signup limit. Revisit if throwaway accounts show up, or when email verification ships.
+> - Usernames are shown. Never the full name, email or student ID.
+>
+> **Messages**
+>
+> - Text with **replies, reactions and @mentions**. No images, typing indicators, read receipts or online count. Start at 500 characters a message and 10 messages a minute per user.
+> - Authors can **delete** their own messages, never edit them.
+> - **Replies** point at one message in the same room and show a short quote of it. When the original has expired or been removed, the quote reads "Message unavailable".
+> - **Reactions** come from a fixed Facebook-style set defined in shared code (👍 ❤️ 😂 😮 😢 😡), one per user per message. Tapping another swaps it, tapping the same one removes it. Counts only, no list of who reacted. They have their own rate limit.
+> - **Mentions** are plain `@username` text with no table. The composer suggests people from the messages already loaded, so there is no endpoint that lists a program's students. A message that mentions you is highlighted. It creates no notification.
+> - **Links** follow the existing post rule inside `screen()`: public https sites pass, and `http`, link shorteners, IP addresses, private names and addresses with a login or port are refused. The refusal toast says which link problem it was. NSU pages and PDFs, Facebook posts, and Google Meet, Drive and Forms links must all pass.
+> - **Shared link rule fixes** (in `runRules()` and `src/shared/resourceUrl.ts`, so they apply to every post type and to Materials links):
+>   - **Facebook and Google Maps links are never refused over the numbers in them.** The card-number and student-ID checks skip links on a short trusted list: `facebook.com`, `fb.com`, `fb.watch`, `fb.me`, `m.me`, and Google Maps (`maps.google.com`, `google.com/maps` and its country domains, `maps.app.goo.gl`, `goo.gl/maps`). Hosts match on whole labels, so `facebook.com.evil.net` is not trusted.
+>   - **Any other link that passes the link rule** skips the card-number check only, and is still checked for student IDs.
+>   - **Google Maps short links are allowed:** `maps.app.goo.gl` and `goo.gl/maps/…` stop counting as shorteners. Every other `goo.gl` link is still refused.
+>   - `http` links stay refused, with no automatic switch to `https`. The toast says to use the `https` link. NSU links are `https`, so they pass.
+> - **Each message lasts 24 hours from when it was sent** (`chatMessageTtlMs`). Reads filter on age and an open chat drops messages as they expire. The nightly cron deletes the rows, so a row can stay stored for up to about 48 hours. A message with an open report, or one waiting in the mod queue, is kept for mods until that is closed, but students still stop seeing it at 24 hours.
+>
+> **Delivery**
+>
+> - **HTTP sends, WebSockets deliver.** Sending is a `POST` through session, ban, mute, `rateLimit()` and `screen()`, then the D1 insert, then a broadcast. The socket carries server events only (message added, message removed, reactions changed) and whatever a client sends on it is ignored.
+> - Each send carries a client-made id, unique per author, so a retry after a dropped connection cannot post twice.
+> - **One SQLite-backed Durable Object per program** holds the sockets and fans events out, using the WebSocket Hibernation API so an idle room costs no duration. It stores no messages. It sits behind a `ChatBroadcaster` interface in `src/server/adapters/` with a fake. A failed broadcast is logged and never fails the send, because the message is already saved.
+> - On reconnect and on return to the foreground the client refetches the latest page, which also picks up deletions and reactions it missed. Reconnects back off with random jitter, because a deploy drops every socket at once.
+> - The upgrade route checks the session and the `Origin` header. A ban, logout, password change or role change closes that user's sockets in every room they could have open.
+>
+> **Moderation**
+>
+> - A chat message is a moderated post type, so reports, the three-reporter auto-hide, `softDelete()` with its audit row, and reversal are the shared ones. Anything that hides or restores a message is broadcast.
+> - A refused message counts towards the probing cooldown like any other post. A message that passes writes **no** audit row, because one per chat line would flood the log and the D1 write allowance.
+> - **Mutes:** a mod picks 1 hour, 6 hours, 12 hours, 1 day, 1 week or indefinite, with a reason. A mute covers chat in every room and nothing else in the app. A muted user can read and report but not send or react, and sees when the mute ends and why. Muting and unmuting write audit rows and follow the same who-can-act-on-whom rule as bans.
+> - No blocking between students. Revisit with one-to-one chat.
+>
+> **Screen**
+>
+> - **Its own screen at `/chat`, with a Chat item in the main navigation.** It sits in the left rail from `md`. On phones it goes in the More sheet, because the bar holds four tabs plus More.
+> - On a phone the chat fills the screen, with a back button and the composer at the bottom in place of the tab bar. From `md` it fills the content area beside the rail. Only the message list scrolls.
+> - **Unread dot only**, with no number, on the Chat item and on More while Chat sits inside it. The room's latest visible message id comes back with the existing inbox unread-count poll, so the dot costs no extra request. The last-read id is kept in the browser, and your own messages never light the dot. `ceiling:` per device, so reading on a phone does not clear the dot on a laptop. Revisit if students notice.
+> - For a mod or admin the dot follows their own program's room only.
+> - The socket is open only while the chat screen is open and visible.
+> - **No push and no inbox rows** for chat activity. The shared "removed" and "hidden" notices to an author still go out. Revisit push with one-to-one chat.
+>
+> **Limits and release**
+>
+> - `ceiling:` D1 free allows 100,000 row writes a day for the whole app. A message costs roughly 3 to 4 and a reaction roughly 2, so about 25,000 messages a day at the very most. Revisit on a paid plan or if chat nears half the allowance.
+> - Work happens on a new branch from `feat/lost-and-found`. **Nothing is pushed or deployed until the faculty demo is approved.**
+
+### Checklist — Build order
+
+Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to slip past Monday if time runs out.
+
+- [ ] **Step 1 — Data and API:** the shared link rule fixes with their tests, then `chat_messages` (author, program code, body, reply target, client id, `created_at`, shared `moderationColumns`, soft-delete columns), `chat_reactions` (one row per message and user) and `chat_mutes`, with indexes on (program code, id) and `created_at`. Repo in `src/server/repos/chat.ts`, schemas in `src/shared/schemas/chat.ts`, all numbers in `limits.ts`. Routes: list (latest page, older by cursor), send with an optional reply, delete own.
+- [ ] **Step 2 — Live delivery:** the Durable Object, its binding and migration in `wrangler.jsonc` for every environment, `ChatBroadcaster` and its fake, the upgrade route, and closing sockets on ban, logout, password change and role change.
+- [ ] **Step 3 — Chat screen:** the `/chat` route and navigation item, phone and desktop layouts, history, composer, replies, mentions, delete, unread dot, reconnecting state. No layout shifts. Mobile-first, Pocket Planner.
+- [ ] **Step 4 — Demo rehearsal:** the run sheet below, start to finish.
+- [ ] **Step 5 — Reactions:** toggle route, broadcast, picker and counts.
+- [ ] **Step 6 — Moderation:** post type registration (reports, queue, auto-hide, soft-delete, reversal), report and remove actions in the chat, mute and unmute, room picker for mods and admins.
+- [ ] **Step 7 — Cleanup:** nightly purge job in `cronJobs`. Must land before any deploy; the demo does not need it, because reads already filter on age.
+
+### Demo run sheet (local only)
+
+1. Only if newer accounts are needed, and by Sunday: `vp run db:pull:staging`. It reads staging, then **deletes the whole local database** and replaces it, so local chat messages and local-only accounts are lost.
+2. `vp run db:migrate:local`, always after a pull, because staging does not have the chat tables.
+3. `vp dev`, with `CF_REMOTE_BINDINGS` unset.
+4. Log in as two students of the same program in **separate browsers or profiles** (or one normal and one private window). Two normal windows of one browser share a login.
+5. Show: a live message each way, a reply, a mention, a reaction, a delete, then the unread dot while one student is on another screen (it appears at the next inbox poll, or at once when the window regains focus). Then a student of another program, who sees none of it.
+
+### Checklist — Docs & QA (C, D)
+
+- [ ] C: SRS requirements and a sequence diagram for send, broadcast and reconnect.
+- [ ] D: chat rules copy, the 24-hour note, mute copy, privacy note line, test cases.
+
+### Checklist — Test Scripts & Smoke Tests
+
+- [ ] `src/server/features/chat/chat.api.test.ts`: a student reads and writes only their own program's room even when the request names another, BS and MS CSE are separate, a mod can open any room, no email, full name or student ID in a response, a brand-new account can send, banned and muted users cannot send or react, each mute length and the indefinite one, the length and rate caps, a refused message is neither stored as published nor broadcast, a repeated client id posts once, replies across rooms are refused, one reaction per user, only the author or a mod can delete.
+- [ ] Same file, time and delivery: messages older than 24 hours are not listed, the purge keeps ones with an open report or in the queue, removals are audited and broadcast, a failed broadcast still returns the saved message, the upgrade refuses a missing session and a foreign `Origin`, a ban closes the socket.
+- [x] `src/server/moderation/rules.test.ts` and `src/shared/resourceUrl.test.ts`: NSU PDF, Google Meet, Drive and Forms links pass. Every Facebook link shape passes (group post, permalink, photo, share, `fb.watch`), including ids that pass the card checksum or look like a student ID. Google Maps long links with coordinates and both short forms pass. Still refused: a card number or student ID outside a link, a student ID inside an untrusted link, a look-alike host, another `goo.gl` link, and `http`.
+- [ ] Run: `vp test chat rules resourceUrl`
+
+### Test Gate 13c
+
+- [ ] **Chat tests pass.**
+- [ ] **(Manual) The demo run sheet works end to end on the demo laptop.**
+- [ ] **(Manual) A message sent while one student is offline appears when they reconnect, and the chat works at phone width in the browser's device view.**
 
 ---
 
