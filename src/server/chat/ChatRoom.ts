@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   CHAT_SOCKET_CLOSED_CODE,
+  CHAT_SOCKET_REPLACED_CODE,
   CHAT_SOCKET_PING,
   CHAT_SOCKET_PONG,
   type ChatEvent,
@@ -42,7 +43,7 @@ export class ChatRoom extends DurableObject<Env> {
       .map((ws) => ({ ws, at: (ws.deserializeAttachment() as { at: number } | null)?.at ?? 0 }))
       .sort((a, b) => a.at - b.at);
     for (const { ws } of open.slice(0, Math.max(0, open.length - limits.chat.socketsPerUser + 1))) {
-      this.closeQuietly(ws);
+      this.closeQuietly(ws, CHAT_SOCKET_REPLACED_CODE, "replaced");
     }
 
     const { 0: client, 1: server } = new WebSocketPair();
@@ -78,9 +79,9 @@ export class ChatRoom extends DurableObject<Env> {
     this.closeQuietly(ws);
   }
 
-  private closeQuietly(ws: WebSocket) {
+  private closeQuietly(ws: WebSocket, code = CHAT_SOCKET_CLOSED_CODE, reason = "closed") {
     try {
-      ws.close(CHAT_SOCKET_CLOSED_CODE, "closed");
+      ws.close(code, reason);
     } catch {
       // Already closed.
     }

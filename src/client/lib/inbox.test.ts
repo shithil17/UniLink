@@ -138,6 +138,17 @@ describe("notificationTarget", () => {
     }
   });
 
+  it("opens the chat for a removed or decided chat message", () => {
+    expect(notificationTarget("content_removed", { kind: "chat_message" })).toEqual({
+      to: "/chat",
+    });
+    for (const type of ["post_approved", "post_rejected", "post_hidden"] as const) {
+      expect(notificationTarget(type, { targetType: "chat_message", targetId: 9 })).toEqual({
+        to: "/chat",
+      });
+    }
+  });
+
   it("opens lost and found for its removals, decisions and possible matches", () => {
     expect(notificationTarget("content_removed", { kind: "lost_found" })).toEqual({
       to: "/lostfound/mine",

@@ -9,6 +9,7 @@ export type MainTab = {
     | "/cgpa"
     | "/resources"
     | "/rides"
+    | "/chat"
     | "/lostfound"
     | "/routine"
     | "/inbox"
@@ -35,6 +36,12 @@ const ridesTab: MainTab = {
   label: "Rides",
   inBar: false,
   hint: "Campus carpool and shared rides",
+};
+const chatTab: MainTab = {
+  to: "/chat",
+  label: "Chat",
+  inBar: false,
+  hint: "Talk with students in your program",
 };
 const lostFoundTab: MainTab = {
   to: "/lostfound",
@@ -81,6 +88,7 @@ export function mainTabs(
         cgpaTab,
         materialsTab,
         ridesTab,
+        chatTab,
         lostFoundTab,
         routineTab,
         inboxTab,
@@ -92,6 +100,7 @@ export function mainTabs(
         cgpaTab,
         materialsTab,
         ridesTab,
+        chatTab,
         lostFoundTab,
         routineTab,
         inboxTab,

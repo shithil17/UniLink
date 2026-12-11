@@ -1384,7 +1384,7 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 - [x] **Step 1 — Data and API:** the shared link rule fixes with their tests, then `chat_messages` (author, program code, body, reply target, client id, `created_at`, shared `moderationColumns`, soft-delete columns), `chat_reactions` (one row per message and user) and `chat_mutes`, with indexes on (program code, id) and `created_at`. Repo in `src/server/repos/chat.ts`, schemas in `src/shared/schemas/chat.ts`, all numbers in `limits.ts`. Routes: list (latest page, older by cursor), send with an optional reply, delete own.
 - [x] **Step 2 — Live delivery:** the Durable Object, its binding and migration in `wrangler.jsonc` for every environment, `ChatBroadcaster` and its fake, the upgrade route, and closing sockets on ban, logout, password change and role change.
-- [ ] **Step 3 — Chat screen:** the `/chat` route and navigation item, phone and desktop layouts, history, composer, replies, mentions, delete, unread dot, reconnecting state. No layout shifts. Mobile-first, Pocket Planner.
+- [x] **Step 3 — Chat screen:** the `/chat` route and navigation item, phone and desktop layouts, history, composer, replies, mentions, delete, unread dot, reconnecting state. No layout shifts. Mobile-first, Pocket Planner.
 - [ ] **Step 4 — Demo rehearsal:** the run sheet below, start to finish.
 - [ ] **Step 5 — Reactions:** toggle route, broadcast, picker and counts.
 - [ ] **Step 6 — Moderation:** post type registration (reports, queue, auto-hide, soft-delete, reversal), report and remove actions in the chat, mute and unmute, room picker for mods and admins.

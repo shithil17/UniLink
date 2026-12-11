@@ -1,0 +1,236 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { Me } from "../../../shared/schemas/auth";
+import type { ChatMessage } from "../../../shared/schemas/chat";
+import { ChatScreen } from "./ChatScreen";
+
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }));
+vi.mock("@/lib/toast", () => ({
+  toast: Object.assign((m: string) => toasts.info(m), toasts),
+}));
+
+const NOW = Date.now();
+const ME: Me = {
+  username: "me_user",
+  role: "student",
+  admissionYear: 22,
+  mustChangePassword: false,
+};
+const CID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+function msg(
+  id: number,
+  username: string,
+  body: string,
+  over: Partial<ChatMessage> = {},
+): ChatMessage {
+  return {
+    id,
+    clientId: CID(id),
+    username,
+    body,
+    createdAt: NOW - (10 - id) * 60_000,
+    replyTo: null,
+    reactions: [],
+    myReaction: null,
+    ...over,
+  };
+}
+
+/** The sockets the screen opens never connect; the HTTP side is what these cases drive. */
+class IdleSocket {
+  static OPEN = 1;
+  readyState = 0;
+  addEventListener() {}
+  removeEventListener() {}
+  send() {}
+  close() {}
+}
+
+type Handler = (body: Record<string, unknown>) => Response | Promise<Response>;
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+let items: ChatMessage[];
+let muted: { until: number | null; reason: string } | null;
+let onPost: Handler;
+const posts: Array<Record<string, unknown>> = [];
+const deletes: string[] = [];
+
+beforeEach(() => {
+  items = [];
+  muted = null;
+  posts.length = 0;
+  deletes.length = 0;
+  toasts.error.mockClear();
+  toasts.info.mockClear();
+  vi.stubGlobal("WebSocket", IdleSocket);
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.startsWith("/api/chat/messages")) {
+        return json(200, {
+          programCode: "42",
+          programName: "BS in Computer Science & Engineering",
+          muted,
+          items: [...items].reverse(),
+          nextCursor: null,
+        });
+      }
+      if (method === "POST") {
+        const body = JSON.parse(init?.body as string);
+        posts.push(body);
+        return onPost(body);
+      }
+      if (method === "DELETE") {
+        deletes.push(url);
+        return json(200, { ok: true });
+      }
+      return json(404, {});
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function renderChat() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(["me"], ME);
+  const root = createRootRoute({ component: () => <ChatScreen /> });
+  const router = createRouter({
+    routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: "/chat" })]),
+    history: createMemoryHistory({ initialEntries: ["/chat"] }),
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("log", { name: "Messages" }).catch(() => null);
+}
+
+const composer = () => screen.getByLabelText("Message") as HTMLTextAreaElement;
+async function write(text: string) {
+  const box = await screen.findByLabelText("Message");
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+}
+
+describe("ChatScreen sending", () => {
+  it("shows the message at once as sending, then once when the server answers", async () => {
+    items = [msg(1, "alice", "hi")];
+    let release: (r: Response) => void = () => {};
+    onPost = () => new Promise<Response>((r) => (release = r));
+    await renderChat();
+    await screen.findByText("hi");
+    await write("hello there");
+    expect(await screen.findByText("Sending…")).toBeTruthy();
+    release(
+      json(201, {
+        status: "published",
+        message: msg(2, "me_user", "hello there", { clientId: String(posts[0]!.clientId) }),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Sending…")).toBeNull());
+    expect(screen.getAllByText("hello there")).toHaveLength(1);
+  });
+
+  it("keeps an unsent message with Retry, and retries with the same client id", async () => {
+    onPost = () => {
+      throw new TypeError("offline");
+    };
+    await renderChat();
+    await write("lost message");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByText("Not sent")).toBeTruthy();
+    onPost = (body) =>
+      json(201, {
+        status: "published",
+        message: msg(5, "me_user", String(body.body), { clientId: String(body.clientId) }),
+      });
+    fireEvent.click(retry);
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]!.clientId).toBe(posts[0]!.clientId);
+    await waitFor(() => expect(screen.queryByText("Not sent")).toBeNull());
+    expect(screen.getAllByText("lost message")).toHaveLength(1);
+  });
+
+  it("toasts a refusal, drops the bubble and puts the text back in the composer", async () => {
+    onPost = () => json(422, { error: "message_refused", message: "Take out the phone number." });
+    await renderChat();
+    await write("call 0123456789");
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Take out the phone number."));
+    await waitFor(() => expect(composer().value).toBe("call 0123456789"));
+    expect(screen.queryByText("Sending…")).toBeNull();
+    // Fixing it and sending again is a new message, not a retry.
+    onPost = (body) =>
+      json(201, { status: "published", message: msg(7, "me_user", String(body.body)) });
+    fireEvent.change(composer(), { target: { value: "call me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]!.clientId).not.toBe(posts[0]!.clientId);
+  });
+});
+
+describe("ChatScreen messages", () => {
+  it("highlights a message that mentions the viewer", async () => {
+    items = [msg(1, "alice", "hey @me_user look"), msg(2, "bob", "no mention here")];
+    await renderChat();
+    await screen.findByText("Mentioned you");
+    expect(screen.getAllByText("Mentioned you")).toHaveLength(1);
+  });
+
+  it("shows a reply to a message that is gone as unavailable", async () => {
+    items = [msg(2, "bob", "agreed", { replyTo: { id: 1, message: null } })];
+    await renderChat();
+    expect(await screen.findByText("Message unavailable")).toBeTruthy();
+  });
+
+  it("offers Delete on the viewer's own message only", async () => {
+    items = [msg(1, "alice", "from alice"), msg(2, "me_user", "from me")];
+    await renderChat();
+    await screen.findByText("from me");
+    fireEvent.click(screen.getByRole("button", { name: /Message actions, from alice/ }));
+    await screen.findByText("Reply");
+    expect(screen.queryByText("Delete")).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Reply")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Message actions, your message/ }));
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    fireEvent.click(screen.getByText("Delete"));
+    const confirm = await screen.findByRole("button", { name: "Delete" });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(deletes).toEqual([`/api/chat/messages/2`]));
+    await waitFor(() => expect(screen.queryByText("from me")).toBeNull());
+  });
+});
+
+describe("ChatScreen muted", () => {
+  it("swaps the composer for the mute notice, at the same place", async () => {
+    muted = { until: null, reason: "Spam" };
+    await renderChat();
+    await screen.findByText(/Spam/);
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    expect(screen.getByText("You're muted in chat")).toBeTruthy();
+  });
+});

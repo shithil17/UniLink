@@ -138,6 +138,10 @@ Nothing on screen jumps because of a tap, a load or a refetch.
 - **Fixed-size grids.** The month grid always has six weeks; one-line headings `truncate` instead of wrapping.
 - `html` has `scrollbar-gutter: stable`, so a scrollbar appearing never shifts the page.
 
+## Chat
+
+`/chat` is a full-screen surface: no wordmark header, no phone tab bar, the page never scrolls, only the message list does. `AppLayout` sizes the root from `--chat-h` (set from `visualViewport` by `useChatViewport`, so the iOS keyboard shrinks the screen instead of covering the composer) and `--toast-bottom` lifts toasts above the composer. Own messages sit right on `bg-brand-soft`, others left on `bg-surface`; a message that mentions you gets an accent ring and a "Mentioned you" line. The header keeps one reserved status line. Unread news is a 10px accent dot (`NewDot`) on the Chat rail item, the More button and the Chat row in the More sheet.
+
 ## Do and Don't
 
 **Do** use semantic theme tokens, keep one accent for actions, use hues only with course or notification data, preserve shape-coded course states, keep touch targets at least 44px, and check layouts on phone and desktop.

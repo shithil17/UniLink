@@ -1,0 +1,358 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { z } from "zod";
+import {
+  chatPage,
+  chatSendResult,
+  cutQuote,
+  type ChatEvent,
+  type ChatMuteState,
+} from "../../shared/schemas/chat";
+import { ApiError, apiDelete, apiGet, apiPost, queryString } from "./api";
+import { chatReducer, createFetchOrder, emptyChat, nextExpiry, type ChatState } from "./chatCache";
+import { classifySendFailure, newClientId } from "./chatSend";
+import { CHAT_RECONNECTING_DELAY_MS, createChatSocket, type ChatSocket } from "./chatSocket";
+import { meQuery } from "./queries";
+import { toast } from "./toast";
+
+export type ChatRoomStatus = "loading" | "ready" | "error" | "no_room";
+
+type Meta = { programCode: string; programName: string } | null;
+
+const okResult = z.object({ ok: z.boolean() });
+
+// A timer longer than this fires at once; a message's 24 hours is far below it.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+function socketUrl(program: string | undefined) {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${location.host}/api/chat/socket${queryString({ program })}`;
+}
+
+/**
+ * Everything a room needs: the loaded messages, the live socket, the resync after every open and on
+ * return to the foreground, older pages, sending with its pending bubbles, deleting, the mute and
+ * the dropping of expired messages. The rules live in `chatCache`, `chatSocket` and `chatSend`; this
+ * wires them to React, the network and the clock.
+ */
+export function useChatRoom({
+  program,
+  restore,
+}: {
+  /** A mod or admin's chosen room; a student's room always comes from the server. */
+  program?: string;
+  /** Gives a refused message's text back to the composer. */
+  restore: (body: string, replyToId: number | null) => void;
+}) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [state, dispatch] = useReducer(chatReducer, emptyChat);
+  const stateRef = useRef<ChatState>(state);
+  const restoreRef = useRef(restore);
+  // Kept in step after each render, so callbacks read the latest without being recreated.
+  useEffect(() => {
+    stateRef.current = state;
+    restoreRef.current = restore;
+  });
+
+  const [status, setStatus] = useState<ChatRoomStatus>("loading");
+  const [meta, setMeta] = useState<Meta>(null);
+  const [mute, setMute] = useState<ChatMuteState | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [down, setDown] = useState(true);
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // Events that arrive while a fetch is in flight, per fetch, so each one can be replayed over its snapshot.
+  const buffers = useRef(new Set<ChatEvent[]>());
+  const socketRef = useRef<ChatSocket | null>(null);
+  const loadedOnce = useRef(false);
+  const olderBusy = useRef(false);
+  // Resyncs can overlap. One that started earlier must not be applied after a later one was.
+  const resyncOrder = useRef(createFetchOrder());
+
+  const listPath = useCallback(
+    (cursor?: string) => `/api/chat/messages${queryString({ program, cursor })}` as const,
+    [program],
+  );
+
+  /** A lost session goes the way the rest of the app handles it: look at who is signed in now. */
+  const lostSession = useCallback(async () => {
+    const user = await queryClient.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => null);
+    if (user === null) {
+      queryClient.setQueryData(meQuery.queryKey, null);
+      await navigate({ to: "/login" });
+    } else if (user.mustChangePassword) {
+      await navigate({ to: "/change-password" });
+    } else {
+      await navigate({ to: "/" });
+    }
+  }, [navigate, queryClient]);
+
+  /** Refetches the latest page and merges it. Throws on failure. */
+  const resync = useCallback(async () => {
+    const buffer: ChatEvent[] = [];
+    buffers.current.add(buffer);
+    const seq = resyncOrder.current.start();
+    try {
+      const page = await apiGet(listPath(), chatPage);
+      if (!resyncOrder.current.accept(seq)) return;
+      dispatch({ type: "resync", page, buffered: buffer });
+      setMeta({ programCode: page.programCode, programName: page.programName });
+      setMute(page.muted);
+      setStatus("ready");
+      loadedOnce.current = true;
+    } finally {
+      buffers.current.delete(buffer);
+    }
+  }, [listPath]);
+
+  const handleFetchError = useCallback(
+    (err: unknown): "lost" | "no_room" | "other" => {
+      if (err instanceof ApiError && err.status === 400 && err.code === "no_room") {
+        setStatus("no_room");
+        return "no_room";
+      }
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        void lostSession();
+        return "lost";
+      }
+      return "other";
+    },
+    [lostSession],
+  );
+
+  // First load, and again after a retry. A different room remounts the screen (it is keyed on the room).
+  useEffect(() => {
+    let current = true;
+    resync().catch((err: unknown) => {
+      if (!current) return;
+      if (handleFetchError(err) === "other") setStatus("error");
+    });
+    return () => {
+      current = false;
+    };
+  }, [attempt, resync, handleFetchError]);
+
+  const noRoom = status === "no_room";
+  // The live socket: only while this screen is mounted and shown.
+  useEffect(() => {
+    if (noRoom) return;
+    const socket = createChatSocket({
+      url: () => socketUrl(program),
+      onEvent: (event) => {
+        dispatch({ type: "event", event });
+        for (const buffer of buffers.current) buffer.push(event);
+      },
+      onOpen: () => {
+        resync().catch((err: unknown) => {
+          // The room says live but may be missing messages: try the whole connection again.
+          if (handleFetchError(err) === "other") socket.reconnect();
+        });
+      },
+      onFailedToOpen: () => {
+        // No socket at all (a refused upgrade, or a network that blocks sockets): HTTP still works,
+        // and still tells a lost session apart.
+        resync().catch(handleFetchError);
+      },
+      onStatus: (open) => {
+        setDown(!open);
+        if (open) setSlow(false);
+        // Dropping or opening, the contiguous run stops growing until the next resync lands.
+        dispatch({ type: "desync" });
+      },
+      onSessionClosed: async () => {
+        try {
+          await resync();
+          return true;
+        } catch (err) {
+          return handleFetchError(err) === "other";
+        }
+      },
+    });
+    socketRef.current = socket;
+    const onVisibility = () => {
+      const visible = document.visibilityState !== "hidden";
+      socket.setVisible(visible);
+      // Back in front: catch up on what was missed, without waiting for the socket to reopen.
+      if (visible && loadedOnce.current) resync().catch(handleFetchError);
+    };
+    // Focus alone only ends a "replaced" pause: the socket is live, so there is nothing to refetch.
+    const onFocus = () => socket.setVisible(document.visibilityState !== "hidden");
+    socket.setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      socket.destroy();
+      socketRef.current = null;
+    };
+  }, [program, noRoom, resync, handleFetchError]);
+
+  // "Reconnecting..." appears only once the socket has been down for a moment.
+  useEffect(() => {
+    if (!down) return;
+    const id = setTimeout(() => setSlow(true), CHAT_RECONNECTING_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [down]);
+
+  // Expired messages leave on a timer set for the next expiry, not on a render loop.
+  useEffect(() => {
+    const next = nextExpiry(state.items);
+    if (next === null) return;
+    const id = setTimeout(
+      () => dispatch({ type: "expire", now: Date.now() }),
+      Math.min(MAX_TIMER_MS, Math.max(0, next - Date.now()) + 20),
+    );
+    return () => clearTimeout(id);
+  }, [state.items]);
+
+  // A mute lifts itself when its time is up.
+  useEffect(() => {
+    if (!mute || mute.until === null) return;
+    const id = setTimeout(
+      () => setMute(null),
+      Math.min(MAX_TIMER_MS, Math.max(0, mute.until - Date.now()) + 20),
+    );
+    return () => clearTimeout(id);
+  }, [mute]);
+
+  const loadOlder = useCallback(async () => {
+    const cursor = stateRef.current.nextCursor;
+    if (!cursor || olderBusy.current) return;
+    olderBusy.current = true;
+    setLoadingOlder(true);
+    const buffer: ChatEvent[] = [];
+    buffers.current.add(buffer);
+    try {
+      const page = await apiGet(listPath(cursor), chatPage);
+      dispatch({ type: "older", page, buffered: buffer, cursor });
+    } catch (err) {
+      if (handleFetchError(err) === "other") toast.error("Older messages didn't load. Try again.");
+    } finally {
+      buffers.current.delete(buffer);
+      olderBusy.current = false;
+      setLoadingOlder(false);
+    }
+  }, [listPath, handleFetchError]);
+
+  const post = useCallback(
+    async (clientId: string, body: string, replyToId: number | null) => {
+      try {
+        const result = await apiPost(
+          `/api/chat/messages${queryString({ program })}`,
+          chatSendResult,
+          { body, clientId, ...(replyToId ? { replyToId } : {}) },
+        );
+        if (result.status === "published") {
+          dispatch({ type: "sent", message: result.message });
+          // A resync in flight may have read the list before this message existed.
+          for (const buffer of buffers.current) {
+            buffer.push({ type: "message", message: result.message });
+          }
+        } else {
+          dispatch({ type: "pendingRemove", clientId });
+          toast("A moderator will look at your message before it shows up.");
+        }
+      } catch (err) {
+        const failure = classifySendFailure(err);
+        if (failure.kind === "unsent") {
+          dispatch({ type: "pendingStatus", clientId, status: "failed" });
+          return;
+        }
+        dispatch({ type: "pendingRemove", clientId });
+        if (failure.kind === "session") {
+          void lostSession();
+          return;
+        }
+        if (failure.kind === "muted") setMute(failure.mute);
+        toast.error(failure.message);
+        // The text goes back to the composer to be fixed; the fixed message gets a new client id.
+        restoreRef.current(body, replyToId);
+      }
+    },
+    [program, lostSession],
+  );
+
+  const send = useCallback(
+    (body: string, replyToId: number | null) => {
+      const clientId = newClientId();
+      const original = replyToId
+        ? stateRef.current.items.find((m) => m.id === replyToId)
+        : undefined;
+      dispatch({
+        type: "pendingAdd",
+        pending: {
+          clientId,
+          body,
+          replyToId,
+          replyTo: replyToId
+            ? {
+                id: replyToId,
+                message: original
+                  ? {
+                      username: original.username,
+                      body: cutQuote(original.body),
+                      createdAt: original.createdAt,
+                    }
+                  : null,
+              }
+            : null,
+          createdAt: Date.now(),
+          status: "sending",
+        },
+      });
+      return post(clientId, body, replyToId);
+    },
+    [post],
+  );
+
+  /** Sends an unsent message again with the SAME client id, so a first attempt that did arrive is not posted twice. */
+  const retry = useCallback(
+    (clientId: string) => {
+      const pending = stateRef.current.pending.find((p) => p.clientId === clientId);
+      if (!pending || pending.status === "sending") return;
+      dispatch({ type: "pendingStatus", clientId, status: "sending" });
+      return post(clientId, pending.body, pending.replyToId);
+    },
+    [post],
+  );
+
+  const discard = useCallback((clientId: string) => {
+    dispatch({ type: "pendingRemove", clientId });
+  }, []);
+
+  /** The author's delete. Throws when it fails, so the confirm sheet can show it. */
+  const remove = useCallback(async (id: number) => {
+    try {
+      await apiDelete(`/api/chat/messages/${id}`, okResult);
+    } catch (err) {
+      // Already gone (or never theirs): the screen should not keep showing it either way.
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+    }
+    const event: ChatEvent = { type: "removed", id };
+    dispatch({ type: "event", event });
+    for (const buffer of buffers.current) buffer.push(event);
+  }, []);
+
+  return {
+    status,
+    meta,
+    mute,
+    state,
+    hasOlder: state.nextCursor !== null,
+    loadingOlder,
+    reconnecting: down && slow && status === "ready",
+    send,
+    retry,
+    discard,
+    remove,
+    loadOlder,
+    reload: () => {
+      setStatus("loading");
+      setAttempt((n) => n + 1);
+    },
+  };
+}

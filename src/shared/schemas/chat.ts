@@ -118,8 +118,14 @@ export function cutQuote(body: string): string {
     : flat;
 }
 
-/** The WebSocket close code the server uses when it ends a user's sockets (ban, logout, role change...). The client must not reconnect on it until a fresh sign-in. */
+/**
+ * The WebSocket close code the server uses when it ends a user's sockets because their session or
+ * rights changed (ban, logout, password or role change). The client first checks its session over
+ * HTTP and only reconnects if it is still valid.
+ */
 export const CHAT_SOCKET_CLOSED_CODE = 4001;
+/** Close code for a socket evicted because the user opened more than `socketsPerUser`. The client does not reconnect on it until the window is next shown or focused, so windows do not evict each other forever. */
+export const CHAT_SOCKET_REPLACED_CODE = 4002;
 /** Keepalive: the room answers `ping` with `pong` without waking from hibernation, so a client can spot a dead connection. */
 export const CHAT_SOCKET_PING = "ping";
 export const CHAT_SOCKET_PONG = "pong";

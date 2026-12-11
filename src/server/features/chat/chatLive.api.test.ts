@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   CHAT_SOCKET_CLOSED_CODE,
+  CHAT_SOCKET_REPLACED_CODE,
   CHAT_SOCKET_PING,
   CHAT_SOCKET_PONG,
   chatEvent,
@@ -197,7 +198,7 @@ describe("the upgrade route", () => {
   it("closes the oldest socket past the per-user cap", async () => {
     const sockets: Socket[] = [];
     for (let i = 0; i < limits.chat.socketsPerUser + 1; i++) sockets.push(await connect(ann));
-    await vi.waitFor(() => expect(sockets[0].closed?.code).toBe(CHAT_SOCKET_CLOSED_CODE));
+    await vi.waitFor(() => expect(sockets[0].closed?.code).toBe(CHAT_SOCKET_REPLACED_CODE));
     expect(sockets[1].closed).toBeNull();
     expect(sockets.at(-1)!.closed).toBeNull();
   });
