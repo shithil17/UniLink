@@ -45,15 +45,27 @@ describe("message actions by role", () => {
     ]);
   });
 
-  it("gives a mod Remove at once, and Mute only once the author is known and a student", () => {
-    expect(ids("mod")).toEqual(["reply", "copy", "report", "remove"]);
-    expect(ids("mod", { author: { role: "student", mute: null } })).toEqual([
-      "reply",
-      "copy",
-      "report",
-      "remove",
-      "mute",
-    ]);
+  it("always draws a Mute row for a mod, disabled until the author is known", () => {
+    const rows = (over = {}) =>
+      buildMessageActions(message, {
+        mine: false,
+        viewerRole: "mod",
+        onReply: vi.fn(),
+        onCopy: vi.fn(),
+        onDelete: vi.fn(),
+        onReport: vi.fn(),
+        onRemove: vi.fn(),
+        onMute: vi.fn(),
+        onUnmute: vi.fn(),
+        ...over,
+      });
+    const pending = rows();
+    expect(pending.map((a) => a.id)).toEqual(["reply", "copy", "report", "remove", "mute"]);
+    expect(pending.at(-1)?.disabled).toBe(true);
+    expect(rows({ author: null }).at(-1)?.disabled).toBe(true);
+    const known = rows({ author: { role: "student", mute: null } });
+    expect(known.map((a) => a.id)).toEqual(["reply", "copy", "report", "remove", "mute"]);
+    expect(known.at(-1)?.disabled).toBeFalsy();
   });
 
   it("offers Unmute instead of Mute for a muted author", () => {
@@ -63,9 +75,22 @@ describe("message actions by role", () => {
   });
 
   it("follows who-can-act-on-whom: a mod cannot mute a mod or an admin, an admin can mute a mod", () => {
-    expect(ids("mod", { author: { role: "mod", mute: null } })).not.toContain("mute");
-    expect(ids("mod", { author: { role: "admin", mute: null } })).not.toContain("mute");
-    expect(ids("admin", { author: { role: "mod", mute: null } })).toContain("mute");
-    expect(ids("admin", { author: { role: "admin", mute: null } })).not.toContain("mute");
+    const muteRow = (viewer: Role, role: Role) =>
+      buildMessageActions(message, {
+        mine: false,
+        viewerRole: viewer,
+        author: { role, mute: null },
+        onReply: vi.fn(),
+        onCopy: vi.fn(),
+        onDelete: vi.fn(),
+        onReport: vi.fn(),
+        onRemove: vi.fn(),
+        onMute: vi.fn(),
+        onUnmute: vi.fn(),
+      }).find((a) => a.id === "mute");
+    expect(muteRow("mod", "mod")?.disabled).toBe(true);
+    expect(muteRow("mod", "admin")?.disabled).toBe(true);
+    expect(muteRow("admin", "mod")?.disabled).toBeFalsy();
+    expect(muteRow("admin", "admin")?.disabled).toBe(true);
   });
 });

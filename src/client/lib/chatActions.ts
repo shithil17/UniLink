@@ -27,14 +27,17 @@ export type MessageAction = {
   label: string;
   icon: LucideIcon;
   destructive?: boolean;
+  /** Drawn dimmed and not pressable, so the row keeps its place while its answer is pending. */
+  disabled?: boolean;
   run: () => void;
 };
 
 /**
  * The actions for one message, as a list: the sheet draws whatever it is given. Reply and Copy are
  * for everyone; Delete is the author's own; Report is for anyone else's message. A mod or admin also
- * gets Remove, and Mute or Unmute once `author` (looked up from the mod API, because a message
- * carries no user id) says they may act on that person and whether they are muted.
+ * gets Remove and always a Mute row, so the sheet never grows: it is disabled until `author` (looked
+ * up from the mod API, because a message carries no user id) answers, and stays disabled when they
+ * may not act on that person or the lookup failed. Once known it is Mute or Unmute.
  */
 export function buildMessageActions(
   message: ChatMessage,
@@ -94,6 +97,14 @@ export function buildMessageActions(
             run: () => options.onMute(message),
           },
     );
+  } else {
+    actions.push({
+      id: "mute",
+      label: "Mute in chat",
+      icon: VolumeXIcon,
+      disabled: true,
+      run: () => {},
+    });
   }
   return actions;
 }

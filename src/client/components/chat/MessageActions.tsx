@@ -74,15 +74,16 @@ export function MessageActionsSheet({
           })}
         </ul>
         <ul className="divide-y divide-line">
-          {actions.map(({ id, label, icon: Icon, destructive, run }) => (
+          {actions.map(({ id, label, icon: Icon, destructive, disabled, run }) => (
             <li key={id}>
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => {
                   onClose();
                   run();
                 }}
-                className={`flex min-h-14 w-full items-center gap-3.5 px-5 text-left text-[15px] font-medium hover:bg-tint active:bg-tint focus-visible:-outline-offset-2 ${destructive ? "text-danger" : "text-ink"} ${focusRing}`}
+                className={`flex min-h-14 w-full items-center gap-3.5 px-5 text-left text-[15px] font-medium enabled:hover:bg-tint enabled:active:bg-tint disabled:cursor-not-allowed disabled:opacity-50 focus-visible:-outline-offset-2 ${destructive ? "text-danger" : "text-ink"} ${focusRing}`}
               >
                 <Icon aria-hidden="true" strokeWidth={1.75} className="size-[22px] shrink-0" />
                 {label}
