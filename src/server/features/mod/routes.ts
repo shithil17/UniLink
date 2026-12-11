@@ -16,6 +16,7 @@ import {
   type modUserPage,
   type temporaryPassword,
 } from "../../../shared/schemas/moderation";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { pushSenderFromEnv } from "../../adapters/push";
 import { getDb } from "../../db/client";
 import { requireRole } from "../../middleware/auth";
@@ -23,6 +24,7 @@ import type { AppEnv } from "../../middleware/types";
 import { reportsRepo } from "../../repos/reports";
 import { usersRepo } from "../../repos/users";
 import { validateJson, validateQuery } from "../../validate";
+import { closeChatSocketsOfUser } from "../chat/service";
 import { courseModRoutes } from "../courses/modRoutes";
 import { facultyModRoutes } from "../faculty/modRoutes";
 import {
@@ -90,13 +92,17 @@ export const modRoutes = new Hono<AppEnv>()
   })
   .post("/id-conflict/release", validateJson(releaseKeyRequest), async (c) => {
     const { userId, reason } = c.req.valid("json");
-    const result = await releaseKey(getDb(c.env.DB), actorOf(c), userId, reason);
+    const db = getDb(c.env.DB);
+    const result = await releaseKey(db, actorOf(c), userId, reason);
+    if (result.ok) await closeChatSocketsOfUser(chatBroadcasterFromEnv(c.env), db, userId);
     return result.ok ? c.json({ ok: true }) : actionFailure(c, result.reason);
   })
   .post("/users/:id/ban", validateJson(reasonBody), async (c) => {
     const id = paramId(c);
     if (id === null) return c.json(notFound, 404);
-    const result = await banUser(getDb(c.env.DB), actorOf(c), id, c.req.valid("json").reason);
+    const db = getDb(c.env.DB);
+    const result = await banUser(db, actorOf(c), id, c.req.valid("json").reason);
+    if (result.ok) await closeChatSocketsOfUser(chatBroadcasterFromEnv(c.env), db, id);
     return result.ok ? c.json({ ok: true }) : actionFailure(c, result.reason);
   })
   .post("/users/:id/unban", validateJson(reasonBody), async (c) => {
@@ -119,8 +125,10 @@ export const modRoutes = new Hono<AppEnv>()
   .post("/users/:id/reset-password", validateJson(reasonBody), async (c) => {
     const id = paramId(c);
     if (id === null) return c.json(notFound, 404);
-    const result = await resetPassword(getDb(c.env.DB), actorOf(c), id, c.req.valid("json").reason);
+    const db = getDb(c.env.DB);
+    const result = await resetPassword(db, actorOf(c), id, c.req.valid("json").reason);
     if (!result.ok) return actionFailure(c, result.reason);
+    await closeChatSocketsOfUser(chatBroadcasterFromEnv(c.env), db, id);
     // Shown once to the mod: nothing may keep a copy.
     c.header("Cache-Control", "no-store");
     return c.json({

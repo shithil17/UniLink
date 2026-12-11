@@ -153,6 +153,26 @@ export function chatRepo(db: Db) {
       return (await this.quotesFor([id], programCode, now)).has(id);
     },
 
+    /**
+     * A message by id with its room and whether it is deleted, whatever its state: the live announcer
+     * needs the room of a message that was just hidden or removed too.
+     */
+    async stateOf(id: number): Promise<{
+      row: ChatRow;
+      programCode: string;
+      deleted: boolean;
+    } | null> {
+      const row = await db
+        .select({ ...columns, programCode: t.programCode, deletedAt: t.deletedAt })
+        .from(t)
+        .innerJoin(users, eq(users.id, t.authorId))
+        .where(eq(t.id, id))
+        .get();
+      if (!row) return null;
+      const { programCode, deletedAt, ...rest } = row;
+      return { row: rest as ChatRow, programCode, deleted: deletedAt !== null };
+    },
+
     /** This author's message with this client id, whatever its status (a retry gets the same outcome). */
     async findByClientId(authorId: number, clientId: string): Promise<ChatRow | null> {
       const row = await db

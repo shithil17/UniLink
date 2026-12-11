@@ -239,6 +239,10 @@ export const limits = {
     page: { defaultSize: 30, maxSize: 50 },
     // ceiling: a fast conversation is a message every few seconds in bursts; this stops a loop from flooding a room. Revisit if students report hitting it.
     send: { limit: 10, windowMs: MINUTE },
+    // ceiling: a person may have the chat open on a phone, a laptop and a tab or two; the oldest socket is closed past this so one account cannot hold unlimited sockets. Revisit if students report being dropped.
+    socketsPerUser: 5,
+    // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
+    connect: { limit: 60, windowMs: MINUTE },
   },
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {

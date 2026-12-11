@@ -10,13 +10,24 @@ import {
 } from "../../../shared/schemas/chat";
 import { pageQuery } from "../../../shared/schemas/common";
 import { NSU_PROGRAM_CODES } from "../../../shared/studentId";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
+import { CHAT_USER_HEADER } from "../../chat/ChatRoom";
 import { getDb } from "../../db/client";
+import { limits } from "../../limits";
 import { requireRole, requireUser } from "../../middleware/auth";
-import { rateLimitedResponse } from "../../middleware/rateLimit";
+import { rateLimit, rateLimitedResponse } from "../../middleware/rateLimit";
 import type { AppEnv, SessionUser } from "../../middleware/types";
 import { validateJson, validateQuery } from "../../validate";
 import { authorDeleteHandlers } from "../postKit/routes";
-import { CHAT_MESSAGE, listRoom, resolveRoom, sendMessage } from "./service";
+import { softDeleteTargets } from "../../softDelete";
+import {
+  announceChatMessage,
+  announceNewMessage,
+  CHAT_MESSAGE,
+  listRoom,
+  resolveRoom,
+  sendMessage,
+} from "./service";
 
 const user = (c: Context<AppEnv>): SessionUser => c.get("user") as SessionUser;
 
@@ -29,6 +40,55 @@ const noRoom = (c: Context) =>
  * delivery and the moderation actions can call it too.
  */
 export const chatRoutes = new Hono<AppEnv>()
+  /**
+   * The live socket, `GET /socket?program=`. It sits before `requireUser` because the checks run in a
+   * fixed order: an upgrade request (426), the Origin (403), then the session, ban and forced password
+   * change, the room (a student's own program; `program` is for mods and admins only), the connect
+   * rate limit, and only then the Durable Object, with the user id set here and never by the client.
+   * WebSockets ignore CORS, so the Origin check is what stops another site opening a socket with a
+   * signed-in visitor's cookie.
+   *
+   * ceiling: a socket outlives the session it was opened with (sessions last 30 days). Logout,
+   * password change, ban, release key and role change close the user's sockets, and the client only
+   * keeps a socket while the chat is open and visible, so an expired session ends at the next
+   * reconnect. Revisit if a socket should be cut at the session's own expiry.
+   */
+  .get(
+    "/socket",
+    async (c, next) => {
+      if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+        return c.json({ error: "upgrade_required", message: "Open this as a WebSocket." }, 426);
+      }
+      const origin = c.req.header("Origin");
+      let originHost: string | null = null;
+      try {
+        originHost = origin ? new URL(origin).host : null;
+      } catch {
+        // A malformed Origin is refused below.
+      }
+      if (originHost === null || originHost !== new URL(c.req.url).host) {
+        return c.json({ error: "forbidden", message: "That origin is not allowed." }, 403);
+      }
+      await next();
+    },
+    requireUser,
+    async (c) => {
+      const me = user(c);
+      const room = resolveRoom(me, c.req.query("program"));
+      if (room === null) return noRoom(c);
+      const hit = await rateLimit(
+        getDb(c.env.DB),
+        `chat:connect:${me.id}`,
+        limits.chat.connect.limit,
+        limits.chat.connect.windowMs,
+      );
+      if (!hit.allowed) return rateLimitedResponse(c, hit);
+      const headers = new Headers(c.req.raw.headers);
+      headers.set(CHAT_USER_HEADER, String(me.id));
+      return c.env.CHAT_ROOMS.getByName(room).fetch(new Request(c.req.raw, { headers }));
+    },
+  )
+
   .use(requireUser)
 
   // Every room, for the mod and admin picker.
@@ -94,6 +154,10 @@ export const chatRoutes = new Hono<AppEnv>()
       case "pending_review":
         return c.json({ status: "pending_review" } satisfies z.infer<typeof chatSendResult>, 202);
       case "published":
+        // Only a new message is announced: a retry of a saved client id was announced the first time.
+        if (result.created) {
+          await announceNewMessage(chatBroadcasterFromEnv(c.env), room, result.message);
+        }
         return c.json(
           { status: "published", message: result.message } satisfies z.infer<typeof chatSendResult>,
           201,
@@ -102,4 +166,9 @@ export const chatRoutes = new Hono<AppEnv>()
   })
 
   // The author removes their own message: the shared soft delete, with its audit row.
-  .delete("/messages/:id", ...authorDeleteHandlers(CHAT_MESSAGE));
+  .delete(
+    "/messages/:id",
+    ...authorDeleteHandlers(CHAT_MESSAGE, softDeleteTargets, (c, id) =>
+      announceChatMessage(getDb(c.env.DB), chatBroadcasterFromEnv(c.env), id),
+    ),
+  );

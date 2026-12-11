@@ -6,7 +6,8 @@ import {
   type ChatSendInput,
   type chatPage,
 } from "../../../shared/schemas/chat";
-import { NSU_PROGRAM_CODES } from "../../../shared/studentId";
+import { NSU_PROGRAM_CODES, programCodeOfSuffix } from "../../../shared/studentId";
+import type { ChatBroadcaster } from "../../adapters/chatBroadcaster";
 import type { Db } from "../../db/client";
 import { limits } from "../../limits";
 import { rateLimit, type RateLimitResult } from "../../middleware/rateLimit";
@@ -15,7 +16,8 @@ import { probingCooldown, recordRejection } from "../../moderation/probing";
 import { recordScreening } from "../../moderation/record";
 import { forceReviewFromEnv, moderationValues, screen } from "../../moderation/screen";
 import { pageParams, toPage } from "../../paging";
-import { chatRepo, type ChatRow } from "../../repos/chat";
+import { chatRepo, isExpired, type ChatRow } from "../../repos/chat";
+import { usersRepo } from "../../repos/users";
 
 /** The audit target type of a chat message. */
 export const CHAT_MESSAGE = "chat_message";
@@ -223,4 +225,92 @@ export async function sendMessage(
   if (outcome.verdict === "review") return { kind: "pending_review" };
   const [message] = await toViews(db, [row], user.id, programCode, now);
   return { kind: "published", message, created: true };
+}
+
+/**
+ * Tells a room about a message that was just saved and published. The event is the same for every
+ * viewer, so `myReaction` is null whoever sent it: each client keeps its own reaction and upserts the
+ * rest by id. The broadcaster never throws (see `neverThrowing`), so the save always stands.
+ */
+export function announceNewMessage(
+  broadcaster: ChatBroadcaster,
+  programCode: string,
+  message: ChatMessage,
+): Promise<void> {
+  return broadcaster.broadcast(programCode, {
+    type: "message",
+    message: { ...message, myReaction: null },
+  });
+}
+
+/**
+ * Reads the message as it is now and tells its room: `message` with the full view when students can
+ * see it (published, not deleted, not expired), else `removed`. Call it after anything that hides,
+ * restores, approves or reverses a message (a restored message that has expired is announced as
+ * removed, never as a message).
+ */
+export async function announceChatMessage(
+  db: Db,
+  broadcaster: ChatBroadcaster,
+  id: number,
+  now: number = Date.now(),
+): Promise<void> {
+  // The change that called this already stands, so a failed read is logged, never thrown.
+  try {
+    const state = await chatRepo(db).stateOf(id);
+    if (!state) return;
+    const { row, programCode, deleted } = state;
+    if (row.status !== "published" || deleted || isExpired(row.createdAt, now)) {
+      await broadcaster.broadcast(programCode, { type: "removed", id });
+      return;
+    }
+    // Viewer 0 matches no user, so no reaction is marked as mine.
+    const [message] = await toViews(db, [row], 0, programCode, now);
+    await announceNewMessage(broadcaster, programCode, message);
+  } catch (err) {
+    console.error("chat announce failed", err instanceof Error ? err.name : "unknown");
+  }
+}
+
+/**
+ * Closes a user's chat sockets in every room they could have open: a student's own program, or every
+ * program when `allRooms` is set (they are a mod or admin, or were one: pass it on a role change).
+ * Never throws, so the ban, logout or password change that called it is never undone by it.
+ *
+ * ceiling: a mod or admin means one Durable Object call per NSU program (about 38), run in parallel.
+ * That is rare (bans and role changes are few) and each call is a no-op in an empty room. Revisit if
+ * the program list grows a lot or these actions become frequent.
+ */
+export async function closeChatSockets(
+  broadcaster: ChatBroadcaster,
+  who: { id: number; role: SessionUser["role"]; programCode: string | null },
+  allRooms = false,
+): Promise<void> {
+  const codes =
+    allRooms || who.role !== "student"
+      ? Object.keys(NSU_PROGRAM_CODES)
+      : who.programCode
+        ? [who.programCode]
+        : [];
+  if (codes.length > 0) await broadcaster.closeUser(who.id, codes);
+}
+
+/** `closeChatSockets` for a user known only by id (the target of a mod action). A missing user is skipped. */
+export async function closeChatSocketsOfUser(
+  broadcaster: ChatBroadcaster,
+  db: Db,
+  userId: number,
+  allRooms = false,
+): Promise<void> {
+  try {
+    const user = await usersRepo(db).findById(userId);
+    if (!user) return;
+    await closeChatSockets(
+      broadcaster,
+      { id: user.id, role: user.role, programCode: programCodeOfSuffix(user.studentSuffix) },
+      allRooms,
+    );
+  } catch (err) {
+    console.error("chat close failed", err instanceof Error ? err.name : "unknown");
+  }
 }

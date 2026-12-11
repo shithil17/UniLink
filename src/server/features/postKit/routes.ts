@@ -66,6 +66,8 @@ export function contactRevealHandlers(table: ContactTable) {
 export function authorDeleteHandlers(
   targetType: string,
   targets: SoftDeleteTargets = softDeleteTargets,
+  // Runs after the delete stands (for the chat's live "removed" event). It must not throw.
+  after?: (c: Context<AppEnv>, id: number) => Promise<void>,
 ) {
   return factory.createHandlers(requireUser, async (c) => {
     const user = c.get("user") as SessionUser;
@@ -80,6 +82,7 @@ export function authorDeleteHandlers(
       { targets },
     );
     if (!result.ok) return notFound(c);
+    await after?.(c, id);
     return c.json({ ok: true });
   });
 }

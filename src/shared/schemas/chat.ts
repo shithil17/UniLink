@@ -117,3 +117,25 @@ export function cutQuote(body: string): string {
         .trimEnd()}…`
     : flat;
 }
+
+/** The WebSocket close code the server uses when it ends a user's sockets (ban, logout, role change...). The client must not reconnect on it until a fresh sign-in. */
+export const CHAT_SOCKET_CLOSED_CODE = 4001;
+/** Keepalive: the room answers `ping` with `pong` without waking from hibernation, so a client can spot a dead connection. */
+export const CHAT_SOCKET_PING = "ping";
+export const CHAT_SOCKET_PONG = "pong";
+
+/**
+ * What the room's socket carries, server to client only. A `message` is a message added or restored
+ * (the client upserts by id); it is not viewer-specific, so `myReaction` is always null and the client
+ * keeps its own. No event carries a user id.
+ */
+export const chatEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message"), message: chatMessage }),
+  z.object({ type: z.literal("removed"), id }),
+  z.object({
+    type: z.literal("reactions"),
+    id,
+    reactions: z.array(z.object({ reaction: chatReactionKey, count: z.number().int().positive() })),
+  }),
+]);
+export type ChatEvent = z.infer<typeof chatEvent>;
