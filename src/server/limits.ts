@@ -245,9 +245,9 @@ export const limits = {
     // ceiling: a mute is a cooling-off of a few hours or days, or open-ended for someone who keeps coming back; a mod can lift any of them early. Defined in shared code because the mute form lists them. Revisit if mods ask for other lengths.
     muteLengths: CHAT_MUTE_LENGTHS,
     // ceiling: a person may have the chat open on a phone, a laptop and a tab or two; the oldest socket is closed past this so one account cannot hold unlimited sockets. Revisit if students report being dropped.
-    // ceiling: the nightly purge deletes this many messages per statement (one bound id each, so it stays under D1's 100-parameter cap) and at most `maxBatches` statements per run, so a run deletes up to 5,000 rows and a bigger backlog finishes the next night. A busy day is about 9,000 messages at the very most (see above), so two nights clear the worst case. Revisit if chat grows past that or runs hit the cap often.
-    purge: { batchRows: D1_MAX_BOUND_PARAMS, maxBatches: 50 },
     socketsPerUser: 5,
+    // ceiling: the nightly purge is one DELETE ... WHERE id IN (SELECT ... LIMIT batchRows) per batch, so it takes no bound ids, and at most `maxBatches` of them per run: up to 5,000 rows a night, a bigger backlog finishes the next night. D1 allows 50 queries per Worker invocation on the free plan (1,000 paid, per Cloudflare's D1 limits page), and the other cron jobs share that invocation, so the run stays well under it. A busy day is about 9,000 messages at the very most (see above), so two nights clear the worst case. Revisit if chat grows past that or runs hit the cap often.
+    purge: { batchRows: 1000, maxBatches: 5 },
     // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
     connect: { limit: 60, windowMs: MINUTE },
   },

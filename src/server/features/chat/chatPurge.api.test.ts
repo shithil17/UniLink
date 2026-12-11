@@ -4,7 +4,7 @@ import { cronJobs, runCronJobs } from "../../cron";
 import { getDb } from "../../db/client";
 import { chatMessages, chatMutes, chatReactions } from "../../db/schema";
 import { limits } from "../../limits";
-import { isExpired, purgeBatchQuery } from "../../repos/chat";
+import { chatRepo, isExpired, purgeBatchQuery } from "../../repos/chat";
 import { createTestUser } from "../../test/factories";
 
 const db = () => getDb(env.DB);
@@ -148,27 +148,12 @@ describe("chat message purge", () => {
     expect(await exists(reply)).toBe(true);
   });
 
-  it("works through more rows than one batch, and finishes a capped run the next night", async () => {
-    const { batchRows, maxBatches } = limits.chat.purge;
-    const total = batchRows * maxBatches + 7;
-    const values = Array.from({ length: total }, () => ({
-      authorId: author.id,
-      programCode: "42",
-      body: "x",
-      clientId: crypto.randomUUID(),
-      status: "published" as const,
-      createdAt: OLD,
-    }));
-    // Chunked to stay inside D1's bound-parameter cap.
-    const perInsert = Math.floor(limits.d1MaxBoundParams / 6);
-    for (let i = 0; i < values.length; i += perInsert) {
-      await db()
-        .insert(chatMessages)
-        .values(values.slice(i, i + perInsert));
-    }
-    expect((await run())["chat_messages:purge"]).toBe(batchRows * maxBatches);
-    expect(await count("chat_messages")).toBe(7);
-    expect((await run())["chat_messages:purge"]).toBe(7);
+  it("works through more rows than one batch, and a capped run leaves the rest for the next", async () => {
+    const caps = { batchRows: 3, maxBatches: 2 };
+    for (let i = 0; i < 8; i++) await seed();
+    expect(await chatRepo(db()).purgeDue(NOW, caps)).toBe(6);
+    expect(await count("chat_messages")).toBe(2);
+    expect(await chatRepo(db()).purgeDue(NOW, caps)).toBe(2);
     expect(await count("chat_messages")).toBe(0);
   });
 
@@ -189,7 +174,9 @@ describe("chat message purge", () => {
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
       .bind(...query.params)
       .all<{ detail: string }>();
-    expect(plan.results.map((r) => r.detail).join("\n")).toContain("chat_messages_created_idx");
+    const detail = plan.results.map((r) => r.detail).join("\n");
+    expect(detail).toContain("chat_messages_created_idx");
+    expect(detail).not.toContain("SCAN chat_messages");
   });
 });
 

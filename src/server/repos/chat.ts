@@ -17,7 +17,7 @@ import { cutQuote, type ChatReactionKey } from "../../shared/schemas/chat";
 import type { Db } from "../db/client";
 import { chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
 import { limits } from "../limits";
-import { deleteRowsById, purgeRule } from "./postKit";
+import { purgeRule } from "./postKit";
 import { visibleTo } from "./visibility";
 
 export type ChatRow = {
@@ -69,16 +69,22 @@ export function chatPurgeWindow(now: number): SQL {
 }
 
 /**
- * One batch of due ids, oldest first. Ordered by `created_at` (then id) rather than id alone, so
- * SQLite walks `chat_messages_created_idx` instead of scanning the table in id order.
+ * One batch as a single statement: delete the due rows, oldest first, at most `limit`. Ordered by
+ * `created_at` (then id) rather than id alone, so SQLite walks `chat_messages_created_idx` instead of
+ * scanning the table in id order.
  */
 export const purgeBatchQuery = (db: Db, now: number, limit: number) =>
-  db
-    .select({ id: t.id })
-    .from(t)
-    .where(purgeRule("chat_message", t.id, chatPurgeWindow(now)))
-    .orderBy(asc(t.createdAt), asc(t.id))
-    .limit(limit);
+  db.delete(t).where(
+    inArray(
+      t.id,
+      db
+        .select({ id: t.id })
+        .from(t)
+        .where(purgeRule("chat_message", t.id, chatPurgeWindow(now)))
+        .orderBy(asc(t.createdAt), asc(t.id))
+        .limit(limit),
+    ),
+  );
 
 export type ReactionSummary = {
   counts: { reaction: ChatReactionKey; count: number }[];
@@ -95,14 +101,15 @@ export function chatRepo(db: Db) {
      * their (unenforced) pointer and read "Message unavailable". A run that hits the cap leaves the
      * rest for the next night.
      */
-    async purgeDue(now: number): Promise<number> {
-      const { batchRows, maxBatches } = limits.chat.purge;
+    async purgeDue(
+      now: number,
+      { batchRows, maxBatches }: { batchRows: number; maxBatches: number } = limits.chat.purge,
+    ): Promise<number> {
       let removed = 0;
       for (let i = 0; i < maxBatches; i++) {
-        const ids = (await purgeBatchQuery(db, now, batchRows)).map((r) => r.id);
-        await deleteRowsById(db, t, ids);
-        removed += ids.length;
-        if (ids.length < batchRows) break;
+        const n = (await purgeBatchQuery(db, now, batchRows).returning({ id: t.id })).length;
+        removed += n;
+        if (n < batchRows) break;
       }
       return removed;
     },
