@@ -222,10 +222,7 @@ function hasDisallowedUrl(text: string): boolean {
 
 /** Lowercase, NFKC and no zero-width characters, so a word split by invisible characters or typed in full-width letters still matches. */
 function normalizeForWords(text: string): string {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[​-‍⁠﻿]/g, "");
+  return text.normalize("NFKC").toLowerCase().replace(/[​-‍⁠﻿]/g, "");
 }
 
 const bannedMatchers = BANNED_WORDS.map(({ term, category }) => ({
