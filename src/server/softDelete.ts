@@ -3,13 +3,15 @@ import { removedContentKind } from "../shared/schemas/inbox";
 import type { PushSender } from "./adapters/push";
 import { audit } from "./audit";
 import type { Db } from "./db/client";
-import { resourceRequests, resourceSubmissions } from "./db/schema";
+import { resourceRequests, resourceShares, resourceSubmissions } from "./db/schema";
 import { notify } from "./notify";
 import { softDeleteRepo, type SoftDeletableTable } from "./repos/softDelete";
 
 /** Content tables by audit target type. */
 export type SoftDeleteTargets = Readonly<Record<string, SoftDeletableTable>>;
 
+// This registry connects a moderation report's public target name to its database row. The new
+// direct-share table joins the same soft-delete, audit, author-notification, and admin-reversal path.
 /**
  * Every table mods can soft-delete from, keyed by the target type written to the audit log. A content
  * type adds one line here when it ships (its table needs `id`, `deleted_at`, `deleted_by`); `softDelete()`
@@ -18,6 +20,7 @@ export type SoftDeleteTargets = Readonly<Record<string, SoftDeletableTable>>;
 export const softDeleteTargets: SoftDeleteTargets = {
   resource_request: resourceRequests,
   resource_submission: resourceSubmissions,
+  resource_share: resourceShares,
 };
 
 export type SoftDeleteInput = {

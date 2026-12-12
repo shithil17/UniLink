@@ -31,6 +31,8 @@ import { Route as ModUsersRouteImport } from './routes/mod.users'
 import { Route as ResourcesIndexRouteImport } from './routes/resources.index'
 import { Route as ResourcesRequestIdRouteImport } from './routes/resources.$requestId'
 import { Route as ResourcesNewRouteImport } from './routes/resources.new'
+import { Route as ResourcesShareRouteImport } from './routes/resources.share'
+import { Route as ResourcesSharesShareIdRouteImport } from './routes/resources.shares.$shareId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -142,6 +144,16 @@ const ResourcesNewRoute = ResourcesNewRouteImport.update({
   path: '/resources/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResourcesShareRoute = ResourcesShareRouteImport.update({
+  id: '/resources/share',
+  path: '/resources/share',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResourcesSharesShareIdRoute = ResourcesSharesShareIdRouteImport.update({
+  id: '/resources/shares/$shareId',
+  path: '/resources/shares/$shareId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -164,8 +176,10 @@ export interface FileRoutesByFullPath {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -187,8 +201,10 @@ export interface FileRoutesByTo {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/mod': typeof ModIndexRoute
   '/resources': typeof ResourcesIndexRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -212,8 +228,10 @@ export interface FileRoutesById {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -238,8 +256,10 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/mod/'
     | '/resources/'
+    | '/resources/shares/$shareId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -261,8 +281,10 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/mod'
     | '/resources'
+    | '/resources/shares/$shareId'
   id:
     | '__root__'
     | '/'
@@ -285,8 +307,10 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/mod/'
     | '/resources/'
+    | '/resources/shares/$shareId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -303,7 +327,9 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   ResourcesRequestIdRoute: typeof ResourcesRequestIdRoute
   ResourcesNewRoute: typeof ResourcesNewRoute
+  ResourcesShareRoute: typeof ResourcesShareRoute
   ResourcesIndexRoute: typeof ResourcesIndexRoute
+  ResourcesSharesShareIdRoute: typeof ResourcesSharesShareIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -462,6 +488,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/resources/share': {
+      id: '/resources/share'
+      path: '/resources/share'
+      fullPath: '/resources/share'
+      preLoaderRoute: typeof ResourcesShareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/resources/shares/$shareId': {
+      id: '/resources/shares/$shareId'
+      path: '/resources/shares/$shareId'
+      fullPath: '/resources/shares/$shareId'
+      preLoaderRoute: typeof ResourcesSharesShareIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -503,7 +543,9 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   ResourcesRequestIdRoute: ResourcesRequestIdRoute,
   ResourcesNewRoute: ResourcesNewRoute,
+  ResourcesShareRoute: ResourcesShareRoute,
   ResourcesIndexRoute: ResourcesIndexRoute,
+  ResourcesSharesShareIdRoute: ResourcesSharesShareIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

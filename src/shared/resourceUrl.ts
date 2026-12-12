@@ -90,3 +90,35 @@ export const parseResourceUrl = (raw: string): URL | null => check(raw).url;
 export const resourceUrlProblem = (raw: string): ResourceUrlProblem | null => check(raw).problem;
 
 export const isShareableResourceUrl = (raw: string): boolean => check(raw).url !== null;
+
+// Existing records keep the older general HTTPS rule; this narrower rule applies only to new course
+// material shares, matching the current product choice of Drive and Docs without making old history
+// disappear or requiring a Google integration.
+/**
+ * The only hosts a new link may point at: Google Drive and Google Docs, matched exactly. A subdomain
+ * (`evil.drive.google.com`), a look-alike (`drive.google.com.evil.com`, `drive-google.com`, a Unicode
+ * host shown as `xn--`) and any other site are refused. Checked by format only: UniLink never calls
+ * Google, so it cannot tell whether the file behind the link is shared with the recipient.
+ *
+ * ceiling: Drive and Docs only, so a link is always a document students already use for notes.
+ * Revisit if students ask for another storage service; widening it is one entry here.
+ */
+export const GOOGLE_DRIVE_HOSTS: readonly string[] = ["drive.google.com", "docs.google.com"];
+
+export type DriveUrlProblem = ResourceUrlProblem | "not_drive";
+
+/**
+ * Why a link may not be sent as a Drive or Docs link, or null when it may. It must first pass the
+ * general rule above (https, no credentials or port, public host, no shortener), then sit on exactly
+ * one of `GOOGLE_DRIVE_HOSTS` with a path past `/`.
+ */
+export function driveUrlProblem(raw: string): DriveUrlProblem | null {
+  const checked = check(raw);
+  if (checked.url === null) return checked.problem;
+  const host = checked.url.hostname.toLowerCase();
+  if (!GOOGLE_DRIVE_HOSTS.includes(host)) return "not_drive";
+  if (checked.url.pathname === "/" || checked.url.pathname === "") return "invalid";
+  return null;
+}
+
+export const isDriveUrl = (raw: string): boolean => driveUrlProblem(raw) === null;

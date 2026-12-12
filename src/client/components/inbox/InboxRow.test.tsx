@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Notification } from "../../../shared/schemas/inbox";
 import { InboxRow } from "./InboxRow";
 
+// These screen tests confirm resource events keep the normal read/open behavior while gaining the
+// “Resource sharing” category label, so the feature remains understandable in the shared inbox.
 afterEach(cleanup);
 
 const NOW = Date.UTC(2026, 9, 20, 12);
@@ -52,5 +54,23 @@ describe("InboxRow", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(onOpen).toHaveBeenCalledOnce();
     expect(screen.queryByText("(unread)")).toBeNull();
+  });
+
+  it("labels a direct share as Resource sharing, and a read one still opens", () => {
+    render(
+      <InboxRow
+        n={make({ type: "resource_shared", payload: { shareId: 4 }, readAt: NOW })}
+        now={NOW}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByText("Resource sharing")).toBeTruthy();
+    expect(screen.getByText("A student shared material with you")).toBeTruthy();
+    expect(screen.getByRole("button")).toBeTruthy();
+  });
+
+  it("gives no label to a row that is not about resources", () => {
+    render(<InboxRow n={make({ type: "push_test" })} now={NOW} onOpen={() => {}} />);
+    expect(screen.queryByText("Resource sharing")).toBeNull();
   });
 });

@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { BookOpenCheckIcon, HandHelpingIcon, InfoIcon, PlusIcon } from "lucide-react";
+import { BookOpenCheckIcon, HandHelpingIcon, InfoIcon, PlusIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 import { HelpableList } from "@/components/resources/HelpableList";
 import { MyRequestPanel } from "@/components/resources/MyRequestPanel";
 import { ReportSheet, type ReportTarget } from "@/components/resources/ReportSheet";
+import { SharedPanel } from "@/components/resources/SharedPanel";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBlock } from "@/components/ui/error-block";
@@ -17,19 +18,24 @@ import { errorMessage } from "@/lib/api";
 import { meQuery } from "@/lib/queries";
 import {
   acceptLinkConfirm,
+  fileKeepNotice,
   helpableRequestsQuery,
   myRequestsQuery,
   purgeNotice,
   useDecideLink,
+  useMarkSubmissionReceived,
 } from "@/lib/resources";
 import { toast } from "@/lib/toast";
 import { useConfirm } from "@/lib/useConfirm";
 import type { HelpableResourceRequestList } from "../../shared/schemas/resources";
 
-type Tab = "help" | "mine";
+type Tab = "help" | "mine" | "shared";
 
+// Materials now brings three connected jobs into one place: find requests to answer, manage one's
+// own requests, and review direct shares. It reuses the current tab URL so notifications can open the
+// right activity and browser back/forward still behaves as expected.
 export const Route = createFileRoute("/resources/")({
-  validateSearch: z.object({ tab: z.enum(["help", "mine"]).optional() }),
+  validateSearch: z.object({ tab: z.enum(["help", "mine", "shared"]).optional() }),
   beforeLoad: async ({ context }) => {
     if (!(await context.queryClient.ensureQueryData(meQuery).catch(() => null))) {
       throw redirect({ to: "/login" });
@@ -59,16 +65,27 @@ function Materials() {
           <h1 className="text-[28px] leading-[1.15] font-bold tracking-[-0.01em] text-ink md:text-[32px]">
             Materials
           </h1>
-          <p className="mt-1 text-soft">Ask for notes, or send them to someone who asked.</p>
+          <p className="mt-1 text-soft">
+            Ask for notes, send them to someone who asked, or share them with classmates.
+          </p>
         </div>
-        <Link to="/resources/new" className={buttonVariants({ size: "sm", className: "shrink-0" })}>
-          <PlusIcon aria-hidden strokeWidth={1.75} />
-          New request
-        </Link>
+        <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row">
+          <Link to="/resources/new" className={buttonVariants({ size: "sm" })}>
+            <PlusIcon aria-hidden strokeWidth={1.75} />
+            New request
+          </Link>
+          <Link
+            to="/resources/share"
+            className={buttonVariants({ size: "sm", variant: "secondary" })}
+          >
+            <SendIcon aria-hidden strokeWidth={1.75} />
+            Share
+          </Link>
+        </div>
       </header>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
-        <TabsList aria-label="Materials view" className="w-full sm:w-72">
+        <TabsList aria-label="Materials view" className="w-full sm:w-[26rem]">
           <TabsTrigger value="help">
             Help others
             {waiting > 0 ? (
@@ -79,10 +96,17 @@ function Materials() {
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="mine">My requests</TabsTrigger>
+          <TabsTrigger value="shared">Shared</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {tab === "help" ? <HelpOthers query={helpable} /> : <MyRequests />}
+      {tab === "help" ? (
+        <HelpOthers query={helpable} />
+      ) : tab === "shared" ? (
+        <SharedPanel />
+      ) : (
+        <MyRequests />
+      )}
     </div>
   );
 }
@@ -119,13 +143,16 @@ function MyRequests() {
   const list = useInfiniteQuery(myRequestsQuery);
   const accept = useDecideLink("accept");
   const reject = useDecideLink("reject");
+  const markReceived = useMarkSubmissionReceived();
   const { ask, element } = useConfirm();
   const [report, setReport] = useState<ReportTarget | null>(null);
 
   const requests = list.data?.pages.flatMap((p) => p.items) ?? [];
   const now = list.dataUpdatedAt;
   const notice = purgeNotice();
-  const busy = accept.isPending || reject.isPending;
+  // One shared busy state prevents overlapping accept/reject/receipt actions from presenting stale
+  // request state while TanStack Query refreshes the associated history.
+  const busy = accept.isPending || reject.isPending || markReceived.isPending;
 
   return (
     <div className="space-y-5">
@@ -136,7 +163,7 @@ function MyRequests() {
           className="mt-px size-[18px] shrink-0 text-faint"
         />
         <span>
-          {notice.open} {notice.fulfilled}
+          {notice.open} {notice.fulfilled} {fileKeepNotice()}
         </span>
       </p>
 
@@ -186,7 +213,16 @@ function MyRequests() {
                 }
                 onReject={(link) =>
                   reject.mutate(link.id, {
-                    onSuccess: () => toast.success("Link turned down"),
+                    onSuccess: () => toast.success("Turned down"),
+                    onError: (err) => toast.error(errorMessage(err)),
+                  })
+                }
+                onReceived={(link) =>
+                  markReceived.mutate(link.id, {
+                    onSuccess: () =>
+                      toast.success(
+                        "Marked received. The sender is told, and the files are deleted soon.",
+                      ),
                     onError: (err) => toast.error(errorMessage(err)),
                   })
                 }

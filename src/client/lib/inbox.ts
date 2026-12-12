@@ -6,6 +6,9 @@ import {
 } from "../../shared/schemas/inbox";
 import type { Hue } from "./courseHue";
 
+// Inbox presentation is derived from the shared notification contract. Keeping labels, icon colors,
+// and destinations here means the general inbox screen can safely route resource events without
+// needing special-case logic inside each notification row.
 // ceiling: the nav badge reads "9+" past this count so it never outgrows the tab. Revisit if
 // students ask for exact counts.
 export const INBOX_BADGE_MAX = 9;
@@ -21,7 +24,13 @@ export function badgeLabel(count: number): string {
 }
 
 // The words for each notification type live in shared code so web push uses the same text.
-export { notificationCopy, type NotificationCopy } from "../../shared/notificationCopy";
+export {
+  CATEGORY_LABEL,
+  notificationCategory,
+  notificationCopy,
+  type NotificationCategory,
+  type NotificationCopy,
+} from "../../shared/notificationCopy";
 
 /**
  * The course hue that tints each notification kind's icon: good news (live, accepted) is mint, bad
@@ -35,6 +44,8 @@ export const NOTIFICATION_HUE: Record<NotificationType, Hue> = {
   resource_requested: "sky",
   resource_submitted: "lilac",
   resource_accepted: "mint",
+  resource_shared: "lilac",
+  resource_received: "mint",
   lost_found_possible_match: "butter",
   content_removed: "rose",
   push_test: "sky",
@@ -66,17 +77,24 @@ export function timeAgo(at: number, now: number): string {
 }
 
 const requestPayload = z.object({ requestId: z.number().int().positive() });
+const sharePayload = z.object({ shareId: z.number().int().positive() });
 
 /** Where tapping a notification goes: a route and its params, ready for the router's `navigate`. */
 export type NotificationTarget =
-  | { to: "/resources"; search?: { tab: "help" } }
-  | { to: "/resources/$requestId"; params: { requestId: string } };
+  | { to: "/resources"; search?: { tab: "help" | "shared" } }
+  | { to: "/resources/$requestId"; params: { requestId: string } }
+  | { to: "/resources/shares/$shareId"; params: { shareId: string } };
 
-/** Requests are on the default "mine" tab of Materials; links a student sent are on "help". */
+/**
+ * Requests are on the default "mine" tab of Materials; links and files a student sent to a request
+ * are on "help"; direct shares are on "shared".
+ */
 const resourcesFor = (kind: RemovedContentKind): NotificationTarget =>
   kind === "resource_submission"
     ? { to: "/resources", search: { tab: "help" } }
-    : { to: "/resources" };
+    : kind === "resource_share"
+      ? { to: "/resources", search: { tab: "shared" } }
+      : { to: "/resources" };
 
 /**
  * The screen a notification opens, or null when it has none (it is only marked read). A request
@@ -106,6 +124,17 @@ export function notificationTarget(
     if (parsed.success) {
       return { to: "/resources/$requestId", params: { requestId: String(parsed.data.requestId) } };
     }
+  }
+  // A direct share opens its own screen, which checks the reader is a recipient (or says it is gone).
+  if (type === "resource_shared" || type === "resource_received") {
+    const parsed = sharePayload.safeParse(payload);
+    if (parsed.success) {
+      return { to: "/resources/shares/$shareId", params: { shareId: String(parsed.data.shareId) } };
+    }
+  }
+  // Files a helper sent were received: their sent items are on the Help tab.
+  if (type === "resource_received" && requestPayload.safeParse(payload).success) {
+    return { to: "/resources", search: { tab: "help" } };
   }
   return null;
 }

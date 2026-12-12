@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { MyResourceRequest } from "../../../shared/schemas/resources";
 import { MyRequestPanel } from "./MyRequestPanel";
 
+// These tests make sure request history can render either delivery type: a Drive link or private file
+// metadata, including the received state and the action that starts temporary-file cleanup.
 afterEach(cleanup);
 
 const NOW = Date.UTC(2026, 10, 12, 6);
@@ -21,7 +23,10 @@ const request = (over: Partial<MyResourceRequest> = {}): MyResourceRequest => ({
   submissions: [
     {
       id: 5,
+      kind: "link",
       url: "https://drive.google.com/file/d/1",
+      files: [],
+      receivedAt: null,
       note: "Spring 2026",
       uploader: "sam",
       decision: "open",
@@ -33,14 +38,33 @@ const request = (over: Partial<MyResourceRequest> = {}): MyResourceRequest => ({
 });
 
 const noop = () => {};
-const render_ = (r: MyResourceRequest, handlers = { onAccept: noop, onReject: noop }) =>
-  render(<MyRequestPanel request={r} now={NOW} busy={false} onReport={noop} {...handlers} />);
+const render_ = (
+  r: MyResourceRequest,
+  handlers: {
+    onAccept: () => void;
+    onReject: () => void;
+    onReceived?: (link: { id: number }) => void;
+  } = { onAccept: noop, onReject: noop },
+) =>
+  render(
+    <MyRequestPanel
+      request={r}
+      now={NOW}
+      busy={false}
+      onReport={noop}
+      onReceived={noop}
+      {...handlers}
+    />,
+  );
 
 describe("MyRequestPanel", () => {
   it("says in words whether the sender took the same faculty, and says nothing when the request names none", () => {
     const link = (id: number, uploader: string, sameFaculty: boolean | null) => ({
       id,
+      kind: "link" as const,
       url: "https://drive.google.com/file/d/1",
+      files: [],
+      receivedAt: null,
       note: null,
       uploader,
       decision: "open" as const,

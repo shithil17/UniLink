@@ -15,8 +15,16 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { attempts, faculty, resourceRequests, resourceSubmissions, users } from "../db/schema";
+import {
+  attempts,
+  faculty,
+  resourceFiles,
+  resourceRequests,
+  resourceSubmissions,
+  users,
+} from "../db/schema";
 import { limits } from "../limits";
+import { resourceFilesRepo } from "./resourceFiles";
 import { visibleTo, type Viewer } from "./visibility";
 
 export type ResourceRequestRow = typeof resourceRequests.$inferSelect;
@@ -37,8 +45,15 @@ export type NewResourceRequest = Omit<
 >;
 export type NewResourceSubmission = Omit<
   typeof resourceSubmissions.$inferInsert,
-  "id" | "rejectedAt" | "deletedAt" | "deletedBy"
+  "id" | "rejectedAt" | "receivedAt" | "deletedAt" | "deletedBy"
 >;
+
+/** Thrown from inside a save when the files to attach changed in between; nothing is left behind. */
+export class SubmissionFilesUnavailable extends Error {
+  constructor() {
+    super("submission files unavailable");
+  }
+}
 
 /** A published link with its uploader's public handle. */
 export type SubmissionWithUploader = ResourceSubmissionRow & {
@@ -299,6 +314,8 @@ export function resourceRequestsRepo(db: Db) {
 
 export function resourceSubmissionsRepo(db: Db) {
   return {
+    // Link-only responses need one row. File responses use `insertWithFiles` below so the parent
+    // submission and the attachment records are written as one all-or-nothing database operation.
     async insert(row: NewResourceSubmission): Promise<number> {
       const created = await db
         .insert(resourceSubmissions)
@@ -307,23 +324,108 @@ export function resourceSubmissionsRepo(db: Db) {
         .get();
       return created.id;
     },
+    /**
+     * Saves a file submission and attaches its uploads in one D1 batch (one transaction). The new row is
+     * found inside the batch as the author's newest submission to the request (D1 runs one writer at a
+     * time). If not every file attached (one was purged or used in between), the row is deleted again and
+     * `SubmissionFilesUnavailable` is thrown, so the uploads stay free for a retry.
+     */
+    async insertWithFiles(
+      row: NewResourceSubmission,
+      fileIds: number[],
+      now: number,
+    ): Promise<number> {
+      const files = resourceFilesRepo(db);
+      const newest = sql<number>`(select max(${resourceSubmissions.id}) from ${resourceSubmissions}
+        where ${resourceSubmissions.authorId} = ${row.authorId} and ${resourceSubmissions.requestId} = ${row.requestId})`;
+      await db.batch([
+        db.insert(resourceSubmissions).values(row),
+        files.attachStatement("submission", newest, fileIds, row.authorId, row.requestId, now),
+      ]);
+      const created = await db
+        .select({ id: resourceSubmissions.id })
+        .from(resourceSubmissions)
+        .where(
+          and(
+            eq(resourceSubmissions.authorId, row.authorId),
+            eq(resourceSubmissions.requestId, row.requestId),
+          ),
+        )
+        .orderBy(desc(resourceSubmissions.id))
+        .limit(1)
+        .get();
+      if (!created) throw new Error("submission missing after save");
+      if ((await files.countAttached("submission", created.id)) !== fileIds.length) {
+        await files.detach("submission", created.id);
+        await db.delete(resourceSubmissions).where(eq(resourceSubmissions.id, created.id));
+        throw new SubmissionFilesUnavailable();
+      }
+      return created.id;
+    },
+    /**
+     * The requester marks a file submission received. One guarded UPDATE: their own live request, a
+     * published file submission that is not removed or turned down, not marked before. True only for
+     * the call that set it, so a repeat or a race notifies once.
+     */
+    async markReceived(id: number, requesterId: number, now: number): Promise<boolean> {
+      const rows = await db
+        .update(resourceSubmissions)
+        .set({ receivedAt: now })
+        .where(
+          and(
+            eq(resourceSubmissions.id, id),
+            eq(resourceSubmissions.kind, "file"),
+            eq(resourceSubmissions.status, "published"),
+            isNull(resourceSubmissions.receivedAt),
+            isNull(resourceSubmissions.rejectedAt),
+            isNull(resourceSubmissions.deletedAt),
+            inArray(
+              resourceSubmissions.requestId,
+              db
+                .select({ id: resourceRequests.id })
+                .from(resourceRequests)
+                .where(
+                  and(
+                    eq(resourceRequests.authorId, requesterId),
+                    isNull(resourceRequests.deletedAt),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .returning({ id: resourceSubmissions.id });
+      return rows.length > 0;
+    },
     async find(id: number): Promise<ResourceSubmissionRow | null> {
       return (
         (await db.select().from(resourceSubmissions).where(eq(resourceSubmissions.id, id)).get()) ??
         null
       );
     },
-    /** The link itself, by submission id, for the report queue: mods judge a reported link by where it points. */
+    /**
+     * The link itself, by submission id, for the report queue: mods judge a reported link by where it
+     * points. A file submission is labelled with its file names ("Files: notes.pdf").
+     */
     async urlsByIds(ids: number[]): Promise<Map<number, string>> {
       const urls = new Map<number, string>();
       const unique = [...new Set(ids)];
       for (let i = 0; i < unique.length; i += limits.d1MaxBoundParams) {
+        const chunk = unique.slice(i, i + limits.d1MaxBoundParams);
         const rows = await db
           .select({ id: resourceSubmissions.id, url: resourceSubmissions.url })
           .from(resourceSubmissions)
-          .where(inArray(resourceSubmissions.id, unique.slice(i, i + limits.d1MaxBoundParams)))
+          .where(inArray(resourceSubmissions.id, chunk))
           .all();
-        for (const r of rows) urls.set(r.id, r.url);
+        const names = await db
+          .select({ submissionId: resourceFiles.submissionId, name: resourceFiles.name })
+          .from(resourceFiles)
+          .where(inArray(resourceFiles.submissionId, chunk))
+          .orderBy(resourceFiles.id)
+          .all();
+        for (const r of rows) {
+          const files = names.filter((n) => n.submissionId === r.id).map((n) => n.name);
+          urls.set(r.id, r.url ?? `Files: ${files.join(", ") || "none"}`);
+        }
       }
       return urls;
     },

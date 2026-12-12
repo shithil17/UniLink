@@ -8,6 +8,8 @@ import {
 } from "./schemas/inbox";
 
 // Shared by the inbox screen and web push, so a notification reads the same everywhere.
+// The category helper is presentation metadata for the Inbox: resource request/share activity is
+// labeled as one product area, while future personal chat messages can receive their own category.
 
 export type NotificationCopy = { title: string; detail: string };
 
@@ -25,12 +27,22 @@ const COPY: Record<NotificationType, NotificationCopy> = {
     detail: "It matches a course you have taken. Have a look and share a link if you can help.",
   },
   resource_submitted: {
-    title: "Someone sent a link for your request",
-    detail: "Open your request to accept it or turn it down.",
+    title: "Someone answered your request",
+    detail: "Open your request to see the link or files, then accept or turn it down.",
   },
   resource_accepted: {
+    // This event is also used when the requester accepts a file response; the title still says
+    // "link", so update the wording if file submissions can be accepted through this action.
     title: "Your link was accepted",
     detail: "The student who asked found it useful.",
+  },
+  resource_shared: {
+    title: "A student shared material with you",
+    detail: "Open it to get the link or download the files before they expire.",
+  },
+  resource_received: {
+    title: "What you sent was received",
+    detail: "The files were marked received, so they will be deleted soon. Thanks for sharing.",
   },
   lost_found_possible_match: {
     title: "A found post may match your lost item",
@@ -54,11 +66,16 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
     title: "Your link was approved",
     detail: "A moderator approved it, so the student who asked can see it now.",
   },
+  resource_share: {
+    title: "Your share was approved",
+    detail: "A moderator approved it, so the students you picked can open it now.",
+  },
 };
 
 const REMOVED_TITLE: Record<RemovedContentKind, string> = {
   resource_request: "A moderator removed your request for materials",
   resource_submission: "A moderator removed a link you sent to a request",
+  resource_share: "A moderator removed something you shared",
 };
 
 /**
@@ -93,3 +110,41 @@ export function notificationCopy(
   }
   return COPY[type];
 }
+
+/** The inbox category a notification belongs to. Personal messages will be their own category later. */
+export type NotificationCategory = "resource_sharing" | "account";
+
+const RESOURCE_TYPES: readonly NotificationType[] = [
+  "resource_requested",
+  "resource_submitted",
+  "resource_accepted",
+  "resource_shared",
+  "resource_received",
+];
+
+/**
+ * Resource requests, responses, direct shares, receipts, and moderator decisions on any of them are
+ * "Resource sharing". Everything else (a test push, a lost-and-found match) is not labelled.
+ */
+export function notificationCategory(
+  type: NotificationType,
+  payload?: Record<string, unknown>,
+): NotificationCategory | null {
+  if (RESOURCE_TYPES.includes(type)) return "resource_sharing";
+  if (type === "content_removed" && removedContentKind.safeParse(payload?.kind).success) {
+    return "resource_sharing";
+  }
+  if (
+    (type === "post_approved" || type === "post_rejected") &&
+    removedContentKind.safeParse(payload?.targetType).success
+  ) {
+    return "resource_sharing";
+  }
+  return null;
+}
+
+/** The label the inbox shows for a category. */
+export const CATEGORY_LABEL: Record<NotificationCategory, string> = {
+  resource_sharing: "Resource sharing",
+  account: "Account",
+};

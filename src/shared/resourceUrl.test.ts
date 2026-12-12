@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  driveUrlProblem,
+  isDriveUrl,
   RESOURCE_URL_MAX_LENGTH,
   URL_SHORTENER_HOSTS,
   isShareableResourceUrl,
@@ -7,6 +9,8 @@ import {
   resourceUrlProblem,
 } from "./resourceUrl";
 
+// URL tests distinguish the old general safe-link parser from the narrower rule for new course shares:
+// old resource history remains valid, while newly submitted links must use exact Drive/Docs hosts.
 describe("isShareableResourceUrl", () => {
   it.each([
     "https://drive.google.com/file/d/abc123/view?usp=sharing",
@@ -93,5 +97,35 @@ describe("parseResourceUrl", () => {
 
   it("shows an international host in punycode, so a look-alike cannot pass for the real one", () => {
     expect(parseResourceUrl("https://gооgle.com/x")?.hostname).toBe("xn--ggle-55da.com");
+  });
+});
+
+describe("driveUrlProblem", () => {
+  it.each([
+    "https://drive.google.com/file/d/abc123/view?usp=sharing",
+    "https://drive.google.com/drive/folders/xyz",
+    "https://docs.google.com/document/d/abc/edit",
+    "https://DOCS.GOOGLE.COM/presentation/d/abc",
+  ])("allows %s", (url) => {
+    expect(isDriveUrl(url)).toBe(true);
+  });
+
+  it.each([
+    ["https://www.youtube.com/watch?v=1", "not_drive"],
+    ["https://drive.google.com.evil.example.org/file/d/1", "not_drive"],
+    ["https://evildrive.google.com/file/d/1", "not_drive"],
+    ["https://evil.drive.google.com/file/d/1", "not_drive"],
+    ["https://drive-google.com/file/d/1", "not_drive"],
+    ["https://xn--drve-google-xyz.com/file/d/1", "not_drive"],
+    ["https://example.org/drive.google.com/file/d/1", "not_drive"],
+    ["https://drive.google.com@evil.example.org/file", "invalid"],
+    ["http://drive.google.com/file/d/1", "invalid"],
+    ["https://drive.google.com:8443/file/d/1", "invalid"],
+    ["https://drive.google.com/", "invalid"],
+    ["drive.google.com/file/d/1", "invalid"],
+    ["https://goo.gl/abc", "shortener"],
+    ["https://bit.ly/abc", "shortener"],
+  ])("refuses %s (%s)", (url, problem) => {
+    expect(driveUrlProblem(url)).toBe(problem);
   });
 });

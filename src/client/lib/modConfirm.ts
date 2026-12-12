@@ -170,10 +170,13 @@ export function releaseKeyConfirm(holder: UserTarget, reason: string): ConfirmCo
 
 // ---- Reports and held posts -------------------------------------------------------------------
 
+// If a removed item no longer has a readable label, the moderator still sees what kind of content
+// the audit entry referred to. Keep this exhaustive map aligned with report/soft-delete target types.
 const MISSING_TARGET: Record<ModReport["targetType"], string> = {
   user: "Removed account",
   resource_request: "A removed request",
   resource_submission: "A removed link",
+  resource_share: "A removed share",
 };
 
 /** What a report row calls its target when the label is gone, by what kind of target it was. */
@@ -203,7 +206,9 @@ export function resolveReportConfirm(
 }
 
 /** "request" or "link" for a report target a mod can remove, or null when Remove isn't offered. */
-export function removableName(targetType: ModReport["targetType"]): "request" | "link" | null {
+export function removableName(
+  targetType: ModReport["targetType"],
+): "request" | "link" | "share" | null {
   return removedName(targetType);
 }
 
