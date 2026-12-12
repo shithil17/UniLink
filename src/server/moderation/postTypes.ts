@@ -2,6 +2,7 @@ import type { PushSender } from "../adapters/push";
 import type { Db } from "../db/client";
 import {
   resourceRequestPostType,
+  resourceSharePostType,
   resourceSubmissionPostType,
 } from "../features/resources/postTypes";
 import type { ModeratedPostTable } from "../repos/moderatedPosts";
@@ -30,8 +31,11 @@ export type ModeratedPostTypes = Readonly<Record<string, ModeratedPostType>>;
  * work on it with no other change.
  */
 export const moderatedPostTypes: ModeratedPostTypes = {
+  // A resource share enters the same screening queue as resource requests and responses. Its
+  // `afterApprove` hook notifies recipients only after the moderator makes it visible.
   resource_request: resourceRequestPostType,
   resource_submission: resourceSubmissionPostType,
+  resource_share: resourceSharePostType,
 };
 
 /** The registered type for a key from a request. Own keys only, so "constructor" is not a post type. */

@@ -16,10 +16,21 @@ import { toastFirstFieldError } from "@/lib/formErrors";
 import { toast } from "@/lib/toast";
 import { reasonBody } from "../../../shared/schemas/moderation";
 
-export type ReportTarget = { type: "resource_request" | "resource_submission"; id: number };
+// The UI sends only the target kind and id. The API independently checks that the signed-in student
+// can see the target, so changing this client type never grants permission by itself.
+export type ReportTarget = {
+  type: "resource_request" | "resource_submission" | "resource_share";
+  id: number;
+};
+
+const TITLE: Record<ReportTarget["type"], string> = {
+  resource_request: "Report this request",
+  resource_submission: "Report this link or files",
+  resource_share: "Report this share",
+};
 
 /**
- * Tells the moderators about a request or a link. The reason uses the shared reason rules, and the
+ * Tells the moderators about a request, response, or direct share. The reason uses the shared reason rules, and the
  * moderators see the report in their queue. Sending shows a toast and closes the sheet.
  */
 export function ReportSheet({
@@ -55,9 +66,7 @@ export function ReportSheet({
     <Sheet open={target !== null} onOpenChange={(open) => !open && close()}>
       <SheetContent side="bottom">
         <SheetHeader>
-          <SheetTitle>
-            {target?.type === "resource_submission" ? "Report this link" : "Report this request"}
-          </SheetTitle>
+          <SheetTitle>{TITLE[target?.type ?? "resource_request"]}</SheetTitle>
           <SheetDescription>
             Say what is wrong, such as a link that isn't what it claims or a request that breaks the
             rules. Moderators read every report.

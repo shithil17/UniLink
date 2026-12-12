@@ -61,7 +61,11 @@ export const users = sqliteTable(
     targetCgpa: integer("target_cgpa"),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [check("users_role_check", sql`${t.role} in ('student', 'mod', 'admin')`)],
+  (t) => [
+    check("users_role_check", sql`${t.role} in ('student', 'mod', 'admin')`),
+    // A batch share counts and finds the students admitted in one year.
+    index("users_admission_year_idx").on(t.admissionYear, t.id),
+  ],
 );
 
 export const sessions = sqliteTable(
@@ -423,7 +427,10 @@ export const resourceRequests = sqliteTable(
   ],
 );
 
-// A link someone sent for a request. Only the requester sees `url`. Deleted with its request.
+// A response is still attached to the original request, so the existing owner can review and accept
+// or reject it. The delivery may now be a link or the metadata for uploaded files.
+// What someone sent for a request: a link, or files (rows in `resource_files`). Only the requester
+// sees the link or can download the files. Deleted with its request.
 export const resourceSubmissions = sqliteTable(
   "resource_submissions",
   {
@@ -435,21 +442,164 @@ export const resourceSubmissions = sqliteTable(
     authorId: integer("author_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // A safe https URL by the rule in src/shared/resourceUrl.ts.
-    url: text("url").notNull(),
+    // "link" carries `url`; "file" has no url and one or more `resource_files` rows. Rows from before
+    // files existed are links.
+    kind: text("kind", { enum: ["link", "file"] })
+      .notNull()
+      .default("link"),
+    // A safe https URL by the rule in src/shared/resourceUrl.ts (new links: Google Drive or Docs only).
+    url: text("url"),
     note: text("note"),
     ...moderationColumns,
     // Set when the requester turns the link down. Acceptance lives on the request.
     rejectedAt: integer("rejected_at"),
+    // Set once, when the requester marks the files received. Starts the short purge grace.
+    receivedAt: integer("received_at"),
     createdAt: integer("created_at").notNull(),
     deletedAt: integer("deleted_at"),
     deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [
     ...moderationConstraints("resource_submissions", t),
+    check(
+      "resource_submissions_kind_check",
+      sql`(${t.kind} = 'link' and ${t.url} is not null) or (${t.kind} = 'file' and ${t.url} is null)`,
+    ),
     // The requester's list of links, and the per-request caps.
     index("resource_submissions_request_idx").on(t.requestId, t.id),
     index("resource_submissions_author_idx").on(t.authorId, t.requestId),
+  ],
+);
+
+// A direct share is the second path: one student starts an exchange without needing an open request.
+// The parent row records the content and moderation state; child recipient rows hold each student's
+// private receipt state. Files are separate metadata rows here, with their bytes in private R2.
+// A link or files one student sends straight to other students (no request). A user-written post:
+// the note is screened, and mods can remove it. Each recipient has their own row in
+// `resource_share_recipients`; nobody but the sender can tell who else got it. The history is kept
+// for a while after the files are purged (src/server/cron.ts).
+export const resourceShares = sqliteTable(
+  "resource_shares",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    // The sender. Named `author_id` like every post table. Deleting the user deletes their shares.
+    authorId: integer("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["link", "file"] }).notNull(),
+    // A Google Drive or Docs link for a link share; null for a file share.
+    url: text("url"),
+    note: text("note"),
+    ...moderationColumns,
+    // A random key from the client, so a retried send returns the share it already made.
+    clientKey: text("client_key").notNull(),
+    // When the files go at the latest (the file keep period after the share was sent).
+    expiresAt: integer("expires_at").notNull(),
+    // Set when the sender withdraws the share: recipients lose access and its files are purged.
+    withdrawnAt: integer("withdrawn_at"),
+    createdAt: integer("created_at").notNull(),
+    deletedAt: integer("deleted_at"),
+    deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    ...moderationConstraints("resource_shares", t),
+    check(
+      "resource_shares_kind_check",
+      sql`(${t.kind} = 'link' and ${t.url} is not null) or (${t.kind} = 'file' and ${t.url} is null)`,
+    ),
+    uniqueIndex("resource_shares_client_key_idx").on(t.authorId, t.clientKey),
+    // "Sent", newest first.
+    index("resource_shares_author_idx").on(t.authorId, t.id),
+    // The cron purge of old share history.
+    index("resource_shares_created_idx").on(t.createdAt),
+  ],
+);
+
+// This join table is what allows a batch share without revealing the whole batch. Each recipient
+// sees only their row, while the sender sees aggregate counts. It also answers who may download.
+// One recipient of a direct share, with their own read and receipt state. Owner only: a recipient
+// reads their own row and never another's.
+export const resourceShareRecipients = sqliteTable(
+  "resource_share_recipients",
+  {
+    shareId: integer("share_id")
+      .notNull()
+      .references(() => resourceShares.id, { onDelete: "cascade" }),
+    recipientId: integer("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // First time they opened it.
+    openedAt: integer("opened_at"),
+    // Set once, when they mark it received.
+    receivedAt: integer("received_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shareId, t.recipientId] }),
+    // "Shared with me", newest first, and the download check.
+    index("resource_share_recipients_recipient_idx").on(t.recipientId, t.shareId),
+  ],
+);
+
+// One D1 row describes one uploaded file and the current delivery lifecycle. The file bytes live in
+// the private R2 bucket, so the app can expire large objects without filling the relational database.
+// An uploaded file's metadata. The bytes live in the private R2 bucket `RESOURCE_FILES` under the
+// server-made `object_key`, never in D1, and the key never leaves the server. A row starts as an
+// upload intent bound to its uploader and purpose, becomes `stored` once the bytes are checked, is
+// attached to one submission or one share, and is `purged` by the cron (src/server/cron.ts) once it is
+// due. The row outlives the bytes, so a share's history still names its files.
+export const resourceFiles = sqliteTable(
+  "resource_files",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    // Who uploaded it. A deleted user leaves the row to the purge, which deletes the bytes first.
+    uploaderId: integer("uploader_id").references(() => users.id, { onDelete: "set null" }),
+    // What the upload was set up for: a response to `request_id`, or a direct share.
+    purpose: text("purpose", { enum: ["submission", "share"] }).notNull(),
+    requestId: integer("request_id").references(() => resourceRequests.id, {
+      onDelete: "set null",
+    }),
+    // At most one of these is set, once the delivery that carries the file is saved. A deleted parent
+    // sets it back to null and the purge then deletes the bytes (attached rows with no parent).
+    submissionId: integer("submission_id").references(() => resourceSubmissions.id, {
+      onDelete: "set null",
+    }),
+    shareId: integer("share_id").references(() => resourceShares.id, { onDelete: "set null" }),
+    // Made by the server (random), unique, never sent to a client.
+    objectKey: text("object_key").notNull(),
+    // Cleaned by src/shared/resourceFiles.ts. Shown to the people who may download it.
+    name: text("name").notNull(),
+    // From the allowed type for the extension, never the browser's.
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    status: text("status", { enum: ["pending", "stored", "failed", "purged"] })
+      .notNull()
+      .default("pending"),
+    // The upload must be sent and checked before this.
+    uploadExpiresAt: integer("upload_expires_at").notNull(),
+    storedAt: integer("stored_at"),
+    attachedAt: integer("attached_at"),
+    // When the bytes may be purged: the keep period after attaching, brought forward once every
+    // recipient has it (plus the grace) or when the delivery is turned down or withdrawn.
+    purgeAfter: integer("purge_after"),
+    purgedAt: integer("purged_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    check(
+      "resource_files_status_check",
+      sql`${t.status} in ('pending', 'stored', 'failed', 'purged')`,
+    ),
+    check("resource_files_purpose_check", sql`${t.purpose} in ('submission', 'share')`),
+    check("resource_files_size_check", sql`${t.sizeBytes} > 0`),
+    check("resource_files_parent_check", sql`${t.submissionId} is null or ${t.shareId} is null`),
+    uniqueIndex("resource_files_object_key_idx").on(t.objectKey),
+    index("resource_files_submission_idx").on(t.submissionId),
+    index("resource_files_share_idx").on(t.shareId),
+    index("resource_files_uploader_idx").on(t.uploaderId, t.status),
+    // The purge: due bytes, and unfinished or unattached uploads past their window.
+    index("resource_files_purge_idx").on(t.status, t.purgeAfter),
+    index("resource_files_upload_expiry_idx").on(t.status, t.uploadExpiresAt),
   ],
 );
 export * from "./ridesSchema";

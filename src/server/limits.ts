@@ -31,9 +31,18 @@ import {
 } from "../shared/planner.ts";
 import {
   RESOURCE_EXPIRY_MAX_MS,
+  RESOURCE_FILE_KEEP_MS,
+  RESOURCE_FILE_MAX_BYTES,
+  RESOURCE_FILE_RECEIVED_GRACE_MS,
+  RESOURCE_FILES_PER_DELIVERY,
   RESOURCE_FULFILLED_KEEP_MS,
   RESOURCE_EXPIRY_MIN_MS,
   RESOURCE_NOTE_MAX_LENGTH,
+  RESOURCE_SHARE_KEEP_MS,
+  RESOURCE_SHARE_RECIPIENTS_MAX,
+  RESOURCE_STUDENT_SEARCH_MAX_LENGTH,
+  RESOURCE_STUDENT_SEARCH_MIN_LENGTH,
+  RESOURCE_UPLOAD_WINDOW_MS,
 } from "../shared/schemas/resources.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
@@ -163,6 +172,56 @@ export const limits = {
   resourceHelpableMax: 50,
   // ceiling: three months: long enough to find the link again after the exam, short enough to keep shared links from piling up. The UI states it. Defined in shared code so the screens can state it. Revisit if students ask for longer.
   resourceFulfilledKeepMs: RESOURCE_FULFILLED_KEEP_MS,
+  // These are product and cost controls, not just UI hints: the API and cleanup job read the same
+  // values, so students see the same file limits the server enforces and R2 storage can be bounded.
+  /** Uploaded course files (private R2 bucket `RESOURCE_FILES`): sizes, caps and how long they are kept. */
+  resourceFiles: {
+    // ceiling: uploads stream through the Worker, whose request body limit is 100 MB on Free and Pro; 50 MB fits a lecture recording at phone quality. Defined in shared code so the form states it. Revisit with a presigned-URL upload if students need bigger files.
+    maxBytes: RESOURCE_FILE_MAX_BYTES,
+    // ceiling: a delivery is a handful of slides or notes; more is an archive, which is not allowed. Defined in shared code. Revisit if students report hitting it.
+    perDelivery: RESOURCE_FILES_PER_DELIVERY,
+    // ceiling: files are a hand-off, not storage: a week to download, then gone even if nobody did. The UI states it. Defined in shared code. Revisit if students miss files.
+    keepMs: RESOURCE_FILE_KEEP_MS,
+    // ceiling: a day after every recipient marked it received, so a failed save can still be retried. The UI states it. Defined in shared code. Revisit if students lose files after marking them received.
+    receivedGraceMs: RESOURCE_FILE_RECEIVED_GRACE_MS,
+    // ceiling: an upload is set up and sent in one sitting; an unfinished one is purged after this. Defined in shared code. Revisit if large uploads on slow phones run out of time.
+    uploadWindowMs: RESOURCE_UPLOAD_WINDOW_MS,
+    // ceiling: a mod gets a day to reverse a removal before the removed content's files are purged. Revisit if reversals arrive later than that.
+    removedGraceMs: DAY,
+    // ceiling: an honest student uploads a few deliveries a day; this stops a loop. Revisit if students report hitting it.
+    uploadsPerUser: { limit: 30, windowMs: HOUR },
+    // ceiling: R2 bills past its free tier, so these byte caps are the spending limit: 500 MB per student a day and 10 GB across the app a day keep a month well inside 10 GB-month of storage with week-long retention. Revisit with real usage and the R2 prices in the plan.
+    bytesPerUserPerDay: 500 * 1024 * 1024,
+    bytesPerDay: 10 * 1024 * 1024 * 1024,
+    // ceiling: R2 deletes at most 1,000 keys per call; the purge takes one batch per run and the rest the next night. Revisit if the backlog grows.
+    purgeBatch: 1000,
+    // ceiling: downloads are a few per delivery; this stops a loop from running up R2 reads. Revisit if students report hitting it.
+    downloadsPerUser: { limit: 200, windowMs: HOUR },
+  },
+  // Direct-share limits protect inboxes and keep D1 fan-out predictable when a student selects a group.
+  /** Direct shares to named students or a batch. */
+  resourceShares: {
+    // ceiling: one share reaches a study group or a section, not the university. Defined in shared code. Revisit if class reps need more.
+    recipientsMax: RESOURCE_SHARE_RECIPIENTS_MAX,
+    // ceiling: an honest student shares a few things a day; this stops a loop from flooding inboxes. Revisit if students report hitting it.
+    create: { limit: 10, windowMs: DAY },
+    // ceiling: total recipients a day across all of one student's shares, so ten shares to a hundred each is the most one account can reach. Revisit with create.
+    recipientsPerDay: 500,
+    // ceiling: the share history stays three months (like a fulfilled request); its files are gone after a week. Defined in shared code. Revisit if students want longer.
+    keepMs: RESOURCE_SHARE_KEEP_MS,
+    // ceiling: receipts and withdrawals are a few taps; this stops a loop. Revisit if students report hitting it.
+    actions: { limit: 120, windowMs: HOUR },
+    // ceiling: a phone screen shows about this many rows; more arrive through the cursor. Revisit if the list feels short.
+    page: { defaultSize: 20, maxSize: 50 },
+  },
+  /** Finding students to share with: by username prefix only. */
+  // ceiling: two characters keep the prefix scan on the username index small; ten results fit a phone list without scrolling. Defined in shared code. Revisit if students cannot find classmates.
+  studentSearch: {
+    minLength: RESOURCE_STUDENT_SEARCH_MIN_LENGTH,
+    maxLength: RESOURCE_STUDENT_SEARCH_MAX_LENGTH,
+    results: 10,
+    rate: { limit: 120, windowMs: HOUR },
+  },
   /** The screening pipeline: what the rules accept and how long the model step may take. */
   screen: {
     // ceiling: the longest screened field (a description or note) is a few paragraphs; a wall of text is spam. Per-post-type schemas set tighter caps. Revisit if honest posts are rejected for length.

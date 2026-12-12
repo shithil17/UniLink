@@ -2,7 +2,11 @@ import type { PushSender } from "../../adapters/push";
 import type { Db } from "../../db/client";
 import { notify } from "../../notify";
 import { resourceRequestsRepo, resourceSubmissionsRepo } from "../../repos/resources";
+import { resourceSharesRepo } from "../../repos/resourceShares";
 
+// All resource events enter the existing inbox through this module and `notify()`. That keeps the
+// inbox as the durable history, push as optional best-effort delivery, and notification payloads too
+// small to leak a Drive URL, file key, or other recipients.
 type Opts = { now: number; push?: PushSender | null };
 
 /**
@@ -36,4 +40,22 @@ export async function announceSubmission(db: Db, submissionId: number, opts: Opt
   const request = await resourceRequestsRepo(db).find(submission.requestId);
   if (!request || request.deletedAt !== null || request.fulfilledAt !== null) return;
   await notify(db, [request.authorId], "resource_submitted", { requestId: request.id }, opts);
+}
+
+/**
+ * Tells each recipient a share arrived. Runs once the share is published (after the screen or a mod's
+ * approval). The payload is the share id only: never the link, a file, the sender or other recipients.
+ */
+export async function announceShare(db: Db, shareId: number, opts: Opts): Promise<void> {
+  const repo = resourceSharesRepo(db);
+  const share = await repo.find(shareId);
+  if (
+    !share ||
+    share.status !== "published" ||
+    share.deletedAt !== null ||
+    share.withdrawnAt !== null
+  ) {
+    return;
+  }
+  await notify(db, await repo.recipientIds(shareId), "resource_shared", { shareId }, opts);
 }

@@ -14,6 +14,9 @@ import { SESSION_COOKIE } from "../../middleware/session";
 import { softDelete } from "../../softDelete";
 import { createTestSession, createTestUser } from "../../test/factories";
 
+// These API tests cover the original request/help flow after adding file responses. They keep the
+// previous link behavior and permissions intact while checking that only the requester can access
+// response details and that file lifecycle events use the same authenticated API.
 const db = () => getDb(env.DB);
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -316,14 +319,23 @@ describe("sending a link", () => {
     expect(await count("resource_submissions")).toBe(0);
   });
 
-  it("accepts a link from any public site, such as a YouTube playlist", async () => {
+  it("accepts a Google Docs link, and refuses any other site, a look-alike host and a shortener", async () => {
     const requester = await person();
     const helper = await person();
     const request = await makeRequest(requester);
-    const url = "https://www.youtube.com/playlist?list=PLabc123";
+    const url = "https://docs.google.com/presentation/d/abc/edit";
     const res = await sendLink(helper, request.id, url);
     expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ url, status: "published" });
+    expect(await res.json()).toMatchObject({ kind: "link", url, files: [], status: "published" });
+    for (const bad of [
+      "https://www.youtube.com/playlist?list=PLabc123",
+      "https://drive.google.com.evil.example.org/file/d/1",
+      "https://evil.drive.google.com/file/d/1",
+      "https://goo.gl/abc",
+      "http://drive.google.com/file/d/1",
+    ]) {
+      expect((await sendLink(helper, request.id, bad)).status).toBe(400);
+    }
   });
 
   it("is refused for the requester's own request", async () => {
@@ -1293,7 +1305,9 @@ describe("requests I can help with", () => {
     const sent = await makeRequest(requester);
     const untouched = await makeRequest(requester, { courseCode: "CSE115" });
     expect((await sendLink(helper, sent.id)).status).toBe(201);
-    expect((await sendLink(helper, sent.id, "https://github.com/a/b")).status).toBe(201);
+    expect((await sendLink(helper, sent.id, "https://docs.google.com/document/d/b")).status).toBe(
+      201,
+    );
     expect((await sendLink(other, untouched.id)).status).toBe(201);
     const removed = await sendLink(helper, untouched.id);
     const { id: removedId } = await removed.json<{ id: number }>();

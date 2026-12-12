@@ -1,4 +1,4 @@
-import { CircleCheckIcon, ExternalLinkIcon } from "lucide-react";
+import { CircleCheckIcon, ExternalLinkIcon, PackageCheckIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { expiryLine, linkHost, safeLink } from "@/lib/resources";
@@ -7,6 +7,7 @@ import type {
   MyResourceRequest,
   ResourceSubmissionForRequester,
 } from "../../../shared/schemas/resources";
+import { DeliveredFiles } from "./DeliveredFiles";
 import { RequestHeading } from "./RequestHeading";
 import { StatusNote } from "./StatusNote";
 
@@ -21,8 +22,10 @@ const STATE_BADGE: Record<
 
 /**
  * One of the student's own requests as a flat panel: what it asks for and when it goes away, then a
- * row for each link sent to it. This is the only place a link and its sender's username appear.
- * Accepting is a button here; the page asks "are you sure" first (it closes the request).
+ * row for each link or set of files sent to it. This is the only place a link, a download and the
+ * sender's username appear. Accepting is a button here; the page asks "are you sure" first (it closes
+ * the request). Files have a Download link each and a "Mark received" button, which lets the sender
+ * know and starts the short countdown before the files are deleted.
  */
 export function MyRequestPanel({
   request,
@@ -30,6 +33,7 @@ export function MyRequestPanel({
   onAccept,
   onReject,
   onReport,
+  onReceived,
   busy,
 }: {
   request: MyResourceRequest;
@@ -37,6 +41,8 @@ export function MyRequestPanel({
   onAccept: (link: ResourceSubmissionForRequester) => void;
   onReject: (link: ResourceSubmissionForRequester) => void;
   onReport: (target: { type: "resource_request" | "resource_submission"; id: number }) => void;
+  /** Marks a file submission received (safe to repeat). */
+  onReceived: (link: ResourceSubmissionForRequester) => void;
   busy: boolean;
 }) {
   const badge = STATE_BADGE[request.state];
@@ -60,13 +66,20 @@ export function MyRequestPanel({
       {request.submissions.length === 0 ? (
         <p className="border-t border-line px-4 py-3.5 text-[13px] leading-[1.4] text-soft">
           {request.status === "published" && request.state === "open"
-            ? "No links yet. You'll get a notification when one arrives."
-            : "No links were sent."}
+            ? "Nothing sent yet. You'll get a notification when a link or file arrives."
+            : "Nothing was sent."}
         </p>
       ) : (
         <ul>
           {request.submissions.map((link) => {
-            const href = safeLink(link.url);
+            // Link responses have a URL; file responses have metadata and authorized download routes.
+            // A file is receivable only while there is still at least one live file to fetch.
+            const href = link.url === null ? null : safeLink(link.url);
+            const receivable =
+              link.kind === "file" &&
+              link.decision !== "rejected" &&
+              link.receivedAt === null &&
+              link.files.some((f) => f.state === "available");
             return (
               <li key={link.id} className="grid gap-2 border-t border-line px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
@@ -92,8 +105,9 @@ export function MyRequestPanel({
                 {link.note ? (
                   <p className="text-[13px] leading-[1.4] break-words text-soft">{link.note}</p>
                 ) : null}
+                <DeliveredFiles files={link.files} canDownload={link.decision !== "rejected"} />
                 <div className="flex flex-wrap items-center gap-2">
-                  {href ? (
+                  {href && link.url !== null ? (
                     <a
                       href={href}
                       target="_blank"
@@ -103,6 +117,21 @@ export function MyRequestPanel({
                       <ExternalLinkIcon aria-hidden />
                       Open on {linkHost(link.url)}
                     </a>
+                  ) : null}
+                  {link.receivedAt !== null ? (
+                    <Badge variant="soft">
+                      <PackageCheckIcon aria-hidden />
+                      Received
+                    </Badge>
+                  ) : receivable ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => onReceived(link)}
+                    >
+                      Mark received
+                    </Button>
                   ) : null}
                   {link.decision === "accepted" ? (
                     <Badge variant="soft">

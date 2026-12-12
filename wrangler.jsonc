@@ -20,6 +20,11 @@
     },
   ],
   "ai": { "binding": "AI" },
+  // Uploaded course files, kept a few days at most (src/server/cron.ts purges them). Private: no public
+  // access, no r2.dev URL, no custom domain; the Worker serves each file only to people allowed to have it.
+  // Locally Wrangler simulates the bucket, so no real bucket is needed for dev or tests. Bindings are not
+  // inherited by envs, so each env names its own bucket (see docs/resource-flow.md, "R2 setup").
+  "r2_buckets": [{ "binding": "RESOURCE_FILES", "bucket_name": "unilink-resource-files-local" }],
   // Where a banned user is told to reach the admins (shown at login). Empty means no address is shown.
   // Set the real address per environment in this file (a deploy overwrites dashboard-set vars, and the
   // address is public, so it is not a secret). Vars are not inherited by envs, so each repeats it.
@@ -37,6 +42,9 @@
         },
       ],
       "ai": { "binding": "AI" },
+      "r2_buckets": [
+        { "binding": "RESOURCE_FILES", "bucket_name": "unilink-resource-files-staging" },
+      ],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
     },
@@ -50,6 +58,7 @@
         },
       ],
       "ai": { "binding": "AI" },
+      "r2_buckets": [{ "binding": "RESOURCE_FILES", "bucket_name": "unilink-resource-files-prod" }],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
       "triggers": { "crons": ["0 21 * * *"] },
     },

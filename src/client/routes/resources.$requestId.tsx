@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate, redirect } from "@tanstack/react-router";
 import { CircleCheckIcon, ClockIcon, FlagIcon, LockKeyholeIcon } from "lucide-react";
 import { useState } from "react";
+import { DeliveredFiles } from "@/components/resources/DeliveredFiles";
 import { RequestHeading } from "@/components/resources/RequestHeading";
 import { ReportSheet } from "@/components/resources/ReportSheet";
 import { StatusNote } from "@/components/resources/StatusNote";
@@ -28,6 +29,9 @@ export const Route = createFileRoute("/resources/$requestId")({
 
 const panel = "overflow-hidden rounded-panel bg-surface md:rounded-[24px]";
 
+// This is the response screen reached from Help others or a matching inbox notification. It shows
+// the request publicly visible to helpers, allows a response, and shows only this helper's own
+// previous submissions; the requester sees the links and downloads on Materials > My requests.
 function SubmitScreen() {
   const raw = Route.useParams().requestId;
   const id = /^\d+$/.test(raw) ? Number(raw) : 0;
@@ -79,7 +83,8 @@ function SubmitScreen() {
               strokeWidth={1.75}
               className="mt-px size-[18px] shrink-0 text-faint"
             />
-            Only the student who asked can open your link, and they see your username next to it.
+            Only the student who asked can open your link or download your files, and they see your
+            username next to it.
           </p>
           <div className="rounded-panel bg-surface p-4 md:rounded-[24px] md:p-5">
             <SubmitForm requestId={id} />
@@ -132,7 +137,7 @@ function MySubmissions({
   return (
     <section aria-labelledby="my-links-title">
       <h2 id="my-links-title" className="pb-3 text-lg leading-[1.3] font-semibold text-ink">
-        Your links
+        What you sent
       </h2>
       <ul className={panel}>
         {links.map((link) => {
@@ -144,7 +149,9 @@ function MySubmissions({
             >
               <div className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 truncate text-[15px] font-medium text-ink">
-                  {linkHost(link.url) || "Link"}
+                  {link.url !== null
+                    ? linkHost(link.url) || "Link"
+                    : `${link.files.length} file${link.files.length === 1 ? "" : "s"}`}
                 </span>
                 <time
                   dateTime={new Date(link.createdAt).toISOString()}
@@ -156,11 +163,17 @@ function MySubmissions({
               {link.note ? (
                 <p className="text-[13px] leading-[1.4] break-words text-soft">{link.note}</p>
               ) : null}
+              <DeliveredFiles files={link.files} canDownload />
               {status ? (
                 <div>
                   <Badge variant={link.decision === "accepted" ? "soft" : "outline"}>
                     {status.label}
                   </Badge>
+                  {link.receivedAt !== null ? (
+                    <Badge variant="soft" className="ml-2">
+                      Received
+                    </Badge>
+                  ) : null}
                 </div>
               ) : null}
               <StatusNote status={link.status} what="link" />

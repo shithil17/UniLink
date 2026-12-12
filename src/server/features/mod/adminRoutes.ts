@@ -97,9 +97,15 @@ export const adminRoutes = new Hono<AppEnv>()
       db,
       resourceIds("resource_submission"),
     );
+    const shareLabels = await reportTargets.resource_share.labels(
+      db,
+      resourceIds("resource_share"),
+    );
     const reversals = await log.reversalsOf(page.items.map((r) => r.id));
     const nameOf = (id: string) => names.get(Number(id)) ?? `user #${id}`;
 
+    // The audit view labels content by type without returning private payloads. A resource share's
+    // label is its Drive host or uploaded filenames, supplied by the resource report registry.
     return c.json({
       items: page.items.map((r) => {
         const reversedBy = reversals.get(r.id) ?? null;
@@ -120,7 +126,9 @@ export const adminRoutes = new Hono<AppEnv>()
                     ? (requestLabels.get(Number(r.targetId)) ?? null)
                     : r.targetType === "resource_submission"
                       ? (linkLabels.get(Number(r.targetId)) ?? null)
-                      : null,
+                      : r.targetType === "resource_share"
+                        ? (shareLabels.get(Number(r.targetId)) ?? null)
+                        : null,
           reason: r.reason,
           createdAt: r.createdAt,
           reverses: r.reversesId,

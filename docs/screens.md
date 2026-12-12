@@ -37,6 +37,11 @@ flowchart LR
   Materials --> Help[Help others]
   Materials --> Mine[My requests]
   Materials --> NewReq[New request]
+  Materials --> Shared[Shared]
+  Materials --> Share[Share materials]
+  Shared --> ShareDetail[A share]
+  Share --> ShareDetail
+  Inbox --> ShareDetail
   Help --> Submit[Help with a request]
   Inbox --> Submit
   Inbox --> Mine
@@ -231,12 +236,12 @@ A tab row under the panel: **Advice**, **Retakes** (with its row count) and **Up
 
 ## Materials (Phase 10)
 
-Students ask for course materials and send each other links. UniLink hosts no files. Only the student who asked can see a link. Times are Asia/Dhaka. The flow is in [`resource-flow.md`](resource-flow.md).
+Students ask for course materials and answer with a Google Drive or Docs link or with files, and share links or files straight with classmates. Files are kept for a short time only (7 days, or 24 hours after they're marked received). Only the student who asked can see a response; only a share's recipients can open it. Times are Asia/Dhaka. The flow, file types and limits are in [`resource-flow.md`](resource-flow.md).
 
 ### Materials (`/resources`)
 
-- Header "Materials" with "Ask for notes, or send them to someone who asked." and the button "New request".
-- A tab row: **Help others** (with a count of requests the student has not answered yet) and **My requests**. My requests is the default; `?tab=help` opens Help others. Switching tabs replaces the URL entry, so Back leaves the screen.
+- Header "Materials" with "Ask for notes, send them to someone who asked, or share them with classmates." and the buttons "New request" and "Share".
+- A tab row: **Help others** (with a count of requests the student has not answered yet), **My requests** and **Shared**. My requests is the default; `?tab=help` opens Help others and `?tab=shared` opens Shared. Switching tabs replaces the URL entry, so Back leaves the screen.
 
 **Help others**
 
@@ -249,8 +254,9 @@ Students ask for course materials and send each other links. UniLink hosts no fi
 - Under the tabs, a line with an info icon: "A request that expires without an accepted link is deleted. Once you accept a link, the request and its links are deleted 3 months later. Save what you need before then."
 - One flat panel per request, newest first, 20 at a time with "Show older". The head shows the course chip and the faculty name, a state badge (Open, Fulfilled, Expired), the note and an expiry line: "3 days left. Expires 20 Nov, 6:00 pm, then it is deleted.", "Fulfilled 12 Nov. Deleted on 10 Feb." or "Expired 5 Nov. It is deleted automatically."
 - A request that is not published shows a status note: "Waiting for a moderator. Your request is shown to others once it is approved." or "A moderator didn't approve this request."
-- Under the head, one hairline row per link: the sender's username, a line "Took it with the same faculty" or "Different faculty, or not recorded" (only when the request names a faculty member), the time since it was sent, the sender's note, then the buttons. "Open on drive.google.com" opens the link in a new tab (named for its host, `noopener noreferrer nofollow`). While the request is open and the link is undecided there are "Accept" and "Turn down"; otherwise an "Accepted" or "Turned down" badge. Every link has a "Report" button.
-- With no links: "No links yet. You'll get a notification when one arrives." (open) or "No links were sent."
+- Under the head, one hairline row per response (a link or files): the sender's username, a line "Took it with the same faculty" or "Different faculty, or not recorded" (only when the request names a faculty member), the time since it was sent, the sender's note, then the buttons. "Open on drive.google.com" opens the link in a new tab (named for its host, `noopener noreferrer nofollow`). While the request is open and the link is undecided there are "Accept" and "Turn down"; otherwise an "Accepted" or "Turned down" badge. Every link has a "Report" button.
+- A file response lists each file (name, size, "Available until 20 Nov, 6:00 pm", "Expired" or "Removed") with a "Download" link on available files, then "Mark received" (or a "Received" badge). Marking received tells the sender, and the files are deleted 24 hours later. The info line under the tabs adds the file keep sentence.
+- With nothing sent: "Nothing sent yet. You'll get a notification when a link or file arrives." (open) or "Nothing was sent."
 - **Accept** opens a confirm sheet, "Accept this link": "Accepting closes your request. You can't change your mind afterwards.", "Sent by `username`", and three effects: no more links can be sent, the sender is told, and the request and its links are deleted 3 months from now. Button "Accept link", toast "Link accepted. Thanks for closing the loop." **Turn down** acts at once: toast "Link turned down".
 - Empty: "No requests yet." / "Ask for a course's notes and students who took it are told." with "New request". Loading: a flat placeholder panel. Error: "Your requests didn't load" with Retry.
 
@@ -272,20 +278,44 @@ Buttons: "Post request" and "Cancel" (both return to Materials). Toasts: "Reques
 Reached from a notification ("A student is looking for a resource") or a row on Help others.
 
 - Title "Help with a request". The request in a flat panel (course chip, faculty, note, expiry line), then "Only the student who asked can open your link, and they see your username next to it."
-- **Send a link** form: Link (a URL field, placeholder `https://drive.google.com/...`; helper "Any https link: Google Drive, YouTube, Samsung Cloud, transfer.it and so on. Make sure anyone with the link can open it."; errors "Use a full https link to a public website" and "Link shorteners aren't allowed. Paste the full link instead") and Note (optional, placeholder "What is in it, for example Midterm notes, Spring 2026", counter "0 / 300"). Button "Send link". Toast "Link sent. You'll get a notification if it is accepted." or, when held, "Link saved. It goes to the student once a moderator approves it." A refused send is a toast with the server's sentence ("You can't send a link to your own request.", "This request is no longer open.", "This request can't take another link from you.", or the new-account wait).
-- **Your links**: the student's own links to this request, each with the host, the time since, the note, a badge (Sent, Accepted, Turned down) and, when held or not approved, the same status note as above. Never anyone else's link.
+- Two choice tiles: **Share a Drive link** (default) and **Upload a file**. Only the chosen form shows; switching never sends the other one.
+- **Upload a file**: "Add files" (up to 5; "0 / 5 files"), the allowed types and "Up to 50 MB each.", then one row per file with its size, "Uploading 40%" and a progress bar, "Uploaded" or "Didn't upload" with Retry, and Remove (Cancel while uploading). An unsupported or oversized file is refused with a toast before upload. "Send files" waits for every file; toast "Files sent. You'll get a notification when they're received."
+- **Share a Drive link** form: Link (a URL field, placeholder `https://drive.google.com/...`; helper "A Google Drive or Google Docs link. Set it so anyone with the link can open it: UniLink can't check that for you."; errors "Use a full https Google Drive or Docs link", "Use a Google Drive or Google Docs link (drive.google.com or docs.google.com)" and "Link shorteners aren't allowed. Paste the full Google Drive link instead") and Note (optional, placeholder "What is in it, for example Midterm notes, Spring 2026", counter "0 / 300"). Button "Send link". Toast "Link sent. You'll get a notification if it is accepted." or, when held, "Link saved. It goes to the student once a moderator approves it." A refused send is a toast with the server's sentence ("You can't send a link to your own request.", "This request is no longer open.", "This request can't take another link from you.", or the new-account wait).
+- **What you sent**: the student's own links and files for this request, each with the host, the time since, the note, a badge (Sent, Accepted, Turned down) and, when held or not approved, the same status note as above. Never anyone else's link.
 - A ghost button "Report this request" opens the report sheet.
 - Closed (fulfilled, expired, held or removed, or an id that does not exist): "This request is closed." / "It was fulfilled, it expired or it was removed. Thanks for looking." with "Back to inbox". Opening your own request goes to My requests. Loading: a flat placeholder panel. Error: "The request didn't load" with Retry.
 
 ### Report sheet
 
-A bottom sheet titled "Report this request" or "Report this link", with "Say what is wrong, such as a link that isn't what it claims or a request that breaks the rules. Moderators read every report." One field, "What is wrong" (3 to 300 characters, the shared reason rule), and the buttons "Send report" and "Cancel". Toast "Report sent. A moderator will take a look." A second open report from the same student on the same target is refused with "You already reported this." The report reaches the review queue, where a request is labelled by course and faculty and a link by its address.
+A bottom sheet titled "Report this request", "Report this link or files" or "Report this share", with "Say what is wrong, such as a link that isn't what it claims or a request that breaks the rules. Moderators read every report." One field, "What is wrong" (3 to 300 characters, the shared reason rule), and the buttons "Send report" and "Cancel". Toast "Report sent. A moderator will take a look." A second open report from the same student on the same target is refused with "You already reported this." The report reaches the review queue, where a request is labelled by course and faculty and a link by its address.
 
 ### Notifications
 
 | Inbox row                                                                                              | Opens                                                               |
 | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
 | "A student is looking for a resource"                                                                  | Help with a request                                                 |
-| "Someone sent a link for your request"                                                                 | My requests                                                         |
+| "Someone answered your request"                                                                        | My requests                                                         |
+| "A student shared material with you"                                                                   | The share                                                           |
+| "What you sent was received"                                                                           | The share, or Help others for a response to a request               |
 | "Your link was accepted"                                                                               | Nothing: the row is only marked read                                |
 | "A moderator removed your request for materials" or "A moderator removed a link you sent to a request" | Materials. The second line reads "Reason: <the moderator's reason>" |
+
+Every resource notification (requests, responses, shares, receipts and moderator decisions on any of them) shows a small "Resource sharing" label above its title in the inbox. Personal messages are not part of this; they will be a separate category.
+
+### Shared (`/resources?tab=shared`)
+
+- An info line: the file keep sentence and "Shares stay in your history for 3 months."
+- **Shared with you**: one row per share, newest first, 20 at a time: "From `username`", what it is ("Drive link · drive.google.com" or "2 files") and the note, the time since, and a badge when there is one (Received, Expired, Withdrawn, Removed). Empty: "Nothing shared with you yet."
+- **You shared**: "To 3 students", the content line, and a badge: "1 of 3 received", "Received by all", "Waiting for review", "Not approved", "Expired", "Withdrawn" or "Removed". Never who the students are. Empty: "You haven't shared anything." with "Share something".
+
+### Share materials (`/resources/share`)
+
+- Title "Share materials", "Send a Drive link or files straight to classmates.", and "Each student gets it in their inbox with your username. Nobody sees who else got it."
+- **What**: the same two tiles and forms as Help with a request (Drive link, or files with progress and Retry), and a note.
+- **Who**: "Find students" (type 2+ letters of a username; results are usernames with "Add"), "Picked by name: N" with each student as a removable pill (a student who can no longer receive shares is marked "Can't receive"), and an optional **Batch** row of years ("None", 2026, 2025, ...) with the count it reaches: "Admitted 2023 (IDs starting 23): 41 students on UniLink." The batch members are never listed.
+- A reserved line "Sends to N students" (the server's deduplicated count), then "Review and send", which always opens a confirm sheet ("Send to N students", what is sent, that nobody sees the other recipients, that a withdrawal does not undo downloads, and the file keep sentence). If the selection changed in between, the send is refused with the new count and the line updates.
+
+### A share (`/resources/shares/:id`)
+
+- Title "Shared with you" or "You shared". One panel: from whom / to how many, the content line, the time and badge, the note, then the files with Download links, "Open on drive.google.com" for a link, and "Mark received" (recipient) or "Withdraw" (sender, with a confirm sheet).
+- A recipient sees "A moderator removed this share.", "The sender withdrew this share." or "The files have expired and were deleted." when it can no longer be used, and "Report this share". A share that is not theirs, or held: "This share isn't available."
