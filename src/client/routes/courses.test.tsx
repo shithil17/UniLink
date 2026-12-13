@@ -59,28 +59,18 @@ const summary: CgpaSummary = {
   categories: [],
 };
 
-const originalMatchMedia = window.matchMedia;
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  window.matchMedia = originalMatchMedia;
 });
 
 function renderCourses(path: string) {
-  const desktopMatchMedia = (media: string): MediaQueryList => ({
+  vi.stubGlobal("matchMedia", () => ({
     matches: true,
-    media,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
     addEventListener: () => {},
     removeEventListener: () => {},
-    dispatchEvent: () => true,
-  });
-  window.matchMedia = desktopMatchMedia;
+  }));
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -176,7 +166,7 @@ describe("course planner route", () => {
 describe("course roadmap route", () => {
   it("opens the CGPA summary over the sheet and lets the button hide it", async () => {
     renderCourses("/courses?view=sequence");
-    await screen.findByRole("region", { name: "Course roadmap" }, { timeout: 5000 });
+    await screen.findByRole("region", { name: "Course roadmap" });
     const summaryButton = screen.getByRole("button", { name: "CGPA summary" });
     expect(screen.queryByRole("heading", { name: "CGPA" })).toBeNull();
     fireEvent.click(summaryButton);
@@ -192,7 +182,7 @@ describe("course roadmap route", () => {
     expect(screen.getByRole("button", { name: "Roadmap" })).toBeTruthy();
     expect(screen.getByText("See your degree as a roadmap")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open roadmap" }));
-    await screen.findByRole("region", { name: "Course roadmap" }, { timeout: 5000 });
+    await screen.findByRole("region", { name: "Course roadmap" });
     expect(localStorage.getItem("unilink-roadmap-tip")).toBeNull();
   });
 
