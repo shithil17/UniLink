@@ -98,8 +98,8 @@ describe("MyRequestPanel", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("says a held request is waiting for a moderator", () => {
+  it("says a held request is hidden while a moderator looks", () => {
     render_(request({ status: "pending_review", submissions: [] }));
-    expect(screen.getByText(/Waiting for a moderator/)).toBeTruthy();
+    expect(screen.getByText(/Hidden while a moderator looks at it/)).toBeTruthy();
   });
 });

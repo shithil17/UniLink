@@ -64,6 +64,7 @@ const me = {
   username: "apollo",
   role: "student",
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
   studentId: STUDENT_ID,
 } as Me;

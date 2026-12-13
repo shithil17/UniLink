@@ -14,6 +14,7 @@ export type SessionWithUser = {
     mustChangePassword: boolean;
     bannedAt: number | null;
     createdAt: number;
+    studentSuffix: string;
   };
 };
 
@@ -40,11 +41,26 @@ export function sessionsRepo(db: Db) {
             mustChangePassword: users.mustChangePassword,
             bannedAt: users.bannedAt,
             createdAt: users.createdAt,
+            studentSuffix: users.studentSuffix,
           },
         })
         .from(sessions)
         .innerJoin(users, eq(users.id, sessions.userId))
         .where(eq(sessions.tokenHash, tokenHash))
+        .get();
+      return row ?? null;
+    },
+    /** The user's current role and ban for a session id (two primary-key lookups), or null once the session is gone. */
+    async userOfSession(sessionId: number): Promise<{
+      role: "student" | "mod" | "admin";
+      bannedAt: number | null;
+      expiresAt: number;
+    } | null> {
+      const row = await db
+        .select({ role: users.role, bannedAt: users.bannedAt, expiresAt: sessions.expiresAt })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(eq(sessions.id, sessionId))
         .get();
       return row ?? null;
     },

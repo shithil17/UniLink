@@ -1,5 +1,4 @@
 import type { Db } from "../db/client";
-import { StubModelStep, type ModelStep } from "../adapters/modelStep";
 import type { SessionUser } from "../middleware/types";
 import { mayPost, recordRejection, type MayPost } from "./probing";
 import { recordScreening } from "./record";
@@ -45,16 +44,13 @@ export async function submitPost(
   db: Db,
   env: { SCREEN_FORCE_REVIEW?: string },
   args: SubmitArgs,
-  opts: { model?: ModelStep; now?: number } = {},
+  opts: { now?: number } = {},
 ): Promise<SubmitResult> {
   const now = opts.now ?? Date.now();
   const allowed = await mayPost(db, args.user, now);
   if (!allowed.ok) return allowed;
 
-  const outcome = await screen(args.input, {
-    model: opts.model ?? new StubModelStep(),
-    forceReview: forceReviewFromEnv(env),
-  });
+  const outcome = await screen(args.input, { forceReview: forceReviewFromEnv(env) });
   const id = await args.save(moderationValues(outcome));
   await recordScreening(db, outcome, { type: args.targetType, id }, now);
   const cooldownStarted =

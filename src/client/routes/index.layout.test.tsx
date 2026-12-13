@@ -30,6 +30,7 @@ const me = {
   username: "abcdefghij_klmnopqrs",
   role: "student",
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 } as Me;
 
@@ -133,7 +134,7 @@ async function renderHome(seed: {
   if (seed.map) client.setQueryData(["course-map"], seed.map);
   if (seed.cgpa) client.setQueryData(["attempts", "summary"], seed.cgpa);
   if (seed.routine) client.setQueryData(["routine", "list"], seed.routine);
-  client.setQueryData(["inbox", "unread-count"], { count: 120 });
+  client.setQueryData(["inbox", "unread-count"], { count: 120, chatLatestId: null });
   // Home inside the real shell, so its padding and the floating tab bar count.
   const root = createRootRoute({
     component: () => (

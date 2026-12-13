@@ -7,8 +7,8 @@ import type {
   MyResourceRequest,
   ResourceSubmissionForRequester,
 } from "../../../shared/schemas/resources";
+import { StatusNote } from "@/components/post/StatusNote";
 import { RequestHeading } from "./RequestHeading";
-import { StatusNote } from "./StatusNote";
 
 const STATE_BADGE: Record<
   MyResourceRequest["state"],

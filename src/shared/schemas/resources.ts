@@ -2,7 +2,7 @@ import { z } from "zod";
 import { instant, page, postStatus } from "./common";
 import { courseCodeInput } from "./courses";
 import { facultyLabel } from "./faculty";
-import { RESOURCE_URL_MAX_LENGTH, resourceUrlProblem } from "../resourceUrl";
+import { RESOURCE_URL_MAX_LENGTH, linkProblemMessage, resourceUrlProblem } from "../resourceUrl";
 
 /** A request or submission note: a sentence or two, screened like any post. */
 export const RESOURCE_NOTE_MAX_LENGTH = 300;
@@ -45,14 +45,7 @@ export const resourceUrl = z
   .max(RESOURCE_URL_MAX_LENGTH, "That link is too long")
   .superRefine((value, ctx) => {
     const problem = resourceUrlProblem(value);
-    if (problem === "shortener") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Link shorteners aren't allowed. Paste the full link instead",
-      });
-    } else if (problem === "invalid") {
-      ctx.addIssue({ code: "custom", message: "Use a full https link to a public website" });
-    }
+    if (problem) ctx.addIssue({ code: "custom", message: linkProblemMessage(problem) });
   });
 
 export const resourceSubmissionInput = z.object({ url: resourceUrl, note: note.optional() });

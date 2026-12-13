@@ -51,6 +51,15 @@ describe("notificationCopy for a removal", () => {
 });
 
 describe("notificationCopy for a moderator's decision", () => {
+  it("does not promise a chat message is visible: it may be past its 24 hours", () => {
+    const copy = notificationCopy("post_approved", { targetType: "chat_message" });
+    expect(copy.title).toBe("A moderator approved your chat message");
+    expect(copy.title).not.toMatch(/live/);
+    expect(copy.detail).toBe(
+      "A moderator approved it. It shows in the room if it is less than a day old.",
+    );
+  });
+
   it("tells the author of a link only the requester can see it, a request that others can", () => {
     const link = notificationCopy("post_approved", { targetType: "resource_submission" });
     expect(link.detail).toMatch(/student who asked can see/);
@@ -136,6 +145,38 @@ describe("notificationTarget", () => {
       expect(notificationTarget(type, { targetType: "nope", targetId: 9 })).toBeNull();
       expect(notificationTarget(type, {})).toBeNull();
     }
+  });
+
+  it("opens the chat for a removed or decided chat message", () => {
+    expect(notificationTarget("content_removed", { kind: "chat_message" })).toEqual({
+      to: "/chat",
+    });
+    for (const type of ["post_approved", "post_rejected", "post_hidden"] as const) {
+      expect(notificationTarget(type, { targetType: "chat_message", targetId: 9 })).toEqual({
+        to: "/chat",
+      });
+    }
+  });
+
+  it("opens lost and found for its removals, decisions and possible matches", () => {
+    expect(notificationTarget("content_removed", { kind: "lost_found" })).toEqual({
+      to: "/lostfound/mine",
+    });
+    for (const type of ["post_approved", "post_rejected"] as const) {
+      expect(notificationTarget(type, { targetType: "lost_found", targetId: 9 })).toEqual({
+        to: "/lostfound/$postId",
+        params: { postId: "9" },
+      });
+      expect(notificationTarget(type, { targetType: "lost_found" })).toEqual({
+        to: "/lostfound/mine",
+      });
+    }
+    expect(notificationTarget("lost_found_possible_match", { postId: 4 })).toEqual({
+      to: "/lostfound/$postId",
+      params: { postId: "4" },
+    });
+    expect(notificationTarget("lost_found_possible_match", {})).toBeNull();
+    expect(notificationTarget("lost_found_possible_match", { postId: "4" })).toBeNull();
   });
 
   it("goes nowhere for an accepted link, where the request is closed to everyone else", () => {

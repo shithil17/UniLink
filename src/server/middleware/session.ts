@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { programCodeOfSuffix } from "../../shared/studentId";
 import { getDb } from "../db/client";
 import { limits } from "../limits";
 import { sessionsRepo } from "../repos/sessions";
@@ -46,6 +47,7 @@ export const sessionLoader: MiddlewareHandler<AppEnv> = async (c, next) => {
           mustChangePassword: user.mustChangePassword,
           createdAt: user.createdAt,
           sessionId: found.sessionId,
+          programCode: programCodeOfSuffix(user.studentSuffix),
         });
       }
     }

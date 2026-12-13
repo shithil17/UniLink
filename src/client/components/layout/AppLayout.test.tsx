@@ -10,6 +10,7 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Me } from "../../../shared/schemas/auth";
+import { markChatRead } from "@/lib/chatUnread";
 import { AppLayout } from "./AppLayout";
 
 // The PWA prompts talk to the service worker, which does not exist here.
@@ -22,14 +23,19 @@ afterEach(() => {
   localStorage.removeItem("unilink-rail");
 });
 
-async function renderShell(me: Me | null, path = "/", unread?: number) {
+async function renderShell(
+  me: Me | null,
+  path = "/",
+  unread?: number,
+  chatLatestId: number | null = null,
+) {
   // Nothing in the shell should hit the network; a failed poll only hides the badge. A test that
   // wants a badge answers the one unread-count request.
   vi.stubGlobal("fetch", () =>
     unread === undefined
       ? Promise.reject(new Error("offline"))
       : Promise.resolve(
-          new Response(JSON.stringify({ count: unread }), {
+          new Response(JSON.stringify({ count: unread, chatLatestId }), {
             headers: { "content-type": "application/json" },
           }),
         ),
@@ -43,6 +49,8 @@ async function renderShell(me: Me | null, path = "/", unread?: number) {
     "/cgpa",
     "/resources",
     "/rides",
+    "/chat",
+    "/lostfound",
     "/routine",
     "/inbox",
     "/mod/queue",
@@ -65,6 +73,7 @@ const user = (role: Me["role"]): Me => ({
   username: "u",
   role,
   admissionYear: 22,
+  programCode: "42",
   mustChangePassword: false,
 });
 
@@ -89,7 +98,7 @@ describe("AppLayout navigation", () => {
   it("links every student tab, including Materials, and marks the current one", async () => {
     await renderShell(user("student"), "/courses");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(8);
+    expect(nav.querySelectorAll("a")).toHaveLength(10);
     expect(within(nav).getByRole("link", { name: "Materials" })).toBeTruthy();
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Courses");
   });
@@ -97,7 +106,7 @@ describe("AppLayout navigation", () => {
   it("gives a mod a Mod tab that stays current inside the panel", async () => {
     await renderShell(user("mod"), "/mod/queue");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(nav.querySelectorAll("a")).toHaveLength(9);
+    expect(nav.querySelectorAll("a")).toHaveLength(11);
     expect(nav.querySelector("[aria-current=page]")?.textContent).toContain("Mod");
   });
 
@@ -124,6 +133,8 @@ describe("AppLayout navigation", () => {
     ).toEqual([
       "CGPA & RetakesOverview and Retake ROI Lab",
       "RidesCampus carpool and shared rides",
+      "ChatTalk with students in your program",
+      "Lost and foundPost and find lost items on campus",
       "RoutineYour classes for the week",
       "ModHeld posts, users and curriculum",
       "SettingsTheme, password and account",
@@ -158,6 +169,31 @@ describe("AppLayout tab pill", () => {
   it("hides when no tab is active, for example while changing the password", async () => {
     await renderShell(user("mod"), "/change-password");
     expect(pill().hasAttribute("data-hidden")).toBe(true);
+  });
+});
+
+describe("AppLayout chat dot", () => {
+  it("shows a dot on the rail, the More button and the More sheet row when the room has news", async () => {
+    await renderShell({ ...user("student"), username: "dot_a" }, "/", 0, 9);
+    await waitFor(() => expect(screen.getAllByTestId("chat-dot").length).toBeGreaterThanOrEqual(2));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(
+      within(nav).getByRole("link", { name: /Chat/ }).querySelector("[data-testid=chat-dot]"),
+    ).toBeTruthy();
+  });
+
+  it("shows no dot once the newest message was seen", async () => {
+    markChatRead("dot_b", 9);
+    await renderShell({ ...user("student"), username: "dot_b" }, "/", 0, 9);
+    await screen.findByText("content");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
+  });
+
+  it("shows no dot while the chat itself is open", async () => {
+    await renderShell({ ...user("student"), username: "dot_c" }, "/chat", 0, 9);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
   });
 });
 
@@ -233,6 +269,7 @@ describe("AppLayout rail", () => {
       "CGPA & Retakes",
       "Materials",
       "Rides",
+      "Chat",
       "Routine",
       "Inbox",
       "Settings",

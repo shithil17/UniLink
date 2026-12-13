@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { notificationCopy } from "./notificationCopy";
-import { rejectReasonMessage, rejectReasonMessages } from "./rejectReasons";
+import { chatRefusalMessage, rejectReasonMessage, rejectReasonMessages } from "./rejectReasons";
 import { reasonCategory } from "./schemas/common";
 
 describe("reject reason messages", () => {
@@ -25,5 +25,15 @@ describe("reject reason messages", () => {
     expect(notificationCopy("post_approved", { category: "personal_data" })).toEqual(
       notificationCopy("post_approved"),
     );
+  });
+  it("words a chat refusal for a message, and names the link problem for a link", () => {
+    for (const category of reasonCategory.options) {
+      expect(chatRefusalMessage(category), category).not.toMatch(/\bpost\b/i);
+    }
+    expect(chatRefusalMessage("personal_data")).toContain("This message");
+    expect(chatRefusalMessage("scam_or_spam", "http")).toMatch(/https/);
+    expect(chatRefusalMessage("scam_or_spam", "shortener")).toMatch(/shorteners/);
+    // A link problem only speaks for the scam category the url rule files it under.
+    expect(chatRefusalMessage("personal_data", "http")).toContain("This message");
   });
 });

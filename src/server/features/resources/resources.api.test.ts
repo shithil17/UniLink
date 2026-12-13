@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type {
   HelpableResourceRequestList,
   MyResourceRequest,
@@ -17,6 +17,7 @@ import { createTestSession, createTestUser } from "../../test/factories";
 const db = () => getDb(env.DB);
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
+const run = (now: number, jobs = cronJobs) => runCronJobs(db(), now, jobs, env);
 
 async function call(method: string, path: string, token: string | null, body?: unknown) {
   const headers: Record<string, string> = {};
@@ -610,7 +611,7 @@ describe("cron purge", () => {
     );
     await insertRequest(who.id, now - 200 * DAY, now - limits.resourceFulfilledKeepMs - HOUR);
 
-    const removed = await runCronJobs(db(), now);
+    const removed = await run(now);
 
     expect(Object.values(removed).reduce((a, b) => a + b, 0)).toBe(2);
     expect(await ids()).toEqual([stillOpen, fulfilledRecently, fulfilledJustInside]);
@@ -622,22 +623,22 @@ describe("cron purge", () => {
     const who = await person();
     const now = Date.now();
     const id = await insertRequest(who.id, now - DAY, now - 2 * DAY);
-    await runCronJobs(db(), now);
+    await run(now);
     expect(await ids()).toEqual([id]);
 
-    await runCronJobs(db(), now + limits.resourceFulfilledKeepMs);
+    await run(now + limits.resourceFulfilledKeepMs);
     expect(await ids()).toEqual([]);
   });
 
   it("writes one audit row per job that removed rows, and none when nothing was purged", async () => {
     const who = await person();
     const now = Date.now();
-    await runCronJobs(db(), now);
+    await run(now);
     expect(await count("audit_log")).toBe(0);
 
     await insertRequest(who.id, now - 1000, null);
     await insertRequest(who.id, now - 200 * DAY, now - limits.resourceFulfilledKeepMs - HOUR);
-    await runCronJobs(db(), now);
+    await run(now);
 
     const rows = (
       await env.DB.prepare(
@@ -661,7 +662,7 @@ describe("cron purge", () => {
       },
     ]);
 
-    await runCronJobs(db(), now);
+    await run(now);
     expect(await count("audit_log")).toBe(2);
   });
 
@@ -669,10 +670,13 @@ describe("cron purge", () => {
     const who = await person();
     const now = Date.now();
     await insertRequest(who.id, now - 1000, null);
-    const removed = await runCronJobs(db(), now, [
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const removed = await run(now, [
       { ...cronJobs[0], targetType: undefined as unknown as string },
     ]);
     expect(removed).toEqual({});
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it("deletes a removed (soft-deleted) request once it lapses, and runs every job even if one fails", async () => {
@@ -681,7 +685,8 @@ describe("cron purge", () => {
     const id = await insertRequest(who.id, now - 1000, null);
     await env.DB.prepare("UPDATE resource_requests SET deleted_at = ?").bind(now).run();
 
-    const removed = await runCronJobs(db(), now, [
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const removed = await run(now, [
       {
         name: "broken",
         targetType: "resource_request",
@@ -692,6 +697,8 @@ describe("cron purge", () => {
       ...cronJobs,
     ]);
 
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
     expect(removed).not.toHaveProperty("broken");
     expect(await ids()).not.toContain(id);
   });
@@ -1098,7 +1105,7 @@ describe("reports and moderation", () => {
       await sendLink(helper, request.id);
       const beforeHelper = (await inbox(helper.id)).length;
       const beforeRequester = (await inbox(requester.id)).length;
-      await runCronJobs(db(), Date.now() + 120 * DAY);
+      await run(Date.now() + 120 * DAY);
       expect(await count("resource_requests")).toBe(0);
       expect((await inbox(helper.id)).length).toBe(beforeHelper);
       expect((await inbox(requester.id)).length).toBe(beforeRequester);
