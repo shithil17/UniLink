@@ -11,33 +11,26 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
-import { useReport } from "@/lib/resources";
+import { useReport } from "@/lib/reports";
 import { toastFirstFieldError } from "@/lib/formErrors";
 import { toast } from "@/lib/toast";
+import type { z } from "zod";
+import type { reportTargetType } from "../../../shared/schemas/common";
 import { reasonBody } from "../../../shared/schemas/moderation";
 
-// The UI sends only the target kind and id. The API independently checks that the signed-in student
-// can see the target, so changing this client type never grants permission by itself.
-export type ReportTarget = {
-  type: "resource_request" | "resource_submission" | "resource_share";
-  id: number;
-};
-
-const TITLE: Record<ReportTarget["type"], string> = {
-  resource_request: "Report this request",
-  resource_submission: "Report this link or files",
-  resource_share: "Report this share",
-};
+export type ReportTarget = { type: z.infer<typeof reportTargetType>; id: number };
 
 /**
- * Tells the moderators about a request, response, or direct share. The reason uses the shared reason rules, and the
+ * Tells the moderators about a post (`what` names it: "request", "ride", "listing"). The reason uses the shared reason rules, and the
  * moderators see the report in their queue. Sending shows a toast and closes the sheet.
  */
 export function ReportSheet({
   target,
+  what,
   onClose,
 }: {
   target: ReportTarget | null;
+  what: string;
   onClose: () => void;
 }) {
   const report = useReport();
@@ -66,10 +59,10 @@ export function ReportSheet({
     <Sheet open={target !== null} onOpenChange={(open) => !open && close()}>
       <SheetContent side="bottom">
         <SheetHeader>
-          <SheetTitle>{TITLE[target?.type ?? "resource_request"]}</SheetTitle>
+          <SheetTitle>Report this {what}</SheetTitle>
           <SheetDescription>
-            Say what is wrong, such as a link that isn't what it claims or a request that breaks the
-            rules. Moderators read every report.
+            Say what is wrong, such as something that isn't what it claims or breaks the rules.
+            Moderators read every report.
           </SheetDescription>
         </SheetHeader>
         <form onSubmit={submit} noValidate className="px-5 pb-1">

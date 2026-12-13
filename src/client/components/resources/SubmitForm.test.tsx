@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SubmitForm } from "./SubmitForm";
 
-// The form tests protect the two response paths: exact Google URL rules for links, and required file
+// The form tests protect the two response paths: the shared link rules for links, and required file
 // selection/upload state for file responses before the request is submitted.
 afterEach(() => {
   cleanup();
@@ -32,27 +32,13 @@ describe("SubmitForm", () => {
     [
       "http://drive.google.com/file/d/1",
       "plain http",
-      "Use a full https Google Drive or Docs link",
+      "Use the https link. Plain http links aren't allowed",
     ],
-    [
-      "https://192.168.0.1/notes.pdf",
-      "an IP address",
-      "Use a full https Google Drive or Docs link",
-    ],
+    ["https://192.168.0.1/notes.pdf", "an IP address", "Use a full https link to a public website"],
     [
       "https://bit.ly/abc123",
       "a link shortener",
-      "Link shorteners aren't allowed. Paste the full Google Drive link instead",
-    ],
-    [
-      "https://www.youtube.com/watch?v=1",
-      "another site",
-      "Use a Google Drive or Google Docs link (drive.google.com or docs.google.com)",
-    ],
-    [
-      "https://drive.google.com.evil.example.org/file/d/1",
-      "a look-alike host",
-      "Use a Google Drive or Google Docs link (drive.google.com or docs.google.com)",
+      "Link shorteners aren't allowed. Paste the full link instead",
     ],
   ])("refuses %s (%s) without sending anything", async (value, _why, message) => {
     const fetchMock = setup();
@@ -91,9 +77,9 @@ describe("SubmitForm", () => {
     });
   });
 
-  it("offers a Drive link or a file upload, and shows only the chosen form", async () => {
+  it("offers a link or a file upload, and shows only the chosen form", async () => {
     setup();
-    expect(screen.getByRole("radio", { name: "Share a Drive link" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Share a link" })).toBeTruthy();
     expect(screen.getByLabelText("Link")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Upload a file" }));
     await waitFor(() => expect(screen.queryByLabelText("Link")).toBeNull());

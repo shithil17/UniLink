@@ -150,7 +150,7 @@ export function SharedPanel() {
           icon: InboxIcon,
           title: "Nothing shared with you yet.",
           description:
-            "When a classmate shares a Drive link or files with you, it shows up here and in your inbox.",
+            "When a classmate shares a link or files with you, it shows up here and in your inbox.",
         }}
       />
       <ShareList
@@ -159,7 +159,7 @@ export function SharedPanel() {
         empty={{
           icon: SendIcon,
           title: "You haven't shared anything.",
-          description: "Send a Drive link or files straight to classmates or a whole batch.",
+          description: "Send a link or files straight to classmates or a whole batch.",
           action: (
             <Link to="/resources/share" className={buttonVariants({ size: "sm" })}>
               Share something

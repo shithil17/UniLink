@@ -1,10 +1,12 @@
 import type { PushSender } from "../adapters/push";
 import type { Db } from "../db/client";
+import { chatMessagePostType } from "../features/chat/postTypes";
 import {
   resourceRequestPostType,
   resourceSharePostType,
   resourceSubmissionPostType,
 } from "../features/resources/postTypes";
+import { lostFoundPostType } from "../features/lostfound/postTypes";
 import type { ModeratedPostTable } from "../repos/moderatedPosts";
 
 /** One kind of user-written post, as the review queue and the mod decisions see it. */
@@ -15,6 +17,8 @@ export type ModeratedPostType = {
    * mods. Return the screened fields only: never a contact detail, a grade or a private field.
    */
   screenedText(row: Record<string, unknown>): string[];
+  /** The keys of the post's photos, cover first, so the queue can show a mod what was uploaded. Optional. */
+  photos?(db: Db, id: number): Promise<string[]>;
   /**
    * Runs once a mod approves a held post, after the author is told: the side effect the post would have
    * had if the screen had published it (a fan-out notification, say). Optional.
@@ -36,6 +40,8 @@ export const moderatedPostTypes: ModeratedPostTypes = {
   resource_request: resourceRequestPostType,
   resource_submission: resourceSubmissionPostType,
   resource_share: resourceSharePostType,
+  lost_found: lostFoundPostType,
+  chat_message: chatMessagePostType,
 };
 
 /** The registered type for a key from a request. Own keys only, so "constructor" is not a post type. */

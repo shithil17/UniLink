@@ -3,8 +3,8 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ExternalLinkIcon, FlagIcon, LockKeyholeIcon, PackageCheckIcon } from "lucide-react";
 import { useState } from "react";
 import { DeliveredFiles } from "@/components/resources/DeliveredFiles";
-import { ReportSheet } from "@/components/resources/ReportSheet";
-import { StatusNote } from "@/components/resources/StatusNote";
+import { ReportSheet } from "@/components/post/ReportSheet";
+import { StatusNote } from "@/components/post/StatusNote";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -210,6 +210,7 @@ function ShareBody({ share, now }: { share: ResourceShareView; now: number }) {
       ) : null}
       <ReportSheet
         target={reporting ? { type: "resource_share", id: share.id } : null}
+        what="share"
         onClose={() => setReporting(false)}
       />
       {element}

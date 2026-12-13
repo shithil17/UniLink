@@ -3,10 +3,10 @@ import { instant, page, postStatus } from "./common";
 import { courseCodeInput } from "./courses";
 import { facultyLabel } from "./faculty";
 import { cleanFileName, resourceFileType } from "../resourceFiles";
-import { driveUrlProblem, RESOURCE_URL_MAX_LENGTH, resourceUrlProblem } from "../resourceUrl";
+import { RESOURCE_URL_MAX_LENGTH, linkProblemMessage, resourceUrlProblem } from "../resourceUrl";
 
 // These shared Zod contracts sit between every React form and Hono endpoint. They prevent UI and API
-// from disagreeing about whether a delivery is a Drive link or file IDs, and strip storage-only data
+// from disagreeing about whether a delivery is a link or file IDs, and strip storage-only data
 // such as R2 object keys from the types the browser can receive.
 /** A request or submission note: a sentence or two, screened like any post. */
 export const RESOURCE_NOTE_MAX_LENGTH = 300;
@@ -74,39 +74,7 @@ export const resourceUrl = z
   .max(RESOURCE_URL_MAX_LENGTH, "That link is too long")
   .superRefine((value, ctx) => {
     const problem = resourceUrlProblem(value);
-    if (problem === "shortener") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Link shorteners aren't allowed. Paste the full link instead",
-      });
-    } else if (problem === "invalid") {
-      ctx.addIssue({ code: "custom", message: "Use a full https link to a public website" });
-    }
-  });
-
-/**
- * A new link: a Google Drive or Docs https link, matched on the exact host by `driveUrlProblem` in
- * `src/shared/resourceUrl.ts`. Older links from any public site are still shown (see `resourceUrl`).
- */
-export const driveUrl = z
-  .string()
-  .trim()
-  .max(RESOURCE_URL_MAX_LENGTH, "That link is too long")
-  .superRefine((value, ctx) => {
-    const problem = driveUrlProblem(value);
-    if (problem === "shortener") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Link shorteners aren't allowed. Paste the full Google Drive link instead",
-      });
-    } else if (problem === "not_drive") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Use a Google Drive or Google Docs link (drive.google.com or docs.google.com)",
-      });
-    } else if (problem === "invalid") {
-      ctx.addIssue({ code: "custom", message: "Use a full https Google Drive or Docs link" });
-    }
+    if (problem) ctx.addIssue({ code: "custom", message: linkProblemMessage(problem) });
   });
 
 const fileIds = z
@@ -115,9 +83,9 @@ const fileIds = z
   .max(RESOURCE_FILES_PER_DELIVERY, `Send at most ${RESOURCE_FILES_PER_DELIVERY} files at once`)
   .refine((ids) => new Set(ids).size === ids.length, { message: "A file is listed twice" });
 
-/** What is delivered: a Drive or Docs link, or files uploaded beforehand. Never both. */
+/** What is delivered: a link, or files uploaded beforehand. Never both. */
 export const resourceDelivery = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("link"), url: driveUrl }),
+  z.object({ kind: z.literal("link"), url: resourceUrl }),
   z.object({ kind: z.literal("file"), fileIds }),
 ]);
 
@@ -130,7 +98,7 @@ export const resourceSubmissionInput = z.preprocess(
       ? { ...v, kind: "link" }
       : v,
   z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("link"), url: driveUrl, note: note.optional() }),
+    z.object({ kind: z.literal("link"), url: resourceUrl, note: note.optional() }),
     z.object({ kind: z.literal("file"), fileIds, note: note.optional() }),
   ]),
 );

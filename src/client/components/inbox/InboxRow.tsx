@@ -2,6 +2,7 @@ import {
   BellIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  EyeOffIcon,
   HandHelpingIcon,
   LinkIcon,
   PackageCheckIcon,
@@ -25,6 +26,7 @@ import type { Notification, NotificationType } from "../../../shared/schemas/inb
 const ICON: Record<NotificationType, LucideIcon> = {
   post_approved: CircleCheckIcon,
   post_rejected: CircleAlertIcon,
+  post_hidden: EyeOffIcon,
   resource_requested: HandHelpingIcon,
   resource_submitted: LinkIcon,
   resource_accepted: CircleCheckIcon,

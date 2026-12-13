@@ -5,7 +5,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { HelpableList } from "@/components/resources/HelpableList";
 import { MyRequestPanel } from "@/components/resources/MyRequestPanel";
-import { ReportSheet, type ReportTarget } from "@/components/resources/ReportSheet";
+import { ReportSheet, type ReportTarget } from "@/components/post/ReportSheet";
 import { SharedPanel } from "@/components/resources/SharedPanel";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -242,7 +242,11 @@ function MyRequests() {
         </>
       )}
       {element}
-      <ReportSheet target={report} onClose={() => setReport(null)} />
+      <ReportSheet
+        target={report}
+        what={report?.type === "resource_submission" ? "link or files" : "request"}
+        onClose={() => setReport(null)}
+      />
     </div>
   );
 }

@@ -25,6 +25,7 @@ const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       username: "boss",
       role: "admin",
       admissionYear: 20,
+      programCode: "42",
       mustChangePassword: false,
     });
   }

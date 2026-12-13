@@ -31,7 +31,7 @@ import { toast } from "@/lib/toast";
 import { useConfirm } from "@/lib/useConfirm";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import {
-  driveUrl,
+  resourceUrl,
   RESOURCE_NOTE_MAX_LENGTH,
   RESOURCE_SHARE_RECIPIENTS_MAX,
   RESOURCE_STUDENT_SEARCH_MIN_LENGTH,
@@ -79,11 +79,11 @@ function ShareScreen() {
   const count = picked ? (preview.data?.count ?? null) : 0;
 
   const submit = form.handleSubmit((values) => {
-    // Build one delivery variant so a request cannot accidentally contain both a stale Drive URL and
+    // Build one delivery variant so a request cannot accidentally contain both a stale URL and
     // a set of files. File IDs are temporary upload records that the server attaches on successful send.
     let delivery: { kind: "link"; url: string } | { kind: "file"; fileIds: number[] };
     if (choice === "link") {
-      const url = driveUrl.safeParse(values.url);
+      const url = resourceUrl.safeParse(values.url);
       if (!url.success) {
         form.setError("url", { message: url.error.issues[0]?.message });
         toast.error(url.error.issues[0]?.message ?? "Check the link");
@@ -112,7 +112,7 @@ function ShareScreen() {
     }
     const what =
       delivery.kind === "link"
-        ? "A Drive link"
+        ? "A link"
         : `${delivery.fileIds.length} file${delivery.fileIds.length === 1 ? "" : "s"}`;
     ask(
       // A confirmation is important here because one action can create many private inbox items.
@@ -153,7 +153,7 @@ function ShareScreen() {
         <h1 className="text-[28px] leading-[1.15] font-bold tracking-[-0.01em] text-ink md:text-[32px]">
           Share materials
         </h1>
-        <p className="mt-1 text-soft">Send a Drive link or files straight to classmates.</p>
+        <p className="mt-1 text-soft">Send a link or files straight to classmates.</p>
       </header>
       <p className="flex items-start gap-2 text-[13px] leading-[1.4] text-soft">
         <LockKeyholeIcon
@@ -182,12 +182,12 @@ function ShareScreen() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="https://drive.google.com/..."
+                  placeholder="https://..."
                   aria-invalid={Boolean(errors.url)}
                   {...form.register("url")}
                 />
                 <FieldDescription>
-                  A Google Drive or Google Docs link. Set it so anyone with the link can open it.
+                  A link to the file. Set it so anyone with the link can open it.
                 </FieldDescription>
                 <FieldError errors={[errors.url]} />
               </Field>

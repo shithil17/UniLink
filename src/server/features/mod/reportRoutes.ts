@@ -1,13 +1,16 @@
 import { Hono } from "hono";
 import type { z } from "zod";
 import { reportRequest, type reportCreated } from "../../../shared/schemas/moderation";
+import { pushSenderFromEnv } from "../../adapters/push";
 import { getDb } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUser } from "../../middleware/auth";
+import { autoHideIfReported } from "../../moderation/autoHide";
 import { rateLimit, rateLimitedResponse } from "../../middleware/rateLimit";
 import type { AppEnv } from "../../middleware/types";
 import { reportsRepo } from "../../repos/reports";
 import { validateJson } from "../../validate";
+import { announceModeratedChange } from "../chat/service";
 import { reportTargets } from "./reportTargets";
 
 /**
@@ -51,5 +54,12 @@ export const reportRoutes = new Hono<AppEnv>()
     if (!created.ok) {
       return c.json({ error: "already_reported", message: "You already reported this." }, 409);
     }
+    // Review on report: enough different reporters hide a moderated post until a mod looks.
+    const hidden = await autoHideIfReported(
+      db,
+      { type: body.targetType, id: body.targetId },
+      { push: pushSenderFromEnv(c.env) },
+    );
+    if (hidden) await announceModeratedChange(c.env, db, body.targetType, body.targetId);
     return c.json({ id: created.id } satisfies z.infer<typeof reportCreated>, 201);
   });

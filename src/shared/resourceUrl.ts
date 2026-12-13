@@ -43,6 +43,11 @@ const onHost = (host: string, names: readonly string[]) =>
 /** Whether a (lowercased, punycode) hostname is a link shortener, itself or a subdomain of one. */
 export const isUrlShortenerHost = (host: string): boolean => onHost(host, URL_SHORTENER_HOSTS);
 
+/** `maps.app.goo.gl`, or `goo.gl/maps/<something>`: the two Google Maps short forms. */
+function isMapsShortLink(host: string, path: string): boolean {
+  return host === "maps.app.goo.gl" || (host === "goo.gl" && /^\/maps\/[^/]/.test(path));
+}
+
 /**
  * A public-looking DNS name: at least two labels, no trailing dot, not an IP literal (`URL` turns
  * `2130706433` and `0x7f.1` into dotted IPv4, so a numeric last label catches those too) and not a
@@ -56,7 +61,7 @@ function isPublicHost(host: string): boolean {
   return !onHost(host, NON_PUBLIC_SUFFIXES);
 }
 
-export type ResourceUrlProblem = "invalid" | "shortener";
+export type ResourceUrlProblem = "invalid" | "shortener" | "http";
 
 type Checked = { url: URL; problem: null } | { url: null; problem: ResourceUrlProblem };
 
@@ -71,12 +76,13 @@ function check(raw: string): Checked {
   } catch {
     return bad("invalid");
   }
+  if (url.protocol === "http:") return bad("http");
   if (url.protocol !== "https:") return bad("invalid");
   if (url.username !== "" || url.password !== "" || url.port !== "") return bad("invalid");
   // `hostname` is already punycode for an international name, so a look-alike Unicode host shows as xn--.
   const host = url.hostname.toLowerCase();
   if (!isPublicHost(host)) return bad("invalid");
-  if (isUrlShortenerHost(host)) return bad("shortener");
+  if (isUrlShortenerHost(host) && !isMapsShortLink(host, url.pathname)) return bad("shortener");
   return { url, problem: null };
 }
 
@@ -91,34 +97,32 @@ export const resourceUrlProblem = (raw: string): ResourceUrlProblem | null => ch
 
 export const isShareableResourceUrl = (raw: string): boolean => check(raw).url !== null;
 
-// Existing records keep the older general HTTPS rule; this narrower rule applies only to new course
-// material shares, matching the current product choice of Drive and Docs without making old history
-// disappear or requiring a Google integration.
-/**
- * The only hosts a new link may point at: Google Drive and Google Docs, matched exactly. A subdomain
- * (`evil.drive.google.com`), a look-alike (`drive.google.com.evil.com`, `drive-google.com`, a Unicode
- * host shown as `xn--`) and any other site are refused. Checked by format only: UniLink never calls
- * Google, so it cannot tell whether the file behind the link is shared with the recipient.
- *
- * ceiling: Drive and Docs only, so a link is always a document students already use for notes.
- * Revisit if students ask for another storage service; widening it is one entry here.
- */
-export const GOOGLE_DRIVE_HOSTS: readonly string[] = ["drive.google.com", "docs.google.com"];
+const FACEBOOK_HOSTS: readonly string[] = ["facebook.com", "fb.com", "fb.watch", "fb.me", "m.me"];
 
-export type DriveUrlProblem = ResourceUrlProblem | "not_drive";
+/** `google.com`, `google.com.bd`, `google.co.uk`, `google.de`: a Google country domain, optional `www.`. */
+const GOOGLE_HOST = /^(?:www\.)?google\.(?:com?\.[a-z]{2}|[a-z]{2,3})$/;
+const GOOGLE_MAPS_HOST = /^maps\.google\.(?:com?\.[a-z]{2}|[a-z]{2,3})$/;
 
 /**
- * Why a link may not be sent as a Drive or Docs link, or null when it may. It must first pass the
- * general rule above (https, no credentials or port, public host, no shortener), then sit on exactly
- * one of `GOOGLE_DRIVE_HOSTS` with a path past `/`.
+ * Whether a link goes to Facebook or Google Maps, matched on whole labels. Such links carry long
+ * numeric ids and coordinates, so the card and student-ID checks leave them alone.
  */
-export function driveUrlProblem(raw: string): DriveUrlProblem | null {
-  const checked = check(raw);
-  if (checked.url === null) return checked.problem;
-  const host = checked.url.hostname.toLowerCase();
-  if (!GOOGLE_DRIVE_HOSTS.includes(host)) return "not_drive";
-  if (checked.url.pathname === "/" || checked.url.pathname === "") return "invalid";
-  return null;
+export function isTrustedLink(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  if (onHost(host, FACEBOOK_HOSTS)) return true;
+  if (isMapsShortLink(host, url.pathname)) return true;
+  if (GOOGLE_MAPS_HOST.test(host)) return true;
+  return GOOGLE_HOST.test(host) && /^\/maps(?:[/?#]|$)/.test(url.pathname);
 }
 
-export const isDriveUrl = (raw: string): boolean => driveUrlProblem(raw) === null;
+/** What to tell a person whose link was refused. */
+export function linkProblemMessage(problem: ResourceUrlProblem): string {
+  switch (problem) {
+    case "shortener":
+      return "Link shorteners aren't allowed. Paste the full link instead";
+    case "http":
+      return "Use the https link. Plain http links aren't allowed";
+    case "invalid":
+      return "Use a full https link to a public website";
+  }
+}

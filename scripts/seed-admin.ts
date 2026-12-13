@@ -11,7 +11,6 @@
 //                          never match a real student ID, suffix "000" and admission year 0.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH } from "../src/shared/schemas/auth.ts";
@@ -19,7 +18,6 @@ import { parseStudentId } from "../src/shared/studentId.ts";
 import { hashPassword } from "../src/server/password.ts";
 
 const sqlString = (value: string) => `'${value.replaceAll("'", "''")}'`;
-const require = createRequire(import.meta.url);
 
 export type AdminSeed = { username: string; password: string; studentId?: string };
 
@@ -81,13 +79,9 @@ if (import.meta.main) {
   try {
     const file = join(dir, "seed-admin.sql");
     writeFileSync(file, statements.join("\n"));
-    // Resolve Wrangler's JavaScript CLI and launch it with Node, which works on Windows where
-    // execFileSync("wrangler", ...) cannot directly execute the .cmd/POSIX shims in node_modules/.bin.
-    execFileSync(
-      process.execPath,
-      [require.resolve("wrangler"), "d1", "execute", "DB", ...target, `--file=${file}`],
-      { stdio: "inherit" },
-    );
+    execFileSync("wrangler", ["d1", "execute", "DB", ...target, `--file=${file}`], {
+      stdio: "inherit",
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

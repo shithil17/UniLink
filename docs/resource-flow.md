@@ -1,10 +1,8 @@
 # Resource sharing flow (sequence diagrams)
 
-Covers material requests and what is sent to them (a Google Drive or Docs link, or uploaded files), and direct shares from one student to others. Code: `src/server/features/resources/` (`routes.ts` for requests, `files.ts` for uploads and downloads, `shares.ts` for direct shares, `access.ts`, `announce.ts`, `postTypes.ts`, `view.ts`), `src/server/repos/resources.ts`, `resourceFiles.ts`, `resourceShares.ts`, `src/server/adapters/fileStore.ts`, `src/server/cron.ts`, `src/shared/resourceUrl.ts`, `src/shared/resourceFiles.ts`.
+Covers material requests and what is sent to them (a link, or uploaded files), and direct shares from one student to others. Code: `src/server/features/resources/` (`routes.ts` for requests, `files.ts` for uploads and downloads, `shares.ts` for direct shares, `access.ts`, `announce.ts`, `postTypes.ts`, `view.ts`), `src/server/repos/resources.ts`, `resourceFiles.ts`, `resourceShares.ts`, `src/server/adapters/fileStore.ts`, `src/server/cron.ts`, `src/shared/resourceUrl.ts`, `src/shared/resourceFiles.ts`.
 
-A request, a response to it and a direct share are user-written posts, so each goes through `submitPost()` and `screen()` (see [`screening-flow.md`](screening-flow.md)); only the text (notes) is screened, never file bytes. A **new link** must be a Google Drive or Docs link: `driveUrlProblem()` in `resourceUrl.ts` (used by the forms and again by the server) first applies the general rule (a full `https` link with no credentials or port, a public host, no shortener), then requires the host to be exactly `drive.google.com` or `docs.google.com`. Subdomains, look-alikes (`drive.google.com.evil.org`, `drive-google.com`, punycode hosts) and every other site are refused. UniLink never calls Google, so it cannot check that the file behind a link is actually shared; the form says so. Links sent before this rule (any public https site) are still shown to their requester.
-
-**Changed behaviour (2026-12):** a response to a request used to accept any public https link (YouTube, transfer.it, and so on). New responses now accept a Drive or Docs link, or files. Existing links keep working.
+A request, a response to it and a direct share are user-written posts, so each goes through `submitPost()` and `screen()` (see [`screening-flow.md`](screening-flow.md)); only the text (notes) is screened, never file bytes. A note that passes the rules is published at once. It is held only when 3 different users report it (see Review on report below), until a mod approves or removes it. The URL itself is checked by one shared rule (`resourceUrl.ts`, used by the form and again by the server): a full `https` link to a public website, with link shorteners and private or numeric hosts refused.
 
 ## Request, notification and link
 
@@ -20,14 +18,9 @@ sequenceDiagram
   Req->>API: Post a request (course, faculty or both, note, expiry)
   API->>API: Rate limit, expiry range, open-request cap, new-account wait
   API->>Scr: Screen the note
-  Scr-->>API: published, pending_review or rejected
+  Scr-->>API: published or rejected (the rules decide alone)
   alt published
     API->>Inbox: Fan-out to students whose attempt matches every field set
-    Inbox-->>Help: Notification with the request id only
-  else pending_review
-    API-->>Req: Waiting for a moderator (only the requester sees it)
-    Mod->>API: Approve the held request
-    API->>Inbox: Fan-out, now
     Inbox-->>Help: Notification with the request id only
   else rejected
     API-->>Req: Category message, nothing is sent
@@ -44,20 +37,22 @@ sequenceDiagram
   Help->>API: Send a link (a safe https link) and an optional note
   API->>API: Rate limit, own request, still open, per-user and per-request caps, new-account wait
   API->>Scr: Screen the note
-  Scr-->>API: published, pending_review or rejected
+  Scr-->>API: published or rejected
   alt published
     API->>Inbox: Tell the requester a link arrived
     Inbox-->>Req: Notification, opens My requests
-  else pending_review
-    API-->>Help: Waiting for a moderator
-    Mod->>API: Approve the held link
-    API->>Inbox: Tell the requester
+  else rejected
+    API-->>Help: Category message, nothing is sent
   end
   Req->>API: My requests
   API-->>Req: Link, sender username and same-faculty line (only here)
 ```
 
 Who is told: every student whose attempts match **every field the request sets** (the course, the faculty member, or both on the same attempt), once each, excluding the requester and banned users, up to `limits.resourceFanoutMax`. The requester is never told who or how many. Help others works the other way round: it lists open requests when the helper looks, so a course recorded after the request was posted still shows it. Notifications are not sent again.
+
+## Review on report
+
+A request or link that was published stays up until 3 different users have open reports on it. Then it moves to `pending_review` (an audit row by `system`, a `post_hidden` notice to its author) and is hidden from everyone except its author and mods. A mod approving it republishes it and resolves its open reports; removing it soft-deletes it and closes the reports. See [`screening-flow.md`](screening-flow.md).
 
 ## Accept, turn down, report
 
@@ -113,7 +108,7 @@ sequenceDiagram
 - **Expiry.** The requester picks it (1, 3, 7, 14 or 30 days; the server accepts 1 hour to 60 days). A request past its expiry is shown as expired and takes no links straight away, before the cron removes it. It also drops out of Help others and stops being visible to everyone but its requester.
 - **After accepting.** A fulfilled request and its links stay for 90 days (shown as "3 months" in the screens), so the requester can save what they need. Then the cron deletes them.
 - **Schedule.** The cron trigger is `0 21 * * *` in UTC, which is 03:00 in Asia/Dhaka. Hard deletion happens only here; mods only soft-delete.
-- **Held and rejected requests** that pass their expiry are deleted too: the first job removes every unfulfilled request past its expiry, whatever its screening status.
+- **Hidden (after reports) and rejected requests** that pass their expiry are deleted too: the first job removes every unfulfilled request past its expiry, whatever its screening status.
 
 ## Files: upload, delivery and download
 
@@ -195,9 +190,9 @@ sequenceDiagram
 Local dev and tests need nothing: Wrangler simulates the bucket from the top-level `r2_buckets` entry. For each deployed environment, once:
 
 1. Enable R2 on the Cloudflare account (dashboard, R2) and turn on a usage-based billing notification. R2 bills past its free tier; the byte caps in `limits.ts` (`resourceFiles.bytesPerUserPerDay`, `resourceFiles.bytesPerDay`) are the spending limit.
-2. Create the private buckets: `vp run r2:create:staging` and `vp run r2:create:prod` (`unilink-resource-files-staging` and `unilink-resource-files-prod`). Leave public access, the `r2.dev` URL and custom domains off.
-3. Add the backstop lifecycle rule, which deletes any object older than 15 days even if the cron never ran: `vp run r2:lifecycle:staging` and `vp run r2:lifecycle:prod`.
-4. Apply migration `0021_resource_file_sharing.sql` with the usual migration process before deploying the code that uses it.
+2. Create the private buckets: `vp run r2:resources:create:staging` and `vp run r2:resources:create:prod` (`unilink-resource-files-staging` and `unilink-resource-files-prod`). Leave public access, the `r2.dev` URL and custom domains off.
+3. Add the backstop lifecycle rule, which deletes any object older than 15 days even if the cron never ran: `vp run r2:resources:lifecycle:staging` and `vp run r2:resources:lifecycle:prod`.
+4. Apply migration `0025_resource_file_sharing.sql` with the usual migration process before deploying the code that uses it.
 
 No secrets are needed. `wrangler.jsonc` names the bucket per environment, and `worker-configuration.d.ts` is regenerated with `vp run cf:types`.
 

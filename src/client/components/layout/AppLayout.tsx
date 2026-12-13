@@ -10,6 +10,8 @@ import {
   HandHelpingIcon,
   HouseIcon,
   InboxIcon,
+  MessagesSquareIcon,
+  PackageSearchIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   SettingsIcon,
@@ -42,6 +44,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { useDockHidden } from "@/lib/useDockHidden";
 import { badgeLabel } from "@/lib/inbox";
+import { hasUnreadChat, readsOwnRoom, useDocumentVisible, useLastRead } from "@/lib/chatUnread";
 import { AuthAside } from "@/components/auth/AuthForm";
 import { Logo } from "@/components/layout/Logo";
 import { activeTab, barPillIndex, isSplitAuthPath, mainTabs, type MainTab } from "@/lib/nav";
@@ -53,6 +56,8 @@ const tabIcons: Record<MainTab["to"], LucideIcon> = {
   "/cgpa": CalculatorIcon,
   "/resources": HandHelpingIcon,
   "/rides": CarIcon,
+  "/chat": MessagesSquareIcon,
+  "/lostfound": PackageSearchIcon,
   "/routine": CalendarDaysIcon,
   "/inbox": InboxIcon,
   "/mod": ShieldCheckIcon,
@@ -161,7 +166,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const me = useQuery(meQuery);
   // Only ask for the count once signed in; a failed poll just hides the badge.
-  const unread = useQuery({ ...unreadCountQuery, enabled: me.data != null }).data?.count ?? 0;
+  const unreadData = useQuery({ ...unreadCountQuery, enabled: me.data != null }).data;
+  const unread = unreadData?.count ?? 0;
+  const lastChatRead = useLastRead(me.data?.username);
+  const pageVisible = useDocumentVisible();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const search = useRouterState({ select: (s) => s.location.search });
 
@@ -171,6 +179,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const moreTabs = tabs.filter((t) => !t.inBar);
   const barSlots = tabs.length - moreTabs.length + (moreTabs.length > 0 ? 1 : 0);
   const hasTabs = tabs.length > 0;
+  // The chat fills the screen: no wordmark header and no phone tab bar, and the page never scrolls.
+  const chatScreen = hasTabs && pathname === "/chat";
+  // The dot says a message from someone else is waiting in the person's own room. It clears at once
+  // on opening the chat, without waiting for the poll: the room being open and shown is enough.
+  // `?program` is another room for a mod or admin (their picker), so it does not count as reading
+  // their own; a student always gets their own room, whatever the URL says.
+  const readingOwnRoom =
+    chatScreen && pageVisible && readsOwnRoom(me.data, (search as { program?: string }).program);
+  const chatDot = !readingOwnRoom && hasUnreadChat(unreadData?.chatLatestId, lastChatRead);
   const username = me.data?.username ?? "";
   // Signed out, log in and sign up go edge to edge from `lg`: `AuthAside` is the left column and
   // carries the wordmark. It sits outside `ScreenSwap` so it stays mounted between the two screens.
@@ -180,7 +197,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const wideCourses = pathname === "/courses" && (search as { view?: string }).view === "sequence";
 
   return (
-    <div className="min-h-dvh bg-app text-body md:flex">
+    <div
+      className={`bg-app text-body md:flex ${chatScreen ? "h-(--chat-h,100dvh) overflow-hidden" : "min-h-dvh"}`}
+    >
       {hasTabs ? (
         <aside
           ref={railRef}
@@ -213,7 +232,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   "--n": barSlots,
                 } as CSSProperties
               }
-              className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 grid h-[68px] grid-flow-col auto-cols-fr dock-autohide rounded-full bg-surface p-1.5 shadow-float md:static md:flex md:h-auto md:flex-col md:gap-1.5 md:rounded-none md:bg-transparent md:p-0 md:shadow-none"
+              className={`fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 grid h-[68px] grid-flow-col auto-cols-fr dock-autohide rounded-full bg-surface p-1.5 shadow-float md:static md:flex md:h-auto md:flex-col md:gap-1.5 md:rounded-none md:bg-transparent md:p-0 md:shadow-none ${chatScreen ? "max-md:hidden" : ""}`}
             >
               {/* The pill sits behind the links (they are `relative`, so they paint over it). */}
               <span
@@ -225,6 +244,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               {tabs.map(({ to, label, inBar }) => {
                 const Icon = tabIcons[to];
                 const showBadge = to === "/inbox" && unread > 0;
+                const showDot = to === "/chat" && chatDot;
                 return (
                   <Link
                     key={to}
@@ -236,7 +256,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     <span className={!railPinnedOpen && !railPeekOpen ? "md:sr-only" : ""}>
                       {label}
                       {showBadge ? <span className="sr-only">, {unread} unread</span> : null}
+                      {showDot ? <span className="sr-only">, new messages</span> : null}
                     </span>
+                    {showDot ? <NewDot className="top-[11px] left-[30px] max-md:hidden" /> : null}
                     {showBadge ? (
                       <span
                         aria-hidden="true"
@@ -248,7 +270,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   </Link>
                 );
               })}
-              {moreTabs.length > 0 ? <MoreMenu tabs={moreTabs} current={current} /> : null}
+              {moreTabs.length > 0 ? (
+                <MoreMenu tabs={moreTabs} current={current} chatDot={chatDot} />
+              ) : null}
             </nav>
             {/* Username only, never the student ID (the client never receives it). */}
             <div
@@ -290,7 +314,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </aside>
       ) : null}
       {splitAuth ? <AuthAside /> : null}
-      <div className={`min-w-0 flex-1 ${splitAuth ? "lg:flex lg:min-h-dvh lg:flex-col" : ""}`}>
+      <div
+        className={`min-w-0 flex-1 ${splitAuth ? "lg:flex lg:min-h-dvh lg:flex-col" : ""} ${chatScreen ? "flex h-full min-h-0 flex-col" : ""}`}
+      >
         {/*
          * The wordmark header. With tabs it shows on phones only (the rail carries it from `md`);
          * signed out it sits over the 420px auth column (plus the 16px insets).
@@ -298,7 +324,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <header
           className={
             hasTabs
-              ? "px-4 pt-[calc(1rem+env(safe-area-inset-top))] md:hidden"
+              ? `px-4 pt-[calc(1rem+env(safe-area-inset-top))] md:hidden ${chatScreen ? "hidden" : ""}`
               : `mx-auto max-w-[calc(420px+2rem)] px-4 pt-[calc(1.75rem+env(safe-area-inset-top))] ${wideAuth ? "md:max-w-[calc(640px+2rem)]" : ""} ${splitAuth ? "lg:hidden" : ""}`
           }
         >
@@ -315,13 +341,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
          * inset. The column is 1240px wide with the rail, so the main part is 1240 minus the 240px rail.
          */}
         <main
-          className={`mx-auto w-full ${wideCourses || pathname.startsWith("/rides") ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
-            hasTabs
-              ? "pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-9 md:pb-12"
-              : "pt-6 pb-12"
-          } ${splitAuth ? "lg:flex lg:max-w-none lg:flex-1 lg:items-center lg:justify-center lg:p-12" : ""}`}
+          className={
+            chatScreen
+              ? "min-h-0 w-full flex-1"
+              : `mx-auto w-full ${wideCourses || pathname.startsWith("/rides") ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
+                  hasTabs
+                    ? "pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-9 md:pb-12"
+                    : "pt-6 pb-12"
+                } ${splitAuth ? "lg:flex lg:max-w-none lg:flex-1 lg:items-center lg:justify-center lg:p-12" : ""}`
+          }
         >
-          <ScreenSwap pathname={pathname} fill={splitAuth}>
+          <ScreenSwap pathname={pathname} fill={splitAuth} full={chatScreen}>
             {children}
           </ScreenSwap>
         </main>
@@ -341,7 +371,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
  * those screens is open, so the bar always shows where you are. Hidden from `md`, where the rail
  * lists every tab.
  */
-function MoreMenu({ tabs, current }: { tabs: MainTab[]; current: MainTab | undefined }) {
+function MoreMenu({
+  tabs,
+  current,
+  chatDot,
+}: {
+  tabs: MainTab[];
+  current: MainTab | undefined;
+  chatDot: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const inMore = current !== undefined && tabs.includes(current);
   return (
@@ -359,7 +397,9 @@ function MoreMenu({ tabs, current }: { tabs: MainTab[]; current: MainTab | undef
         <span>
           More
           {inMore ? <span className="sr-only">, {current.label} open</span> : null}
+          {chatDot ? <span className="sr-only">, new messages</span> : null}
         </span>
+        {chatDot ? <NewDot className="top-2 left-[calc(50%+7px)]" /> : null}
       </SheetTrigger>
       <SheetContent side="bottom" className="data-[side=bottom]:gap-0">
         <SheetHeader>
@@ -392,6 +432,12 @@ function MoreMenu({ tabs, current }: { tabs: MainTab[]; current: MainTab | undef
                         <span className="text-[13px] leading-[1.3] text-soft">{tab.hint}</span>
                       ) : null}
                     </span>
+                    {tab.to === "/chat" && chatDot ? (
+                      <>
+                        <NewDot className="static size-2.5 shrink-0" />
+                        <span className="sr-only">New messages</span>
+                      </>
+                    ) : null}
                     {isCurrent ? (
                       <CheckIcon aria-hidden="true" className="size-5 shrink-0 text-brand-ink" />
                     ) : null}
@@ -418,16 +464,37 @@ function MoreMenu({ tabs, current }: { tabs: MainTab[]; current: MainTab | undef
 function ScreenSwap({
   pathname,
   fill,
+  full,
   children,
 }: {
   pathname: string;
   /** Span the width of a flex `main`, so a centred column keeps its size. */
   fill: boolean;
+  /** Take the whole height of `main` (the chat screen). */
+  full: boolean;
   children: ReactNode;
 }) {
   return (
-    <div key={pathname.split("/")[1] ?? ""} className={`screen-swap ${fill ? "lg:w-full" : ""}`}>
+    <div
+      key={pathname.split("/")[1] ?? ""}
+      className={`screen-swap ${fill ? "lg:w-full" : ""} ${full ? "h-full" : ""}`}
+    >
       {children}
     </div>
+  );
+}
+
+/**
+ * The unread dot: 10px of `brand` set off from what it sits on with a ring in the surface colour.
+ * Decorative: the words ("new messages") are in screen-reader text beside it. It is absolutely
+ * placed over an icon, so it never moves anything.
+ */
+function NewDot({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="chat-dot"
+      className={`pointer-events-none absolute size-2.5 rounded-full bg-brand ring-2 ring-surface ${className}`}
+    />
   );
 }

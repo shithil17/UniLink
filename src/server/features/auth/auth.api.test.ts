@@ -86,6 +86,7 @@ describe("POST /api/auth/signup", () => {
       username: "alice_1",
       role: "student",
       admissionYear: Number(YY),
+      programCode: "42",
       mustChangePassword: false,
     });
     const row = await env.DB.prepare("SELECT username, student_key FROM users").first<{
@@ -377,6 +378,7 @@ describe("GET /api/auth/me", () => {
     expect(Object.keys(JSON.parse(text)).sort()).toEqual([
       "admissionYear",
       "mustChangePassword",
+      "programCode",
       "role",
       "username",
     ]);

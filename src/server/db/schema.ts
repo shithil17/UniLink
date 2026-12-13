@@ -10,7 +10,12 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { PrereqRule } from "../../shared/prereq";
+import { CHAT_REACTION_KEYS } from "../../shared/schemas/chat";
+import { lostFoundCategory, lostFoundState, lostFoundType } from "../../shared/schemas/lostFound";
 import { moderationColumns, moderationConstraints } from "./moderationColumns";
+
+/** Zod lists enum values as a plain array; Drizzle's `enum` option wants a non-empty tuple. */
+const values = <T extends string>(options: T[]) => options as [T, ...T[]];
 
 // Key/value facts about the database itself (schema version and similar).
 export const appMeta = sqliteTable("app_meta", {
@@ -447,7 +452,7 @@ export const resourceSubmissions = sqliteTable(
     kind: text("kind", { enum: ["link", "file"] })
       .notNull()
       .default("link"),
-    // A safe https URL by the rule in src/shared/resourceUrl.ts (new links: Google Drive or Docs only).
+    // A safe https URL by the rule in src/shared/resourceUrl.ts.
     url: text("url"),
     note: text("note"),
     ...moderationColumns,
@@ -470,6 +475,167 @@ export const resourceSubmissions = sqliteTable(
     index("resource_submissions_author_idx").on(t.authorId, t.requestId),
   ],
 );
+// One row per stored photo of any post type. `target_type` is the audit/moderation type key (e.g.
+// `lost_found`), `target_id` the post's id; there is no foreign key because each type has its own table.
+// `position` 0 is the cover. Rows are deleted by the type's cron job, after the R2 objects.
+export const postPhotos = sqliteTable(
+  "post_photos",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    targetType: text("target_type").notNull(),
+    targetId: integer("target_id").notNull(),
+    // The R2 object key: `<target_type>/<upload id>/<random>.webp`. A key never gets new content.
+    key: text("key").notNull().unique(),
+    position: integer("position").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    bytes: integer("bytes").notNull(),
+  },
+  (t) => [
+    index("post_photos_target_idx").on(t.targetType, t.targetId),
+    check("post_photos_position_check", sql`${t.position} >= 0`),
+  ],
+);
+
+// Lost and found posts. `status` (from `moderationColumns`) is the screening result; `state` is the item:
+// open or resolved. `date` is the Asia/Dhaka calendar day ("YYYY-MM-DD"); instants are UTC epoch ms.
+// Contacts are only ever read by the contact endpoint, and `verification_detail` (found posts only) only
+// by its poster: no feed or detail query selects either. The cron job in src/server/cron.ts hard-deletes
+// a post 14 days after it expires or is resolved, and an author-deleted one after the purge window.
+export const lostFoundPosts = sqliteTable(
+  "lost_found_posts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    authorId: integer("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type", { enum: values(lostFoundType.options) }).notNull(),
+    title: text("title").notNull(),
+    category: text("category", { enum: values(lostFoundCategory.options) }).notNull(),
+    description: text("description").notNull(),
+    place: text("place").notNull(),
+    date: text("date").notNull(),
+    phone: text("phone"),
+    whatsapp: text("whatsapp"),
+    messenger: text("messenger"),
+    verificationDetail: text("verification_detail"),
+    state: text("state", { enum: values(lostFoundState.options) })
+      .notNull()
+      .default("open"),
+    resolvedAt: integer("resolved_at"),
+    expiresAt: integer("expires_at").notNull(),
+    renewals: integer("renewals").notNull().default(0),
+    /** When the possible-match notices went out (found posts), so they go out once. */
+    announcedAt: integer("announced_at"),
+    ...moderationColumns,
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    deletedAt: integer("deleted_at"),
+    deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    ...moderationConstraints("lost_found_posts", t),
+    check("lost_found_posts_type_check", sql`${t.type} in ('lost', 'found')`),
+    check(
+      "lost_found_posts_category_check",
+      sql`${t.category} in ('id_or_card', 'wallet', 'phone', 'laptop_or_charger', 'bag', 'keys', 'books_or_notes', 'other')`,
+    ),
+    check("lost_found_posts_state_check", sql`${t.state} in ('open', 'resolved')`),
+    check(
+      "lost_found_posts_date_check",
+      sql`${t.date} glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`,
+    ),
+    check(
+      "lost_found_posts_verification_check",
+      sql`${t.verificationDetail} is null or ${t.type} = 'found'`,
+    ),
+    check(
+      "lost_found_posts_contact_check",
+      sql`${t.phone} is not null or ${t.whatsapp} is not null or ${t.messenger} is not null`,
+    ),
+    // ceiling: matches limits.lostFound.expiry.maxRenewals (one renewal). Change both together.
+    check("lost_found_posts_renewals_check", sql`${t.renewals} between 0 and 1`),
+    check(
+      "lost_found_posts_resolved_check",
+      sql`(${t.state} = 'resolved') = (${t.resolvedAt} is not null)`,
+    ),
+    // The feed: open posts that have not expired, optionally one category.
+    index("lost_found_posts_open_idx").on(t.state, t.expiresAt),
+    index("lost_found_posts_category_idx").on(t.category, t.state, t.expiresAt),
+    index("lost_found_posts_author_idx").on(t.authorId, t.id),
+    // The cleanup job: resolved posts by resolution time; expired ones use the expiry index.
+    index("lost_found_posts_resolved_idx").on(t.resolvedAt),
+    index("lost_found_posts_deleted_idx").on(t.deletedAt),
+  ],
+);
+
+// Program chat: one room per program code. A message lives 24 hours (reads filter on age, the nightly
+// job deletes the rows). `status` (from `moderationColumns`) is the screening result; only published
+// messages are shown, held and refused ones live in the mod queue. The id is AUTOINCREMENT on purpose:
+// an id is never reused after a purge, which the unread marker and reports depend on.
+export const chatMessages = sqliteTable(
+  "chat_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    authorId: integer("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES.
+    programCode: text("program_code").notNull(),
+    body: text("body").notNull(),
+    // The replied-to message. Deliberately no foreign key: the original may be purged before the reply,
+    // and the quote then reads "Message unavailable".
+    replyToId: integer("reply_to_id"),
+    // Made by the client, unique per author, so a retry after a dropped connection cannot post twice.
+    clientId: text("client_id").notNull(),
+    ...moderationColumns,
+    createdAt: integer("created_at").notNull(),
+    deletedAt: integer("deleted_at"),
+    deletedBy: integer("deleted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    ...moderationConstraints("chat_messages", t),
+    uniqueIndex("chat_messages_client_idx").on(t.authorId, t.clientId),
+    // The room: newest first by id, which rises with the time.
+    index("chat_messages_room_idx").on(t.programCode, t.id),
+    // The nightly purge.
+    index("chat_messages_created_idx").on(t.createdAt),
+  ],
+);
+
+// One reaction per user per message. The stable key is stored, not the emoji.
+export const chatReactions = sqliteTable(
+  "chat_reactions",
+  {
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reaction: text("reaction", { enum: CHAT_REACTION_KEYS }).notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId] }),
+    check(
+      "chat_reactions_reaction_check",
+      sql`${t.reaction} in (${sql.raw(CHAT_REACTION_KEYS.map((k) => `'${k}'`).join(", "))})`,
+    ),
+  ],
+);
+
+// One row per muted user. A mute covers chat in every room and nothing else.
+export const chatMutes = sqliteTable("chat_mutes", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  mutedBy: integer("muted_by").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
+  mutedAt: integer("muted_at").notNull(),
+  // Null means indefinite.
+  expiresAt: integer("expires_at"),
+});
 
 // A direct share is the second path: one student starts an exchange without needing an open request.
 // The parent row records the content and moderation state; child recipient rows hold each student's
@@ -487,7 +653,7 @@ export const resourceShares = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: ["link", "file"] }).notNull(),
-    // A Google Drive or Docs link for a link share; null for a file share.
+    // A link for a link share; null for a file share.
     url: text("url"),
     note: text("note"),
     ...moderationColumns,

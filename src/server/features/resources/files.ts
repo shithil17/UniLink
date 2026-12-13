@@ -101,8 +101,7 @@ export const fileRoutes = new Hono<AppEnv>()
       return c.json(
         {
           error: "upload_quota",
-          message:
-            "You've uploaded as much as you can today. Try again tomorrow, or share a Drive link.",
+          message: "You've uploaded as much as you can today. Try again tomorrow, or share a link.",
         },
         429,
       );
@@ -120,7 +119,7 @@ export const fileRoutes = new Hono<AppEnv>()
       return c.json(
         {
           error: "upload_quota",
-          message: "File uploads are paused for today. Share a Drive link instead.",
+          message: "File uploads are paused for today. Share a link instead.",
         },
         429,
       );

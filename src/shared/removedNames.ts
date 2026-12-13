@@ -5,6 +5,8 @@ const REMOVED_NAME = {
   resource_request: "request",
   resource_submission: "link",
   resource_share: "share",
+  lost_found: "post",
+  chat_message: "message",
 } as const;
 
 export type RemovedName = (typeof REMOVED_NAME)[keyof typeof REMOVED_NAME];

@@ -399,7 +399,7 @@ describe("files sent to a request", () => {
       (await call("POST", `/api/resources/submissions/${submission.id}/reject`, requester)).status,
     ).toBe(200);
     const key = (await fileRow(fileId))!.object_key;
-    await runCronJobs(db(), Date.now() + 1000, cronJobs, { files: store() });
+    await runCronJobs(db(), Date.now() + 1000, cronJobs, env, { files: store() });
     expect(await env.RESOURCE_FILES.head(key)).toBeNull();
     expect((await fileRow(fileId))?.status).toBe("purged");
     expect((await call("GET", `/api/resources/files/${fileId}`, requester)).status).toBe(404);
@@ -411,7 +411,7 @@ describe("files sent to a request", () => {
     await env.DB.prepare("UPDATE resource_requests SET expires_at = 1 WHERE id = ?")
       .bind(request.id)
       .run();
-    await runCronJobs(db(), Date.now(), cronJobs, { files: store() });
+    await runCronJobs(db(), Date.now(), cronJobs, env, { files: store() });
     expect(await env.RESOURCE_FILES.head(key)).toBeNull();
     expect(await fileRow(fileId)).toBeNull();
   });
@@ -427,11 +427,17 @@ describe("files sent to a request", () => {
     });
     expect((await call("GET", `/api/resources/files/${fileId}`, requester)).status).toBe(404);
     const key = (await fileRow(fileId))!.object_key;
-    await runCronJobs(db(), Date.now(), cronJobs, { files: store() });
+    await runCronJobs(db(), Date.now(), cronJobs, env, { files: store() });
     expect(await env.RESOURCE_FILES.head(key)).not.toBeNull();
-    await runCronJobs(db(), Date.now() + limits.resourceFiles.removedGraceMs + 1000, cronJobs, {
-      files: store(),
-    });
+    await runCronJobs(
+      db(),
+      Date.now() + limits.resourceFiles.removedGraceMs + 1000,
+      cronJobs,
+      env,
+      {
+        files: store(),
+      },
+    );
     expect(await env.RESOURCE_FILES.head(key)).toBeNull();
   });
 });
@@ -506,13 +512,13 @@ describe("direct shares", () => {
       clientKey: crypto.randomUUID(),
     });
     expect(empty.status).toBe(400);
-    const notDrive = await call(
+    const shortener = await call(
       "POST",
       "/api/resources/shares",
       sender,
-      shareBody([a.username], { kind: "link", url: "https://example.org/x" }),
+      shareBody([a.username], { kind: "link", url: "https://bit.ly/abc123" }),
     );
-    expect(notDrive.status).toBe(400);
+    expect(shortener.status).toBe(400);
     expect(await inbox(a.id)).toEqual([]);
   });
 
@@ -559,9 +565,15 @@ describe("direct shares", () => {
     // B still needs it: still downloadable, and the sender has not been told yet.
     expect((await call("GET", `/api/resources/files/${fileId}`, b)).status).toBe(200);
     expect((await inbox(sender.id)).filter((n) => n.type === "resource_received")).toHaveLength(0);
-    await runCronJobs(db(), Date.now() + limits.resourceFiles.receivedGraceMs + 1000, cronJobs, {
-      files: store(),
-    });
+    await runCronJobs(
+      db(),
+      Date.now() + limits.resourceFiles.receivedGraceMs + 1000,
+      cronJobs,
+      env,
+      {
+        files: store(),
+      },
+    );
     expect((await fileRow(fileId))?.status).toBe("stored");
 
     expect((await call("POST", `/api/resources/shares/${share.id}/received`, b)).status).toBe(200);
@@ -574,9 +586,15 @@ describe("direct shares", () => {
     expect(sent).toMatchObject({ recipientCount: 2, receivedCount: 2 });
 
     const key = (await fileRow(fileId))!.object_key;
-    await runCronJobs(db(), Date.now() + limits.resourceFiles.receivedGraceMs + 1000, cronJobs, {
-      files: store(),
-    });
+    await runCronJobs(
+      db(),
+      Date.now() + limits.resourceFiles.receivedGraceMs + 1000,
+      cronJobs,
+      env,
+      {
+        files: store(),
+      },
+    );
     expect(await env.RESOURCE_FILES.head(key)).toBeNull();
     expect((await call("GET", `/api/resources/files/${fileId}`, a)).status).toBe(410);
     // The history stays, naming the file as expired.
@@ -709,12 +727,12 @@ describe("file purge", () => {
 
     const failing = new MemoryFileStore();
     failing.failing = true;
-    const failed = await runCronJobs(db(), later, cronJobs, { files: failing });
+    const failed = await runCronJobs(db(), later, cronJobs, env, { files: failing });
     expect(failed["resource_files:due"]).toBeUndefined();
     expect((await fileRow(stored))?.status).toBe("stored");
 
     const key = (await fileRow(stored))!.object_key;
-    const ok = await runCronJobs(db(), later, cronJobs, { files: store() });
+    const ok = await runCronJobs(db(), later, cronJobs, env, { files: store() });
     expect(ok["resource_files:due"]).toBe(2);
     expect(await fileRow(pending.id)).toBeNull();
     expect(await fileRow(stored)).toBeNull();
@@ -733,7 +751,7 @@ describe("file purge", () => {
         shareBody([a.username], { kind: "file", fileIds: [fileId] }),
       )
     ).json<ResourceShareView>();
-    await runCronJobs(db(), Date.now() + limits.resourceShares.keepMs + DAY, cronJobs, {
+    await runCronJobs(db(), Date.now() + limits.resourceShares.keepMs + DAY, cronJobs, env, {
       files: store(),
     });
     expect((await call("GET", `/api/resources/shares/${share.id}`, a)).status).toBe(404);

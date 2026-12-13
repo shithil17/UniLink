@@ -6,7 +6,7 @@ import { resourceSharesRepo } from "../../repos/resourceShares";
 
 // All resource events enter the existing inbox through this module and `notify()`. That keeps the
 // inbox as the durable history, push as optional best-effort delivery, and notification payloads too
-// small to leak a Drive URL, file key, or other recipients.
+// small to leak a URL, file key, or other recipients.
 type Opts = { now: number; push?: PushSender | null };
 
 /**

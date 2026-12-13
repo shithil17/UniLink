@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { MyResourceRequest } from "../../../shared/schemas/resources";
 import { MyRequestPanel } from "./MyRequestPanel";
 
-// These tests make sure request history can render either delivery type: a Drive link or private file
+// These tests make sure request history can render either delivery type: a link or private file
 // metadata, including the received state and the action that starts temporary-file cleanup.
 afterEach(cleanup);
 
@@ -122,8 +122,8 @@ describe("MyRequestPanel", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("says a held request is waiting for a moderator", () => {
+  it("says a held request is hidden while a moderator looks", () => {
     render_(request({ status: "pending_review", submissions: [] }));
-    expect(screen.getByText(/Waiting for a moderator/)).toBeTruthy();
+    expect(screen.getByText(/Hidden while a moderator looks at it/)).toBeTruthy();
   });
 });

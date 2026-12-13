@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-query";
 import { z } from "zod";
 import { facultyTitle } from "../../shared/facultySearch";
-import { reportCreated } from "../../shared/schemas/moderation";
 import {
   batchSummary,
   helpableResourceRequestList,
@@ -214,7 +213,7 @@ export function fileRefusal(file: Pick<File, "name" | "size">): string | null {
   }
   if (file.size <= 0) return `${file.name} is empty.`;
   if (file.size > RESOURCE_FILE_MAX_BYTES) {
-    return `${file.name} is over ${RESOURCE_FILE_MAX_MB} MB. Share a Drive link for big files.`;
+    return `${file.name} is over ${RESOURCE_FILE_MAX_MB} MB. Share a link for big files.`;
   }
   return null;
 }
@@ -331,7 +330,7 @@ export function useCreateRequest() {
   });
 }
 
-/** Answers a request with a Drive link or uploaded files. */
+/** Answers a request with a link or uploaded files. */
 export function useSubmitLink(requestId: number) {
   const refresh = useRefreshResources();
   return useMutation({
@@ -352,16 +351,6 @@ export function useDecideLink(decision: "accept" | "reject") {
       apiPost(`/api/resources/submissions/${submissionId}/${decision}`, ok),
     onSuccess: refresh,
     onError: () => void refresh(),
-  });
-}
-
-export function useReport() {
-  return useMutation({
-    mutationFn: (input: {
-      targetType: "resource_request" | "resource_submission" | "resource_share";
-      targetId: number;
-      reason: string;
-    }) => apiPost("/api/reports", reportCreated, input),
   });
 }
 
@@ -530,7 +519,7 @@ export function acceptLinkConfirm(uploader: string, run: () => Promise<unknown>)
 
 /** What the share carries, in a few words. */
 export function shareContentLine(s: Pick<ResourceShareView, "kind" | "url" | "files">): string {
-  if (s.kind === "link") return s.url ? `Drive link · ${linkHost(s.url)}` : "Drive link";
+  if (s.kind === "link") return s.url ? `Link · ${linkHost(s.url)}` : "Link";
   return `${s.files.length} file${s.files.length === 1 ? "" : "s"}`;
 }
 

@@ -44,6 +44,24 @@ import {
   RESOURCE_STUDENT_SEARCH_MIN_LENGTH,
   RESOURCE_UPLOAD_WINDOW_MS,
 } from "../shared/schemas/resources.ts";
+import {
+  LOST_FOUND_DATE_MAX_AGE_DAYS,
+  LOST_FOUND_DESCRIPTION_MAX_LENGTH,
+  LOST_FOUND_KEYWORD_MAX_LENGTH,
+  LOST_FOUND_MAX_RENEWALS,
+  LOST_FOUND_PLACE_MAX_LENGTH,
+  LOST_FOUND_TITLE_MAX_LENGTH,
+  LOST_FOUND_VERIFICATION_MAX_LENGTH,
+} from "../shared/schemas/lostFound.ts";
+import {
+  CHAT_MESSAGE_MAX_LENGTH,
+  CHAT_MESSAGE_TTL_MS,
+  CHAT_PAGE_MAX_SIZE,
+  CHAT_RESYNC_MAX_PAGES,
+  CHAT_MUTE_LENGTHS,
+  CHAT_QUOTE_MAX_LENGTH,
+} from "../shared/schemas/chat.ts";
+import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
 
@@ -138,6 +156,16 @@ export const limits = {
   pushTest: { limit: 10, windowMs: HOUR },
   // ceiling: a student reports a handful of things a day; this stops a loop from flooding the queue. Revisit if mods say honest reporters are blocked.
   reportCreate: { limit: 10, windowMs: HOUR },
+  autoHide: {
+    // ceiling: three students agreeing is a strong signal and one or two angry reporters cannot silence a post alone, while a bad post is gone from the feed before many have seen it. Revisit if mods see many wrongly hidden posts (raise it) or bad posts stay up too long (lower it).
+    reportThreshold: 3,
+    // ceiling: the queue shows a held post's first reports so a mod sees why it was hidden without a long page. Revisit if mods want to read every reason.
+    queueReportsPerPost: 10,
+  },
+  // ceiling: a student opens a handful of posts' contacts a day while looking for a ride, an item or a buy; this stops a scraper collecting every contact. Revisit if honest students are blocked.
+  contactReveal: { limit: 30, windowMs: HOUR },
+  // ceiling: long enough for a mod to see a post's author delete and for a reporter to file a report before the evidence is gone, short enough that deleted rows do not pile up. Revisit if reports arrive later than this.
+  authorDeletePurgeMs: 7 * DAY,
   // ceiling: a phone screen shows about this many rows; more arrive through the cursor. Revisit if mods find the lists short.
   modPage: { defaultSize: 20, maxSize: 50 },
   // ceiling: a reason is one or two sentences in the audit log and the report queue. Defined in shared code for the client forms. Revisit if mods ask for longer notes.
@@ -172,6 +200,70 @@ export const limits = {
   resourceHelpableMax: 50,
   // ceiling: three months: long enough to find the link again after the exam, short enough to keep shared links from piling up. The UI states it. Defined in shared code so the screens can state it. Revisit if students ask for longer.
   resourceFulfilledKeepMs: RESOURCE_FULFILLED_KEEP_MS,
+  // ceiling: a student posts a lost item or a listing with up to 3 photos, so this is a few posts a day. R2 bills the card, so this is part of the spending limit. Revisit if honest students report hitting it.
+  photoUploadPerUser: { limit: 12, windowMs: DAY },
+  // ceiling: the whole cohort's uploads for a day, the other half of the R2 spending limit (at the byte cap this is about 500 MB of new objects a day at most). Over it, posts with photos are refused until the next day. Revisit with real bucket growth.
+  photoUploadGlobal: { limit: 1000, windowMs: DAY },
+  // ceiling: a key never gets new content, so a browser can keep a photo for a year (the longest max-age worth sending). Revisit if a stored photo ever needs replacing in place.
+  photoCacheMaxAgeSeconds: 365 * (DAY / SECOND),
+  // ceiling: R2's batched delete() takes at most 1,000 keys. Fixed by the service, not a tuning knob.
+  r2DeleteBatch: 1000,
+  // ceiling: a multipart create or edit carries at most 3 photos at the byte cap plus a small JSON body, so a larger request is refused from its Content-Length before it is read. Revisit with the photo caps.
+  photoRequestMaxBytes: PHOTOS_MAX * PHOTO_MAX_BYTES + 64 * 1024,
+  // ceiling: one purge run handles at most this many posts, so its keys (3 each) stay under R2's 1,000-key batched delete and its ids (plus the type) under D1's 100 bound parameters. The rest go on the next daily run. Revisit if posts pile up faster than this a day.
+  photoPurgeBatchPosts: 50,
+  /** Lost and found: the field caps, the post lifetime, the cleanup window and the possible-match fan-out. */
+  lostFound: {
+    field: {
+      titleMax: LOST_FOUND_TITLE_MAX_LENGTH,
+      descriptionMax: LOST_FOUND_DESCRIPTION_MAX_LENGTH,
+      placeMax: LOST_FOUND_PLACE_MAX_LENGTH,
+      verificationMax: LOST_FOUND_VERIFICATION_MAX_LENGTH,
+      keywordMax: LOST_FOUND_KEYWORD_MAX_LENGTH,
+    },
+    // ceiling: a lost or found item is claimed or given up within a month; the poster can renew once, so a post lives at most 60 days. The table's renewals check (0 to 1) must match maxRenewals. Revisit if students ask for longer.
+    expiry: { lifetimeMs: 30 * DAY, maxRenewals: LOST_FOUND_MAX_RENEWALS },
+    // ceiling: two weeks after a post expires or is resolved the row and its photos are deleted: long enough to look back at a resolved post, short enough that rows and R2 objects do not pile up. Revisit if students ask to keep them longer.
+    purgeAfterMs: 14 * DAY,
+    // ceiling: a lost item is usually reported the same week it goes missing, so only lost posts from the last two weeks are told about a new found post. Revisit if matches are missed.
+    matchWindowMs: 14 * DAY,
+    // ceiling: one found post notifies at most this many owners of lost posts in its category (one D1 batch, inside one request's subrequest budget). Owners past the cap are not told; the post is still in the feed. Revisit on a paid plan or when a fan-out moves to a queue.
+    matchFanoutMax: 200,
+    // ceiling: a phone list shows about this many rows; more arrive through the cursor. Revisit if the feed feels short.
+    page: { defaultSize: 20, maxSize: 50 },
+    // ceiling: a student posts a lost or found item a few times a day at most; this stops a loop from filling the feed. Revisit if honest students report hitting it.
+    create: { limit: 5, windowMs: DAY },
+    // ceiling: edits, resolves and renewals are a few taps per post; this stops a loop from churning rows and photo uploads. Revisit if students report hitting it.
+    change: { limit: 30, windowMs: HOUR },
+    // ceiling: the date of a post may be at most this many Asia/Dhaka days in the past, so a post cannot claim an item from years ago. Revisit if students report valid older dates refused.
+    dateMaxAgeDays: LOST_FOUND_DATE_MAX_AGE_DAYS,
+  },
+  /** Program chat: message lifetime and size, page sizes and the send rate. */
+  // ceiling: D1 free allows 100,000 row writes a day for the whole app, and a write counts the row plus each index. A message writes its row and 4 indexes (client id, room, age, status) plus the rate-limit upsert, about 6, and the nightly purge deletes the row and its 4 indexes again, about 5 more, so about 11 over its life: roughly 9,000 messages a day at the very most. A reaction is about 3 (row, its key index, rate-limit upsert) plus 2 at the purge. Revisit on a paid plan, or when chat nears half the allowance (about 4,500 messages a day).
+  chat: {
+    // ceiling: a message lasts a day from when it was sent, so a room stays about one day of talk and the table stays small. Reads filter on age; the nightly job deletes the rows, so one can be stored for up to about 48 hours. Defined in shared code because the open chat drops messages as they expire. Revisit if students ask for history.
+    messageTtlMs: CHAT_MESSAGE_TTL_MS,
+    // ceiling: a few sentences; a longer text is a post, not a chat line. Defined in shared code for the composer. Revisit if students hit it.
+    messageMax: CHAT_MESSAGE_MAX_LENGTH,
+    // ceiling: a reply quote is a glance at the original, not a copy of it. Revisit if quotes feel cut too short.
+    quoteMax: CHAT_QUOTE_MAX_LENGTH,
+    // ceiling: a phone screen shows about this many messages; older ones arrive through the cursor. Revisit if the room feels short.
+    page: { defaultSize: 30, maxSize: CHAT_PAGE_MAX_SIZE },
+    // ceiling: a fast conversation is a message every few seconds in bursts; this stops a loop from flooding a room. Revisit if students report hitting it.
+    send: { limit: 10, windowMs: MINUTE },
+    // ceiling: a tap-happy person swaps reactions a few times a second in bursts, and a reaction costs about 3 D1 writes, so a loop is stopped at 30 a minute. Revisit if students report hitting it.
+    react: { limit: 30, windowMs: MINUTE },
+    // ceiling: a mute is a cooling-off of a few hours or days, or open-ended for someone who keeps coming back; a mod can lift any of them early. Defined in shared code because the mute form lists them. Revisit if mods ask for other lengths.
+    muteLengths: CHAT_MUTE_LENGTHS,
+    // ceiling: a person may have the chat open on a phone, a laptop and a tab or two; the oldest socket is closed past this so one account cannot hold unlimited sockets. Revisit if students report being dropped.
+    socketsPerUser: 5,
+    // ceiling: the nightly purge is one DELETE ... WHERE id IN (SELECT ... LIMIT batchRows) per batch, so it takes no bound ids, and at most `maxBatches` of them per run: up to 5,000 rows a night, a bigger backlog finishes the next night. D1 allows 50 queries per Worker invocation on the free plan (1,000 paid, per Cloudflare's D1 limits page), and the other cron jobs share that invocation, so the run stays well under it. A busy day is about 9,000 messages at the very most (see above), so two nights clear the worst case. Revisit if chat grows past that or runs hit the cap often.
+    purge: { batchRows: 1000, maxBatches: 5 },
+    // ceiling: after a reconnect the open chat refetches the latest page, then walks back over older pages (50 messages each) until it has re-confirmed every row it holds, so a message removed while the socket was down never lingers. 10 pages is 500 messages, far more than a phone scrolls back through; rows older than that are dropped and load again from the cursor. Defined in shared code because the client does the walk. Revisit if rooms get busy enough that people routinely scroll back further.
+    resyncMaxPages: CHAT_RESYNC_MAX_PAGES,
+    // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
+    connect: { limit: 60, windowMs: MINUTE },
+  },
   // These are product and cost controls, not just UI hints: the API and cleanup job read the same
   // values, so students see the same file limits the server enforces and R2 storage can be bounded.
   /** Uploaded course files (private R2 bucket `RESOURCE_FILES`): sizes, caps and how long they are kept. */
@@ -227,11 +319,11 @@ export const limits = {
     // ceiling: the longest screened field (a description or note) is a few paragraphs; a wall of text is spam. Per-post-type schemas set tighter caps. Revisit if honest posts are rejected for length.
     textMaxLength: 2000,
     // ceiling: matches the 3-photo cap on lost-and-found and marketplace posts. Revisit with that cap.
-    imagesMax: 3,
+    imagesMax: PHOTOS_MAX,
     // ceiling: the browser re-encodes to WebP at quality 0.8 with a 1600px longest side, which lands well under this. The Worker never converts images. Revisit if honest photos are rejected.
-    imageMaxBytes: 512 * 1024,
+    imageMaxBytes: PHOTO_MAX_BYTES,
     // ceiling: the browser resizes the longest side to this before encoding. Revisit with the client encoder.
-    imageMaxSidePx: 1600,
+    imageMaxSidePx: PHOTO_MAX_SIDE_PX,
     // ceiling: a post waits on this call, so a slow model must not hold the request open. A timeout means pending_review. Revisit once Clef latency is measured.
     modelTimeoutMs: 8 * SECOND,
     // ceiling: keeps a day of model calls inside the free Workers AI allowance (the window is the UTC day, which is when Cloudflare resets it). Over this, posts wait for a moderator. Revisit with real traffic.

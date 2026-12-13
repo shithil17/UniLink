@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { z } from "zod";
-import { reversibleActions } from "../../../shared/auditActions";
+import { auditActions, reversibleActions } from "../../../shared/auditActions";
 import {
   auditQuery,
   reasonBody,
@@ -8,6 +8,7 @@ import {
   type auditPage,
   type reverseResult,
 } from "../../../shared/schemas/moderation";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { getDb } from "../../db/client";
 import { requireRole } from "../../middleware/auth";
 import type { AppEnv } from "../../middleware/types";
@@ -17,6 +18,7 @@ import { facultyRepo } from "../../repos/faculty";
 import { usersRepo } from "../../repos/users";
 import { reverse, type ReverseFailure } from "../../reverse";
 import { validateJson, validateQuery } from "../../validate";
+import { announceModeratedChange, closeChatSocketsOfUser } from "../chat/service";
 import { changeRole } from "./actions";
 import { pageParams, toPage } from "../../paging";
 import { actionFailure, actorOf, badCursor, paramId } from "./respond";
@@ -58,7 +60,10 @@ export const adminRoutes = new Hono<AppEnv>()
     const id = paramId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
     const { role, reason } = c.req.valid("json");
-    const result = await changeRole(getDb(c.env.DB), actorOf(c), id, role, reason);
+    const db = getDb(c.env.DB);
+    const result = await changeRole(db, actorOf(c), id, role, reason);
+    // Either role may hold sockets outside the student's own room, so close in every room.
+    if (result.ok) await closeChatSocketsOfUser(chatBroadcasterFromEnv(c.env), db, id, true);
     return result.ok ? c.json({ ok: true }) : actionFailure(c, result.reason);
   })
   .get("/audit", validateQuery(auditQuery), async (c) => {
@@ -101,11 +106,13 @@ export const adminRoutes = new Hono<AppEnv>()
       db,
       resourceIds("resource_share"),
     );
+    const postLabels = await reportTargets.lost_found.labels(db, resourceIds("lost_found"));
+    const chatLabels = await reportTargets.chat_message.labels(db, resourceIds("chat_message"));
     const reversals = await log.reversalsOf(page.items.map((r) => r.id));
     const nameOf = (id: string) => names.get(Number(id)) ?? `user #${id}`;
 
     // The audit view labels content by type without returning private payloads. A resource share's
-    // label is its Drive host or uploaded filenames, supplied by the resource report registry.
+    // label is its link or uploaded filenames, supplied by the resource report registry.
     return c.json({
       items: page.items.map((r) => {
         const reversedBy = reversals.get(r.id) ?? null;
@@ -128,7 +135,11 @@ export const adminRoutes = new Hono<AppEnv>()
                       ? (linkLabels.get(Number(r.targetId)) ?? null)
                       : r.targetType === "resource_share"
                         ? (shareLabels.get(Number(r.targetId)) ?? null)
-                        : null,
+                        : r.targetType === "lost_found"
+                          ? (postLabels.get(Number(r.targetId)) ?? null)
+                          : r.targetType === "chat_message"
+                            ? (chatLabels.get(Number(r.targetId)) ?? null)
+                            : null,
           reason: r.reason,
           createdAt: r.createdAt,
           reverses: r.reversesId,
@@ -143,11 +154,27 @@ export const adminRoutes = new Hono<AppEnv>()
   .post("/audit/:id/reverse", validateJson(reasonBody), async (c) => {
     const id = paramId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
-    const result = await reverse(getDb(c.env.DB), {
+    const db = getDb(c.env.DB);
+    const result = await reverse(db, {
       auditId: id,
       actor: actorOf(c).id,
       reason: c.req.valid("json").reason,
     });
     if (!result.ok) return reverseFailure(c, result.reason);
+    // A reversal can re-ban an account or change a role (the old or new one may be a mod), so any
+    // reversal on a user closes that user's sockets in every room.
+    const original = await auditLogRepo(db).findById(id);
+    if (original?.targetType === "user" && /^\d+$/.test(original.targetId)) {
+      await closeChatSocketsOfUser(
+        chatBroadcasterFromEnv(c.env),
+        db,
+        Number(original.targetId),
+        true,
+      );
+    }
+    // Reversing a removal brings a chat message back (or leaves it removed once it is a day old).
+    if (original?.action === auditActions.softDelete && /^\d+$/.test(original.targetId)) {
+      await announceModeratedChange(c.env, db, original.targetType, Number(original.targetId));
+    }
     return c.json({ id: result.id } satisfies z.infer<typeof reverseResult>, 201);
   });

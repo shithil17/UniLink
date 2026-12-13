@@ -56,7 +56,7 @@ const recipientsChanged = (c: Context, message: string, extra: Record<string, un
   c.json({ error: "recipients_changed", message, ...extra }, 409);
 
 /**
- * Direct shares: a Drive or Docs link, or uploaded files, sent straight to students picked by
+ * Direct shares: a link, or uploaded files, sent straight to students picked by
  * username or by batch. The note is screened like any post. Each recipient has their own row; a
  * recipient never learns who else got it, and the sender only sees counts. Search returns usernames
  * only, never a student ID, name, email or admission year.

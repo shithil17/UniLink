@@ -52,7 +52,7 @@ function spanWords(ms: number): string {
 
 /**
  * Resource sharing. A request is a user-written post (screened on create), and so is each response
- * sent to it: a Google Drive or Docs link, or files uploaded beforehand (`files.ts`). Only the requester
+ * sent to it: a link, or files uploaded beforehand (`files.ts`). Only the requester
  * sees a link, can download the files and sees the uploader's handle; the notification fan-out never
  * reaches the requester, and no response here lists who was told. Direct shares to students live in
  * `shares.ts`. Reports go through `POST /api/reports` with the `resource_request`,
@@ -214,7 +214,7 @@ export const resourceRoutes = new Hono<AppEnv>()
       ),
     } satisfies z.infer<typeof resourceRequestDetail>);
   })
-  // A helper can answer the same request with either a Drive URL or already-uploaded file IDs.
+  // A helper can answer the same request with either a URL or already-uploaded file IDs.
   // Both variants pass through the same screening and ownership rules; only the request owner gets
   // the resulting link/download metadata in their request history.
   .post("/requests/:id/submissions", validateJson(resourceSubmissionInput), async (c) => {

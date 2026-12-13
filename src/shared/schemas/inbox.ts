@@ -7,6 +7,8 @@ import { id, instant, page } from "./common";
 export const notificationType = z.enum([
   "post_approved",
   "post_rejected",
+  // Reports hid the user's post until a moderator looks at it. The payload is `{ targetType, targetId }`.
+  "post_hidden",
   "resource_requested",
   "resource_submitted",
   "resource_accepted",
@@ -32,6 +34,8 @@ export const removedContentKind = z.enum([
   "resource_request",
   "resource_submission",
   "resource_share",
+  "lost_found",
+  "chat_message",
 ]);
 
 export type RemovedContentKind = z.infer<typeof removedContentKind>;
@@ -48,7 +52,11 @@ export type Notification = z.infer<typeof notification>;
 
 export const notificationPage = page(notification);
 
-export const unreadCount = z.object({ count: z.number().int().nonnegative() });
+export const unreadCount = z.object({
+  count: z.number().int().nonnegative(),
+  /** The newest visible chat message in the user's own program room that someone else wrote; null without a room or a message. */
+  chatLatestId: z.number().int().positive().nullable(),
+});
 
 /** The answer to "mark all read": how many notifications that changed. */
 export const readAllResult = z.object({ updated: z.number().int().nonnegative() });

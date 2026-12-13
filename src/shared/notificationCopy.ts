@@ -22,6 +22,11 @@ const COPY: Record<NotificationType, NotificationCopy> = {
     title: "Your post wasn't approved",
     detail: "A moderator reviewed it and decided it can't go up.",
   },
+  post_hidden: {
+    title: "Your post is hidden for now",
+    detail:
+      "Other students reported it. A moderator will look at it and tell you what they decide.",
+  },
   resource_requested: {
     title: "A student is looking for a resource",
     detail: "It matches a course you have taken. Have a look and share a link if you can help.",
@@ -70,12 +75,22 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
     title: "Your share was approved",
     detail: "A moderator approved it, so the students you picked can open it now.",
   },
+  lost_found: {
+    title: "Your lost or found post is live",
+    detail: "A moderator approved it, so other students can see it now.",
+  },
+  chat_message: {
+    title: "A moderator approved your chat message",
+    detail: "A moderator approved it. It shows in the room if it is less than a day old.",
+  },
 };
 
 const REMOVED_TITLE: Record<RemovedContentKind, string> = {
   resource_request: "A moderator removed your request for materials",
   resource_submission: "A moderator removed a link you sent to a request",
   resource_share: "A moderator removed something you shared",
+  lost_found: "A moderator removed your lost or found post",
+  chat_message: "A moderator removed your chat message",
 };
 
 /**

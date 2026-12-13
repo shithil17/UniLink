@@ -11,13 +11,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { fileKeepNotice, toastPostFailure, useSubmitLink } from "@/lib/resources";
 import { toastFirstFieldError } from "@/lib/formErrors";
 import { toast } from "@/lib/toast";
-import { driveUrl, RESOURCE_NOTE_MAX_LENGTH } from "../../../shared/schemas/resources";
+import { resourceUrl, RESOURCE_NOTE_MAX_LENGTH } from "../../../shared/schemas/resources";
 import { FileUploader, type UploadState } from "./FileUploader";
 
 export type DeliveryChoice = "link" | "file";
 
 /**
- * How something is delivered: a Drive or Docs link, or uploaded files. Two tiles in one radio group,
+ * How something is delivered: a link, or uploaded files. Two tiles in one radio group,
  * so the choice is keyboard and screen-reader friendly. The form below shows only the chosen kind,
  * and each kind is its own form, so a stale link can never go out with files.
  */
@@ -38,9 +38,9 @@ export function DeliveryPicker({
       className="grid-cols-2"
       disabled={disabled}
     >
-      <RadioChip value="link" aria-label="Share a Drive link">
+      <RadioChip value="link" aria-label="Share a link">
         <LinkIcon aria-hidden strokeWidth={1.75} className="size-5" />
-        <span className="text-[15px] font-semibold">Share a Drive link</span>
+        <span className="text-[15px] font-semibold">Share a link</span>
       </RadioChip>
       <RadioChip value="file" aria-label="Upload a file">
         <FileUpIcon aria-hidden strokeWidth={1.75} className="size-5" />
@@ -54,7 +54,7 @@ const noteField = z
   .string()
   .trim()
   .max(RESOURCE_NOTE_MAX_LENGTH, `Keep the note under ${RESOURCE_NOTE_MAX_LENGTH} characters`);
-const linkForm = z.object({ url: driveUrl, note: noteField });
+const linkForm = z.object({ url: resourceUrl, note: noteField });
 const fileForm = z.object({ note: noteField });
 
 /** The shared note field, with its counter. */
@@ -89,7 +89,7 @@ export function NoteField({
 }
 
 /**
- * Answers someone's request with a Google Drive or Docs link, or with uploaded files, plus an optional
+ * Answers someone's request with a link, or with uploaded files, plus an optional
  * note. Only the student who asked can open the link or download the files, with the sender's username.
  */
 export function SubmitForm({ requestId }: { requestId: number }) {
@@ -149,13 +149,13 @@ function LinkSubmit({ requestId }: { requestId: number }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            placeholder="https://drive.google.com/..."
+            placeholder="https://..."
             aria-invalid={Boolean(errors.url)}
             {...form.register("url")}
           />
           <FieldDescription>
-            A Google Drive or Google Docs link. Set it so anyone with the link can open it: UniLink
-            can't check that for you.
+            A link to the file. Set it so anyone with the link can open it: UniLink can't check that
+            for you.
           </FieldDescription>
           <FieldError errors={[errors.url]} />
         </Field>

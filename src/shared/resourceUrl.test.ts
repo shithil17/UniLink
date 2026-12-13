@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  driveUrlProblem,
-  isDriveUrl,
   RESOURCE_URL_MAX_LENGTH,
   URL_SHORTENER_HOSTS,
   isShareableResourceUrl,
   parseResourceUrl,
+  isTrustedLink,
+  linkProblemMessage,
   resourceUrlProblem,
 } from "./resourceUrl";
 
-// URL tests distinguish the old general safe-link parser from the narrower rule for new course shares:
-// old resource history remains valid, while newly submitted links must use exact Drive/Docs hosts.
 describe("isShareableResourceUrl", () => {
   it.each([
     "https://drive.google.com/file/d/abc123/view?usp=sharing",
@@ -100,32 +98,57 @@ describe("parseResourceUrl", () => {
   });
 });
 
-describe("driveUrlProblem", () => {
-  it.each([
-    "https://drive.google.com/file/d/abc123/view?usp=sharing",
-    "https://drive.google.com/drive/folders/xyz",
-    "https://docs.google.com/document/d/abc/edit",
-    "https://DOCS.GOOGLE.COM/presentation/d/abc",
-  ])("allows %s", (url) => {
-    expect(isDriveUrl(url)).toBe(true);
+describe("Google Maps short links and trusted links", () => {
+  it("accepts maps.app.goo.gl and goo.gl/maps/ but no other goo.gl link", () => {
+    expect(resourceUrlProblem("https://maps.app.goo.gl/AbC")).toBeNull();
+    expect(resourceUrlProblem("https://goo.gl/maps/AbC")).toBeNull();
+    for (const url of [
+      "https://goo.gl/AbC",
+      "https://goo.gl/maps",
+      "https://goo.gl/mapsx/AbC",
+      "https://x.goo.gl/maps/AbC",
+      "https://www.goo.gl/AbC",
+    ]) {
+      expect(resourceUrlProblem(url), url).toBe("shortener");
+    }
   });
 
-  it.each([
-    ["https://www.youtube.com/watch?v=1", "not_drive"],
-    ["https://drive.google.com.evil.example.org/file/d/1", "not_drive"],
-    ["https://evildrive.google.com/file/d/1", "not_drive"],
-    ["https://evil.drive.google.com/file/d/1", "not_drive"],
-    ["https://drive-google.com/file/d/1", "not_drive"],
-    ["https://xn--drve-google-xyz.com/file/d/1", "not_drive"],
-    ["https://example.org/drive.google.com/file/d/1", "not_drive"],
-    ["https://drive.google.com@evil.example.org/file", "invalid"],
-    ["http://drive.google.com/file/d/1", "invalid"],
-    ["https://drive.google.com:8443/file/d/1", "invalid"],
-    ["https://drive.google.com/", "invalid"],
-    ["drive.google.com/file/d/1", "invalid"],
-    ["https://goo.gl/abc", "shortener"],
-    ["https://bit.ly/abc", "shortener"],
-  ])("refuses %s (%s)", (url, problem) => {
-    expect(driveUrlProblem(url)).toBe(problem);
+  it("reports http as its own problem", () => {
+    expect(resourceUrlProblem("http://example-site.com/x")).toBe("http");
+    expect(resourceUrlProblem("ftp://example-site.com/x")).toBe("invalid");
+    expect(linkProblemMessage("http")).toMatch(/https/);
+  });
+
+  it("trusts Facebook and Google Maps on whole labels only", () => {
+    for (const url of [
+      "https://facebook.com/x",
+      "https://www.facebook.com/groups/1",
+      "https://m.facebook.com/x",
+      "https://fb.com/x",
+      "https://fb.watch/x",
+      "https://fb.me/x",
+      "https://m.me/x",
+      "https://maps.google.com/?q=1",
+      "https://maps.google.co.uk/x",
+      "https://google.com/maps/@1,2,3z",
+      "https://www.google.com.bd/maps/place/x",
+      "https://www.google.de/maps",
+      "https://maps.app.goo.gl/AbC",
+      "https://goo.gl/maps/AbC",
+    ]) {
+      expect(isTrustedLink(new URL(url)), url).toBe(true);
+    }
+    for (const url of [
+      "https://facebook.com.evil.net/x",
+      "https://notfacebook.com/x",
+      "https://google.com.evil.net/maps",
+      "https://google.com/search?q=maps",
+      "https://google.com/mapsx",
+      "https://maps.google.evil.net/x",
+      "https://goo.gl/AbC",
+      "https://drive.google.com/file/d/1",
+    ]) {
+      expect(isTrustedLink(new URL(url)), url).toBe(false);
+    }
   });
 });
