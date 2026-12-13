@@ -1300,6 +1300,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 - [ ] **Step 2:** shared schemas and limits. Notification types `support_ticket` and `support_reply` with shared copy and inbox deep links (student → the ticket under Help, admin → `/mod/support/$id`).
 - [ ] **Step 3:** student API: create ticket, list my tickets, read one, follow up, close. Admin API: list by status (paginated), read, reply (with optional email), close (audited).
 - [ ] **Step 4:** cron job to purge closed tickets after `supportClosedPurgeDays`.
+- [x] Help screen on its own (2026-12-14): `/help` from Settings and the More sheet or rail, copy in `src/client/lib/helpContent.ts` with search and topic chips, ending in Contact admins. Until the ticket flow ships, that entry is a mailto from `GET /api/help/contact` (`ADMIN_CONTACT_EMAIL`, signed-in only), or a plain line when none is set.
 - [ ] **Step 5:** screens: Help (sections plus Contact admins entry), contact form, My tickets list and thread, and the admin Support tab with list, thread and reply form. Mobile-first, Pocket Planner.
 
 ### Checklist — Docs & QA (C, D)

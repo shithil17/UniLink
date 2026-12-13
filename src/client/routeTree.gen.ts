@@ -14,6 +14,7 @@ import { Route as CgpaRouteImport } from './routes/cgpa'
 import { Route as ChangePasswordRouteImport } from './routes/change-password'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as CoursesRouteImport } from './routes/courses'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ModRouteImport } from './routes/mod'
@@ -63,6 +64,11 @@ const ChatRoute = ChatRouteImport.update({
 const CoursesRoute = CoursesRouteImport.update({
   id: '/courses',
   path: '/courses',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InboxRoute = InboxRouteImport.update({
@@ -197,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/change-password': typeof ChangePasswordRoute
   '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
+  '/help': typeof HelpRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
   '/mod': typeof ModRouteWithChildren
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/change-password': typeof ChangePasswordRoute
   '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
+  '/help': typeof HelpRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
   '/rides': typeof RidesRoute
@@ -261,6 +269,7 @@ export interface FileRoutesById {
   '/change-password': typeof ChangePasswordRoute
   '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
+  '/help': typeof HelpRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
   '/mod': typeof ModRouteWithChildren
@@ -295,6 +304,7 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/chat'
     | '/courses'
+    | '/help'
     | '/inbox'
     | '/login'
     | '/mod'
@@ -327,6 +337,7 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/chat'
     | '/courses'
+    | '/help'
     | '/inbox'
     | '/login'
     | '/rides'
@@ -358,6 +369,7 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/chat'
     | '/courses'
+    | '/help'
     | '/inbox'
     | '/login'
     | '/mod'
@@ -391,6 +403,7 @@ export interface RootRouteChildren {
   ChangePasswordRoute: typeof ChangePasswordRoute
   ChatRoute: typeof ChatRoute
   CoursesRoute: typeof CoursesRoute
+  HelpRoute: typeof HelpRoute
   InboxRoute: typeof InboxRoute
   LoginRoute: typeof LoginRoute
   ModRoute: typeof ModRouteWithChildren
@@ -445,6 +458,13 @@ declare module '@tanstack/react-router' {
       path: '/courses'
       fullPath: '/courses'
       preLoaderRoute: typeof CoursesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inbox': {
@@ -655,6 +675,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChangePasswordRoute: ChangePasswordRoute,
   ChatRoute: ChatRoute,
   CoursesRoute: CoursesRoute,
+  HelpRoute: HelpRoute,
   InboxRoute: InboxRoute,
   LoginRoute: LoginRoute,
   ModRoute: ModRouteWithChildren,

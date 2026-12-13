@@ -14,7 +14,7 @@ const modUser = { role: "mod", mustChangePassword: false } as const;
 const labels = (tabs: { label: string }[]) => tabs.map((t) => t.label);
 
 describe("mainTabs", () => {
-  it("puts Materials in the phone bar and CGPA & Retakes, Rides, Chat, Lost and found, Routine, and Settings in More for a student", () => {
+  it("puts Materials in the phone bar and CGPA & Retakes, Rides, Chat, Lost and found, Routine, Settings and Help in More for a student", () => {
     const tabs = mainTabs(student);
     expect(labels(tabs.filter((t) => t.inBar))).toEqual(["Home", "Courses", "Materials", "Inbox"]);
     expect(labels(tabs.filter((t) => !t.inBar))).toEqual([
@@ -24,6 +24,7 @@ describe("mainTabs", () => {
       "Lost and found",
       "Routine",
       "Settings",
+      "Help",
     ]);
   });
 
@@ -44,6 +45,7 @@ describe("mainTabs", () => {
         "Routine",
         "Mod",
         "Settings",
+        "Help",
       ]);
     }
   });
