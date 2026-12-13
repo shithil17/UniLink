@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { app } from "../../app";
 import { limits } from "../../limits";
 import { FakeCoachModel } from "../../adapters/coachModel";
@@ -138,7 +138,13 @@ describe("/api/cgpa", () => {
     const model = new FakeCoachModel(async () => ({ intent: "untrusted", reply: "free text" }));
     const question = `What is my CGPA? My username is ${user.username}, student ID 22-1-1234-0-42.`;
 
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const response = await askCoach(appWithCoach(model), token, question);
+    expect(spy).toHaveBeenCalledWith(
+      "coach model unavailable, using keyword rules",
+      expect.anything(),
+    );
+    spy.mockRestore();
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
