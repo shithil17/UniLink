@@ -74,6 +74,17 @@ const DAY = 24 * HOUR;
 const D1_MAX_BOUND_PARAMS = 100;
 
 export const limits = {
+  coach: {
+    // ceiling: keeps one user from draining the daily Workers AI allowance. Revisit with real traffic.
+    limit: 30,
+    windowMs: HOUR,
+    // ceiling: keeps a slow model from holding a request open. Revisit once real latency is measured.
+    timeoutMs: 8 * SECOND,
+    // ceiling: enough JSON for four course codes and their grades without generating a free-text answer.
+    maxTokens: 200,
+    // ceiling: fallback when no semester courses are enrolled, matching the page's estimate.
+    defaultProjectionCredits: 9,
+  },
   /** Oldest admission year accepted at signup, in years before the current one. Defined in shared code for the client form. */
   studentIdMaxAgeYears: STUDENT_ID_MAX_AGE_YEARS,
   /** Signups per client IP. Suggested defaults until the team decides. */

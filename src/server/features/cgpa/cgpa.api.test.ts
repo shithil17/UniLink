@@ -1,9 +1,14 @@
 import { env } from "cloudflare:workers";
+import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { app } from "../../app";
+import { limits } from "../../limits";
+import { FakeCoachModel } from "../../adapters/coachModel";
 import { getDb } from "../../db/client";
-import { SESSION_COOKIE } from "../../middleware/session";
+import { SESSION_COOKIE, sessionLoader } from "../../middleware/session";
+import type { AppEnv } from "../../middleware/types";
 import { createTestSession, createTestUser } from "../../test/factories";
+import { createCgpaRoutes } from "./routes";
 
 const db = () => getDb(env.DB);
 
@@ -21,6 +26,30 @@ async function call(method: string, path: string, token: string | null, body?: u
 async function signedIn() {
   const user = await createTestUser(db(), { role: "student" });
   return { user, token: await createTestSession(db(), user.id) };
+}
+
+const appWithCoach = (model: FakeCoachModel) =>
+  new Hono<AppEnv>()
+    .basePath("/api")
+    .use(sessionLoader)
+    .route(
+      "/cgpa",
+      createCgpaRoutes(() => model),
+    );
+
+async function askCoach(api: Hono<AppEnv>, token: string, question: string) {
+  return api.request(
+    "/api/cgpa/coach",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: `${SESSION_COOKIE}=${token}`,
+      },
+      body: JSON.stringify({ question, lang: "en-US", term: "Fall 2026" }),
+    },
+    env,
+  );
 }
 
 const attempt = {
@@ -90,6 +119,63 @@ describe("/api/cgpa", () => {
       expect((await call("POST", "/api/cgpa/target", token, { targetCgpa })).status).toBe(400);
     }
     expect((await dashboard(token)).targetCgpa).toBeNull();
+  });
+
+  it("rate-limits CGPA target writes before saving", async () => {
+    const { user, token } = await signedIn();
+    const { limit, windowMs } = limits.targetWrites;
+    const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+    await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)")
+      .bind(`cgpa-target:user:${user.id}`, windowStart, limit)
+      .run();
+
+    expect((await call("POST", "/api/cgpa/target", token, { targetCgpa: 3.5 })).status).toBe(429);
+    expect((await dashboard(token)).targetCgpa).toBeNull();
+  });
+
+  it("falls back to rules for invalid model output and redacts private identifiers", async () => {
+    const { user, token } = await signedIn();
+    const model = new FakeCoachModel(async () => ({ intent: "untrusted", reply: "free text" }));
+    const question = `What is my CGPA? My username is ${user.username}, student ID 22-1-1234-0-42.`;
+
+    const response = await askCoach(appWithCoach(model), token, question);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
+    });
+    expect(model.questions).toEqual([
+      `What is my CGPA? My username is [redacted], student ID [redacted].`,
+    ]);
+  });
+
+  it("uses only model course codes found in the user's records", async () => {
+    const { token } = await signedIn();
+    await call("POST", "/api/cgpa/attempt", token, attempt);
+    const model = new FakeCoachModel(async () => ({
+      intent: "compare",
+      courses: [{ code: "CSE115" }, { code: "BAD123" }],
+    }));
+
+    const response = await askCoach(appWithCoach(model), token, "Compare CSE115 and BAD123");
+    const body = (await response.json()) as { reply: string };
+
+    expect(response.status).toBe(200);
+    expect(body.reply).toContain("CSE115 retake with A");
+    expect(body.reply).not.toContain("BAD123");
+  });
+
+  it("does not call the coach model after its per-user limit is reached", async () => {
+    const { user, token } = await signedIn();
+    const { limit, windowMs } = limits.coach;
+    const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+    await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)")
+      .bind(`cgpa-coach:user:${user.id}`, windowStart, limit)
+      .run();
+    const model = new FakeCoachModel(async () => ({ intent: "overview" }));
+
+    expect((await askCoach(appWithCoach(model), token, "What is my CGPA?")).status).toBe(429);
+    expect(model.questions).toEqual([]);
   });
 
   it("never shows one user's target, profile or attempts to another, and never lets them delete", async () => {
