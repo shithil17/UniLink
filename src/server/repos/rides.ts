@@ -25,8 +25,8 @@ import type { SessionUser } from "../middleware/types";
 
 export class RideError extends Error {
   readonly code: string;
-  readonly status: 400 | 403 | 404 | 409;
-  constructor(code: string, status: 400 | 403 | 404 | 409, message: string) {
+  readonly status: 400 | 403 | 404 | 409 | 429;
+  constructor(code: string, status: 400 | 403 | 404 | 409 | 429, message: string) {
     super(message);
     this.code = code;
     this.status = status;
@@ -130,6 +130,13 @@ function tripView(t: TripRow, viewerId: number, passenger: UserRow, driver: User
     agreedFareBdt: t.agreedFareBdt,
     status: t.status,
     cancelledBy: t.cancelledBy,
+    cancelReason: t.cancelReason,
+    confirmDeadline: t.confirmDeadline,
+    myConfirmed:
+      (t.passengerId === viewerId ? t.passengerConfirmedAt : t.driverConfirmedAt) !== null,
+    partnerConfirmed:
+      (t.passengerId === viewerId ? t.driverConfirmedAt : t.passengerConfirmedAt) !== null,
+    myRating: t.passengerId === viewerId ? t.passengerRating : t.driverRating,
     // Phones are only exposed here, i.e. after a ride is confirmed.
     passenger: contactOf(passenger),
     driver: contactOf(driver),
@@ -178,6 +185,34 @@ export function createRidesRepo(d1: D1Database) {
       );
   }
 
+  async function assertPassengerFree(passengerId: number) {
+    if ((await activeTrips(passengerId, "passenger")).length > 0)
+      throw new RideError("passenger_busy", 409, "This passenger is already on another trip.");
+  }
+
+  /** True while an Auto-Pilot match still waits for one of the two people to confirm. */
+  const awaitingConfirm = (t: TripRow) =>
+    t.confirmDeadline !== null && (t.passengerConfirmedAt === null || t.driverConfirmedAt === null);
+
+  /** What cancelling a trip does to its source: the request closes, a booked seat is freed. */
+  async function releaseSource(trip: TripRow, now: number) {
+    if (trip.requestId !== null)
+      await db
+        .update(rideRequests)
+        .set({ status: "cancelled", updatedAt: now })
+        .where(eq(rideRequests.id, trip.requestId));
+    if (trip.offerId !== null)
+      await d1
+        .prepare(
+          `UPDATE ride_offers
+             SET seats_available = seats_available + 1,
+                 status = CASE WHEN status = 'full' THEN 'open' ELSE status END
+           WHERE id = ?1 AND seats_available < seats_total`,
+        )
+        .bind(trip.offerId)
+        .run();
+  }
+
   // ------------------------------------------------------------ users
 
   /** The ride profile of a signed-in student, created on first use. */
@@ -214,6 +249,11 @@ export function createRidesRepo(d1: D1Database) {
   async function getProfile(id: number) {
     const [u] = await db.select().from(rideUsers).where(eq(rideUsers.id, id)).limit(1);
     return u ? profileOf(u) : null;
+  }
+
+  async function updatePhone(userId: number, phone: string) {
+    await db.update(rideUsers).set({ phone }).where(eq(rideUsers.id, userId));
+    return profileOf(await mustUser(userId));
   }
 
   async function updateVehicle(
@@ -279,6 +319,53 @@ export function createRidesRepo(d1: D1Database) {
         timingMode: input.timingMode,
         scheduledAt: input.timingMode === "schedule" ? (input.scheduledAt ?? null) : null,
         offeredFareBdt: input.offeredFareBdt,
+        status: "pending",
+        expiresAt,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: rideRequests.id });
+    return row.id;
+  }
+
+  /**
+   * After an Auto-Pilot match timed out on the DRIVER's side, the passenger (who did confirm) is put
+   * straight back in the queue with a fresh copy of the same request. Returns the new id, or null when
+   * the original can no longer be reused (time passed, passenger busy or already re-requested).
+   */
+  async function requeueRequest(requestId: number, now: number) {
+    const [old] = await db
+      .select()
+      .from(rideRequests)
+      .where(eq(rideRequests.id, requestId))
+      .limit(1);
+    if (!old) return null;
+    const expiresAt =
+      old.timingMode === "schedule" && old.scheduledAt !== null
+        ? old.scheduledAt + rideLimits.scheduledGraceMs
+        : now + rideLimits.nowRequestTtlMs;
+    if (expiresAt <= now) return null;
+    const [open] = await db
+      .select({ id: rideRequests.id })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.passengerId, old.passengerId), eq(rideRequests.status, "pending")))
+      .limit(1);
+    if (open || (await activeTrips(old.passengerId, "passenger")).length > 0) return null;
+    const [row] = await db
+      .insert(rideRequests)
+      .values({
+        passengerId: old.passengerId,
+        pickupLabel: old.pickupLabel,
+        pickupLat: old.pickupLat,
+        pickupLng: old.pickupLng,
+        destinationLabel: old.destinationLabel,
+        destinationLat: old.destinationLat,
+        destinationLng: old.destinationLng,
+        distanceKm: old.distanceKm,
+        rideType: old.rideType,
+        timingMode: old.timingMode,
+        scheduledAt: old.scheduledAt,
+        offeredFareBdt: old.offeredFareBdt,
         status: "pending",
         expiresAt,
         createdAt: now,
@@ -423,7 +510,9 @@ export function createRidesRepo(d1: D1Database) {
     driverId: number,
     input: { counterFareBdt: number; note?: string },
     now: number,
+    opts: { auto?: boolean } = {},
   ) {
+    const isAuto = opts.auto === true;
     const driver = await mustUser(driverId);
     const req = await mustPendingRequest(requestId, now);
     await assertDriverCanServe(driver, req);
@@ -443,7 +532,12 @@ export function createRidesRepo(d1: D1Database) {
     if (existing) {
       await db
         .update(rideBids)
-        .set({ counterFareBdt: input.counterFareBdt, note: input.note ?? null, updatedAt: now })
+        .set({
+          counterFareBdt: input.counterFareBdt,
+          note: input.note ?? null,
+          isAuto,
+          updatedAt: now,
+        })
         .where(eq(rideBids.id, existing.id));
       return existing.id;
     }
@@ -455,6 +549,7 @@ export function createRidesRepo(d1: D1Database) {
         counterFareBdt: input.counterFareBdt,
         note: input.note ?? null,
         status: "pending",
+        isAuto,
         createdAt: now,
         updatedAt: now,
       })
@@ -507,27 +602,37 @@ export function createRidesRepo(d1: D1Database) {
 
   // ------------------------------------------------------------ accepting (atomic)
 
-  /** One D1 batch = one transaction. Returns the new ride id, or throws if someone else got there first. */
+  /**
+   * One D1 batch = one transaction. Returns the new ride id, or throws if someone else got there first.
+   * `auto`: Auto-Pilot made this match for someone who may be away, so BOTH people must confirm within
+   * rideLimits.autoConfirmWindowMs or the ride cancels itself (see expireUnconfirmed).
+   */
   async function confirmRide(args: {
     requestId: number;
     driverId: number;
     fareBdt: number;
     bidId: number | null;
     now: number;
+    auto: boolean;
   }) {
-    const { requestId, driverId, fareBdt, bidId, now } = args;
+    const { requestId, driverId, fareBdt, bidId, now, auto } = args;
+    const deadline = auto ? now + rideLimits.autoConfirmWindowMs : null;
+    const confirmedAt = auto ? null : now;
     const statements = [
       d1
         .prepare(
           `INSERT INTO rides (request_id, offer_id, passenger_id, driver_id, agreed_fare_bdt, ride_type,
              pickup_label, pickup_lat, pickup_lng, destination_label, destination_lat, destination_lng,
-             distance_km, scheduled_at, status, created_at, updated_at)
-           SELECT id, NULL, passenger_id, ?1, ?2, ride_type,
-             pickup_label, pickup_lat, pickup_lng, destination_label, destination_lat, destination_lng,
-             distance_km, scheduled_at, 'matched', ?3, ?3
-           FROM ride_requests WHERE id = ?4 AND status = 'pending'`,
+             distance_km, scheduled_at, status, confirm_deadline, passenger_confirmed_at,
+             driver_confirmed_at, created_at, updated_at)
+           SELECT r.id, NULL, r.passenger_id, ?1, ?2, r.ride_type,
+             r.pickup_label, r.pickup_lat, r.pickup_lng, r.destination_label, r.destination_lat,
+             r.destination_lng, r.distance_km, r.scheduled_at, 'matched', ?5, ?6, ?6, ?3, ?3
+           FROM ride_requests r WHERE r.id = ?4 AND r.status = 'pending'
+             AND NOT EXISTS (SELECT 1 FROM rides x WHERE x.passenger_id = r.passenger_id
+               AND x.status IN ('matched', 'driver_arriving', 'in_progress'))`,
         )
-        .bind(driverId, fareBdt, now, requestId),
+        .bind(driverId, fareBdt, now, requestId, deadline, confirmedAt),
       d1
         .prepare(
           `UPDATE ride_requests SET status = 'matched', updated_at = ?1
@@ -551,21 +656,49 @@ export function createRidesRepo(d1: D1Database) {
         .bind(now, requestId),
     ];
     const results = await d1.batch(statements);
-    if (results[0].meta.changes !== 1)
+    if (results[0].meta.changes !== 1) {
+      const [req] = await db
+        .select({ passengerId: rideRequests.passengerId })
+        .from(rideRequests)
+        .where(eq(rideRequests.id, requestId))
+        .limit(1);
+      if (req) await assertPassengerFree(req.passengerId);
       throw new RideError("not_pending", 409, "Someone else already confirmed this request.");
+    }
     return Number(results[0].meta.last_row_id);
   }
 
-  /** Driver accepts the passenger's proposed fare as-is. */
-  async function acceptRequestAsDriver(requestId: number, driverId: number, now: number) {
+  /** Driver accepts the passenger's proposed fare as-is. `auto`: done by the driver's Auto-Pilot. */
+  async function acceptRequestAsDriver(
+    requestId: number,
+    driverId: number,
+    now: number,
+    opts: { auto?: boolean } = {},
+  ) {
     const driver = await mustUser(driverId);
     const req = await mustPendingRequest(requestId, now);
     await assertDriverCanServe(driver, req);
-    return confirmRide({ requestId, driverId, fareBdt: req.offeredFareBdt, bidId: null, now });
+    await assertPassengerFree(req.passengerId);
+    return confirmRide({
+      requestId,
+      driverId,
+      fareBdt: req.offeredFareBdt,
+      bidId: null,
+      now,
+      auto: opts.auto === true,
+    });
   }
 
-  /** Passenger accepts one driver's counter-fare. */
-  async function acceptBid(bidId: number, passengerId: number, now: number) {
+  /**
+   * Passenger accepts one driver's counter-fare. `auto`: done by the passenger's Auto-Pilot.
+   * A bid that the driver's Auto-Pilot placed also counts as an Auto-Pilot match (the driver may be away).
+   */
+  async function acceptBid(
+    bidId: number,
+    passengerId: number,
+    now: number,
+    opts: { auto?: boolean } = {},
+  ) {
     const [bid] = await db.select().from(rideBids).where(eq(rideBids.id, bidId)).limit(1);
     if (!bid) throw new RideError("not_found", 404, "Bid not found.");
     const req = await mustPendingRequest(bid.requestId, now);
@@ -575,12 +708,14 @@ export function createRidesRepo(d1: D1Database) {
       throw new RideError("not_pending", 409, "That offer is no longer pending.");
     const driver = await mustUser(bid.driverId);
     await assertDriverCanServe(driver, req);
+    await assertPassengerFree(passengerId);
     return confirmRide({
       requestId: req.id,
       driverId: bid.driverId,
       fareBdt: bid.counterFareBdt,
       bidId: bid.id,
       now,
+      auto: opts.auto === true || bid.isAuto,
     });
   }
 
@@ -693,6 +828,18 @@ export function createRidesRepo(d1: D1Database) {
       throw new RideError("own_offer", 403, "You cannot book your own ride offer.");
     if ((await activeTrips(passengerId, "passenger")).length > 0)
       throw new RideError("trip_active", 409, "You already have an active trip.");
+    await expireStale(now);
+    const [openReq] = await db
+      .select({ id: rideRequests.id })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.passengerId, passengerId), eq(rideRequests.status, "pending")))
+      .limit(1);
+    if (openReq)
+      throw new RideError(
+        "request_exists",
+        409,
+        "You have an open ride request. Cancel it before booking a seat.",
+      );
 
     const results = await d1.batch([
       d1
@@ -712,12 +859,26 @@ export function createRidesRepo(d1: D1Database) {
              CASE vehicle_type WHEN 'bike' THEN 'bike' ELSE 'shared' END,
              origin_label, origin_lat, origin_lng, destination_label, destination_lat, destination_lng,
              distance_km, departure_at, 'matched', ?3, ?3
-           FROM ride_offers WHERE id = ?1 AND changes() = 1`,
+           FROM ride_offers WHERE id = ?1 AND changes() = 1
+             AND NOT EXISTS (SELECT 1 FROM rides x WHERE x.passenger_id = ?2
+               AND x.status IN ('matched', 'driver_arriving', 'in_progress'))`,
         )
         .bind(offerId, passengerId, now),
     ]);
     if (results[0].meta.changes !== 1)
       throw new RideError("no_seats", 409, "No seats left on this ride (or it already departed).");
+    if (results[1].meta.changes !== 1) {
+      // A double tap raced this booking: give the seat back.
+      await d1
+        .prepare(
+          `UPDATE ride_offers SET seats_available = seats_available + 1,
+             status = CASE WHEN status = 'full' THEN 'open' ELSE status END
+           WHERE id = ?1 AND seats_available < seats_total`,
+        )
+        .bind(offerId)
+        .run();
+      throw new RideError("trip_active", 409, "You already have an active trip.");
+    }
     return Number(results[1].meta.last_row_id);
   }
 
@@ -762,6 +923,12 @@ export function createRidesRepo(d1: D1Database) {
     return t;
   }
 
+  /** The raw trip row (for the Auto-Pilot engine), no access check. */
+  async function tripRow(tripId: number) {
+    const [t] = await db.select().from(rides).where(eq(rides.id, tripId)).limit(1);
+    return t ?? null;
+  }
+
   async function getTrip(tripId: number, userId: number) {
     const t = await mustTripFor(tripId, userId);
     const [view] = await tripsToViews([t], userId);
@@ -785,6 +952,12 @@ export function createRidesRepo(d1: D1Database) {
     const rule = TRANSITIONS[next];
     if (rule.driverOnly && trip.driverId !== userId)
       throw new RideError("forbidden", 403, "Only the driver can update this step.");
+    if (next !== "cancelled" && awaitingConfirm(trip))
+      throw new RideError(
+        "awaiting_confirm",
+        409,
+        "Both of you need to confirm this Auto-Pilot ride first.",
+      );
     const done = await db
       .update(rides)
       .set({
@@ -801,23 +974,68 @@ export function createRidesRepo(d1: D1Database) {
         `This trip is ${trip.status}; it cannot move to ${next}.`,
       );
 
-    if (next === "cancelled") {
-      if (trip.requestId !== null)
-        await db
-          .update(rideRequests)
-          .set({ status: "cancelled", updatedAt: now })
-          .where(eq(rideRequests.id, trip.requestId));
-      if (trip.offerId !== null)
-        await d1
-          .prepare(
-            `UPDATE ride_offers
-               SET seats_available = seats_available + 1,
-                   status = CASE WHEN status = 'full' THEN 'open' ELSE status END
-             WHERE id = ?1 AND seats_available < seats_total`,
-          )
-          .bind(trip.offerId)
-          .run();
+    if (next === "cancelled") await releaseSource(trip, now);
+  }
+
+  /** One side confirms an Auto-Pilot match inside its window. */
+  async function confirmTrip(tripId: number, userId: number, now: number) {
+    const trip = await mustTripFor(tripId, userId);
+    if (trip.confirmDeadline === null || trip.status !== "matched")
+      throw new RideError("nothing_to_confirm", 409, "This ride does not need a confirmation.");
+    if (now > trip.confirmDeadline)
+      throw new RideError("confirm_late", 409, "Too late: the 1 minute to confirm has passed.");
+    const col = trip.passengerId === userId ? rides.passengerConfirmedAt : rides.driverConfirmedAt;
+    await db
+      .update(rides)
+      .set({
+        ...(trip.passengerId === userId
+          ? { passengerConfirmedAt: now }
+          : { driverConfirmedAt: now }),
+        updatedAt: now,
+      })
+      .where(and(eq(rides.id, tripId), eq(rides.status, "matched"), sql`${col} IS NULL`));
+    return getTrip(tripId, userId);
+  }
+
+  /**
+   * Auto-Pilot matches nobody (or only one person) confirmed in time are cancelled by the system.
+   * Returns the trips that were cancelled, so the caller can notify people and retry rules.
+   */
+  async function expireUnconfirmed(now: number) {
+    const due = await db
+      .select()
+      .from(rides)
+      .where(
+        and(
+          eq(rides.status, "matched"),
+          sql`${rides.confirmDeadline} IS NOT NULL AND ${rides.confirmDeadline} < ${now}`,
+          sql`(${rides.passengerConfirmedAt} IS NULL OR ${rides.driverConfirmedAt} IS NULL)`,
+        ),
+      )
+      .limit(50);
+    const cancelled: TripRow[] = [];
+    for (const t of due) {
+      const done = await db
+        .update(rides)
+        .set({
+          status: "cancelled",
+          cancelReason: "no_response",
+          cancelledBy: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(rides.id, t.id),
+            eq(rides.status, "matched"),
+            sql`(${rides.passengerConfirmedAt} IS NULL OR ${rides.driverConfirmedAt} IS NULL)`,
+          ),
+        )
+        .returning({ id: rides.id });
+      if (done.length === 0) continue;
+      await releaseSource(t, now);
+      cancelled.push(t);
     }
+    return cancelled;
   }
 
   // ------------------------------------------------------------ chat
@@ -842,28 +1060,44 @@ export function createRidesRepo(d1: D1Database) {
       .returning();
     return row;
   }
+  /**
+   * Each side rates the other once per completed trip. The "already rated?" guard and the partner's
+   * new score are one batch, so a double tap or a replayed request can never count twice.
+   * Score = weighted rolling average (new rating weighs 1/5), rounded to one decimal, e.g. 4.8.
+   */
   async function rateTrip(tripId: number, userId: number, rating: number) {
     const trip = await mustTripFor(tripId, userId);
-    if (trip.status !== "completed") {
+    if (trip.status !== "completed")
       throw new RideError("invalid_state", 409, "You can only rate a completed trip.");
-    }
-    const partnerId = trip.driverId === userId ? trip.passengerId : trip.driverId;
-    const [partner] = await db.select().from(rideUsers).where(eq(rideUsers.id, partnerId)).limit(1);
-    if (!partner) {
-      throw new RideError("not_found", 404, "Partner not found.");
-    }
-    // Rolling average rounded to 1 decimal place (e.g. 4.8)
-    const nextRating = Math.round(((partner.rating * 4 + rating) / 5) * 10) / 10;
-    await db.update(rideUsers).set({ rating: nextRating }).where(eq(rideUsers.id, partnerId));
+    const asPassenger = trip.passengerId === userId;
+    const partnerId = asPassenger ? trip.driverId : trip.passengerId;
+    const column = asPassenger ? "passenger_rating" : "driver_rating";
+    const results = await d1.batch([
+      d1
+        .prepare(
+          `UPDATE rides SET ${column} = ?1 WHERE id = ?2 AND status = 'completed' AND ${column} IS NULL`,
+        )
+        .bind(rating, tripId),
+      d1
+        .prepare(
+          `UPDATE ride_users SET rating = ROUND((rating * 4 + ?1) / 5.0, 1)
+           WHERE id = ?2 AND changes() = 1`,
+        )
+        .bind(rating, partnerId),
+    ]);
+    if (results[0].meta.changes !== 1)
+      throw new RideError("already_rated", 409, "You already rated this trip.");
   }
 
   return {
     ensureProfile,
     getProfile,
+    updatePhone,
     updateVehicle,
     createRequest,
     myOpenRequest,
     cancelRequest,
+    requeueRequest,
     openRequestsForDriver,
     placeBid,
     myBids,
@@ -876,7 +1110,10 @@ export function createRidesRepo(d1: D1Database) {
     bookSeat,
     currentTrips,
     getTrip,
+    tripRow,
     advanceTrip,
+    confirmTrip,
+    expireUnconfirmed,
     listMessages,
     sendMessage,
     rateTrip,

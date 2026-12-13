@@ -1,16 +1,10 @@
 /**
  * FRONTEND / PAGE: /rides, the Rides & Bus workspace (full screen).
  * This file only decides LAYOUT and WHICH panel to show; panels live in src/client/features/rides/components.
- *
- *  Desktop (lg+): LEFT = header + all functions   RIGHT = map (sticky, same visual weight as the left column)
- *  Phone:         one column; the map sits above the request form
- *
- *  Passenger mode:  active trip  ->  else open request + driver bids  ->  else request form (+ seat offers)
- *  Driver mode:     active trips +  vehicle setup  OR  request feed (accept / counter-bid) + my ride offers
  */
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { ArrowRightLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { findLandmark, type Place } from "../../shared/rideGeo";
 import type { Profile } from "../../shared/schemas/rides";
 import { ActiveTripPanel } from "../features/rides/components/ActiveTripPanel";
@@ -38,7 +32,6 @@ export const Route = createFileRoute("/rides")({
   component: RidesScreen,
 });
 
-/** True from the `lg` breakpoint (1024px): the map moves to the right-hand panel. */
 function useIsDesktop() {
   const query = "(min-width: 1024px)";
   const [desktop, setDesktop] = useState(
@@ -86,13 +79,14 @@ function RidesBody() {
 }
 
 const isLive = (status: string) => status !== "completed" && status !== "cancelled";
+/** Must match the server's shared-ride passenger cap (rideLimits.sharedPassengerCap). */
+const SHARED_CAP = 3;
 
 function Workspace({ user }: { user: Profile }) {
   const { mode, setMode, dismissedTrips } = useRideSession();
   const desktop = useIsDesktop();
   const trips = useCurrentTrips(user.id);
 
-  // Route being planned in the passenger form. Shared by the map and the form so they always agree.
   const [pickup, setPickup] = useState<Place | null>(
     () => findLandmark("NSU Main Gate, Bashundhara") ?? null,
   );
@@ -100,7 +94,7 @@ function Workspace({ user }: { user: Profile }) {
     () => findLandmark("Uttara Sector 11") ?? null,
   );
   const [target, setTarget] = useState<MapTarget>("destination");
-  const [vehicle, setVehicle] = useState<FormType>("bike"); // ride type picked in the form, shown by the hero banner
+  const [vehicle, setVehicle] = useState<FormType>("bike");
 
   const all = (trips.data ?? []).filter((t) => !dismissedTrips.includes(t.id));
   const asPassenger = all.filter((t) => t.myRole === "passenger");
@@ -110,21 +104,38 @@ function Workspace({ user }: { user: Profile }) {
     isLive(t.status),
   ).length;
 
-  const hasActiveTrip = asPassenger.some((t) => isLive(t.status));
-  const request = useMyRequest(user.id, mode === "passenger" && !hasActiveTrip);
-  const planning = mode === "passenger" && !hasActiveTrip && !request.data;
+  // An Auto-Pilot match waiting for MY confirmation (often opened from the lock-screen push) jumps to
+  // the right mode once, so the 1-minute confirm banner is on screen straight away.
+  const switchedFor = useRef<number | null>(null);
+  const needsMe = all.find(
+    (t) => t.status === "matched" && t.confirmDeadline !== null && !t.myConfirmed,
+  );
+  useEffect(() => {
+    if (!needsMe || switchedFor.current === needsMe.id) return;
+    switchedFor.current = needsMe.id;
+    if (needsMe.myRole !== mode) setMode(needsMe.myRole);
+  }, [needsMe, mode, setMode]);
 
-  // What the map shows: the form's route while planning, otherwise the route of the open request / current trip.
+  // Bike and car rides are one at a time; a car on shared rides can keep taking passengers up to the cap.
+  const liveDriving = asDriver.filter((t) => isLive(t.status));
+  const driverCanTakeMore =
+    liveDriving.length === 0 ||
+    (liveDriving.every((t) => t.rideType === "shared") && liveDriving.length < SHARED_CAP);
+
+  // Keep passenger home page hidden until the trip (including Completed receipt) is dismissed with "Done"
+  const hasPassengerTripScreen = asPassenger.length > 0;
+  const request = useMyRequest(user.id, mode === "passenger" && !hasPassengerTripScreen);
+  const planning = mode === "passenger" && !hasPassengerTripScreen && !request.data;
+
   const liveTrip = mine.find((t) => isLive(t.status)) ?? mine[0];
   const mapRoute: { pickup: Place | null; destination: Place | null } = planning
     ? { pickup, destination }
-    : mode === "passenger" && request.data && !hasActiveTrip
+    : mode === "passenger" && request.data && !hasPassengerTripScreen
       ? { pickup: request.data.pickup, destination: request.data.destination }
       : liveTrip
         ? { pickup: liveTrip.pickup, destination: liveTrip.destination }
         : { pickup: null, destination: null };
 
-  // Real road route for whatever the map is showing.
   const road = useRoadRoute(mapRoute.pickup, mapRoute.destination);
 
   const mapProps = {
@@ -148,7 +159,6 @@ function Workspace({ user }: { user: Profile }) {
   return (
     <div className="min-h-dvh bg-ride-bg">
       <div className="pb-10 lg:grid lg:grid-cols-[5fr_6fr] lg:items-stretch lg:gap-6 lg:pb-6">
-        {/* LEFT: header + every function */}
         <div className="min-w-0">
           <RidesHeader />
 
@@ -160,7 +170,9 @@ function Workspace({ user }: { user: Profile }) {
                 className="flex w-full items-center justify-between rounded-2xl border border-ride-warn-line bg-ride-warn-bg px-4 py-2.5 text-left text-xs font-bold text-ride-warn-ink"
               >
                 <span>
-                  You have an active trip as {mode === "passenger" ? "a driver" : "a passenger"}.
+                  {needsMe && needsMe.myRole !== mode
+                    ? `A ride as ${mode === "passenger" ? "driver" : "passenger"} needs your confirmation.`
+                    : `You have an active trip as ${mode === "passenger" ? "a driver" : "a passenger"}.`}
                 </span>
                 <span className="flex items-center gap-1">
                   View <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -173,15 +185,11 @@ function Workspace({ user }: { user: Profile }) {
             ))}
 
             {mode === "passenger" ? (
-              hasActiveTrip ? null : request.data ? (
-                <>
-                  <RideHero kind={request.data.rideType} />
-                  <PassengerRequestPanel userId={user.id} request={request.data} />
-                </>
+              hasPassengerTripScreen ? null : request.data ? (
+                <PassengerRequestPanel userId={user.id} request={request.data} />
               ) : (
                 <>
                   <RideHero kind={vehicle} />
-                  {/* Phones: map under the banner. Desktop: the map is the right-hand panel. */}
                   {!desktop && <RideMap {...mapProps} />}
                   <RideForm
                     userId={user.id}
@@ -196,7 +204,7 @@ function Workspace({ user }: { user: Profile }) {
                   <PassengerOffers userId={user.id} />
                 </>
               )
-            ) : user.vehicleType ? (
+            ) : !driverCanTakeMore ? null : user.vehicleType ? (
               <>
                 <DriverDashboard user={user} trips={asDriver} />
                 <DriverOffers user={user} />
@@ -207,10 +215,8 @@ function Workspace({ user }: { user: Profile }) {
           </div>
         </div>
 
-        {/* RIGHT (desktop only): the map. Sticky, and no taller than the form column next to it. */}
         {desktop && (
           <aside className="min-w-0" aria-label="Map">
-            {/* Stretches to the height of the left column, and stays in view while that column scrolls. */}
             <div className="sticky top-6 h-full max-h-[calc(100dvh-3rem)] min-h-[520px]">
               <RideMap {...mapProps} fill />
             </div>

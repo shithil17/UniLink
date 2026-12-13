@@ -374,4 +374,18 @@ export const rideLimits = {
   tripHistorySize: 10,
   // ceiling: a completed or cancelled trip stays on screen this long so both sides see the outcome. Revisit if people miss the result.
   finishedTripVisibleMs: 10 * MINUTE,
+  // ceiling: time window for both sides to confirm an Auto-Pilot match before auto-cancelling.
+  autoConfirmWindowMs: 5 * MINUTE,
+  // ceiling: timeout for Gemini Auto-Pilot command parsing requests.
+  aiTimeoutMs: 15_000,
+  // ceiling: lookahead horizon for Auto-Pilot rules without an explicit time window.
+  autoNoWindowHorizonMs: 24 * HOUR,
+  // ceiling: max live bids an Auto-Pilot sweep can place per cycle.
+  autoMaxLiveBids: 5,
+  // ceiling: max concurrent active Auto-Pilot rules per driver.
+  autoMaxActiveRules: 5,
+  // ceiling: max Auto-Pilot AI preview/parse calls per user per hour.
+  autoPreviewPerHour: 30,
+  // ceiling: max trip chat messages per user per minute.
+  chatPerMinute: 30,
 } as const;

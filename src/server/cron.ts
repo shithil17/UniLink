@@ -10,6 +10,8 @@ import { chatRepo } from "./repos/chat";
 import { lostFoundPurgeWindow } from "./repos/lostFound";
 import { resourceFilesRepo } from "./repos/resourceFiles";
 import { resourceRequestsRepo } from "./repos/resources";
+
+export const RIDES_AUTOPILOT_CRON = "* * * * *";
 import { resourceSharesRepo } from "./repos/resourceShares";
 
 // Resource files have two lives: D1 keeps the small history record, while R2 holds the actual bytes.

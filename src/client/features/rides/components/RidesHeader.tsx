@@ -1,6 +1,12 @@
-﻿import { useQueryClient } from "@tanstack/react-query";
+/** FRONTEND / HEADER: brand, Passenger / Driver switch, the signed-in profile, phone number and Auto-Pilot. */
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { errorMessage } from "@/lib/api";
+import { updatePhoneInput } from "../../../../shared/schemas/rides";
+import { ridesApi } from "../api";
 import { useRideSession } from "../session-context";
+import { AutoPilotButton } from "./AutoPilotButton";
 import { Avatar, Rating } from "./parts";
 
 export function RidesHeader() {
@@ -10,41 +16,31 @@ export function RidesHeader() {
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const hasPhone = Boolean(active?.phone && active.phone !== "Not set");
 
   const startEdit = () => {
     setPhone(hasPhone && active ? active.phone : "");
-    setError(null);
     setEditing(true);
   };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    const cleaned = phone.trim();
-    if (cleaned.length < 6) {
-      setError("Enter a valid phone number.");
+    // Same rule as the server (shared schema), so most mistakes are caught before a round trip.
+    const parsed = updatePhoneInput.safeParse({ phone });
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message ?? "Enter a valid phone number.");
       return;
     }
-
     setSaving(true);
-    setError(null);
     try {
-      const res = await fetch("/api/rides/me/phone", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleaned }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { message?: string };
-        setError(data.message ?? "Could not save phone number.");
-        return;
-      }
-      await queryClient.invalidateQueries({ queryKey: ["rides", "users"] });
+      const profile = await ridesApi.updatePhone({ phone });
+      queryClient.setQueryData(["rides", "me"], profile);
+      await queryClient.invalidateQueries({ queryKey: ["rides"] });
+      toast.success("Phone number saved");
       setEditing(false);
-    } catch {
-      setError("Network error. Try again.");
+    } catch (err) {
+      toast.error(errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -71,6 +67,7 @@ export function RidesHeader() {
           ).map(([id, label]) => (
             <button
               key={id}
+              type="button"
               role="tab"
               aria-selected={mode === id}
               onClick={() => setMode(id)}
@@ -98,13 +95,16 @@ export function RidesHeader() {
               </span>
             </span>
             {!editing && (
-              <button
-                type="button"
-                onClick={startEdit}
-                className="shrink-0 rounded-full bg-ride-chip px-2.5 py-1 text-[11px] font-bold text-ride-coral hover:opacity-85"
-              >
-                {hasPhone ? "Edit" : "+ Add phone"}
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <AutoPilotButton />
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  className="shrink-0 rounded-full bg-ride-chip px-2.5 py-1 text-[11px] font-bold text-ride-coral hover:opacity-85"
+                >
+                  {hasPhone ? "Edit" : "+ Add phone"}
+                </button>
+              </div>
             )}
           </div>
 
@@ -116,18 +116,21 @@ export function RidesHeader() {
               <div className="flex items-center gap-2">
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="e.g. 017XXXXXXXX"
+                  placeholder="e.g. 01712345678"
+                  aria-label="Phone number"
                   autoFocus
-                  className="min-w-0 flex-1 rounded-xl border border-ride-line bg-ride-bg px-2.5 py-1.5 text-xs text-ride-ink outline-none focus:border-ride-coral"
+                  className="min-w-0 flex-1 rounded-xl border border-ride-line bg-ride-bg px-2.5 py-1.5 text-base text-ride-ink outline-none focus:border-ride-coral sm:text-xs"
                 />
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-xl bg-ride-coral px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                  className="w-16 rounded-xl bg-ride-coral px-3 py-1.5 text-xs font-bold text-ride-on-coral disabled:opacity-50"
                 >
-                  {saving ? "Saving..." : "Save"}
+                  {saving ? "…" : "Save"}
                 </button>
                 <button
                   type="button"
@@ -137,7 +140,6 @@ export function RidesHeader() {
                   Cancel
                 </button>
               </div>
-              {error && <p className="text-[11px] text-red-500">{error}</p>}
             </form>
           )}
         </div>
