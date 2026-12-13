@@ -18,6 +18,8 @@ import { roleChangeConfirm, userActionConfirm } from "@/lib/modConfirm";
 import { canActOn, type Role } from "../../../shared/modPolicy";
 import { reasonBody, type ModUser } from "../../../shared/schemas/moderation";
 import { useConfirm } from "@/lib/useConfirm";
+import { muteEndText } from "@/lib/chatView";
+import { MuteSheet } from "./MuteSheet";
 import { ReasonField } from "./ReasonField";
 
 type Values = z.infer<typeof reasonBody>;
@@ -61,6 +63,7 @@ function UserActions({
     defaultValues: { reason: "" },
   });
   const [temporary, setTemporary] = useState<string | null>(null);
+  const [muting, setMuting] = useState(false);
   // Read once when the sheet opens: the pause is shown in whole minutes, so no ticking is needed.
   const [openedAt] = useState(() => Date.now());
   const allowed = canActOn(me, user);
@@ -100,6 +103,7 @@ function UserActions({
     roleName[user.role],
     user.bannedAt === null ? null : "Banned",
     flagged ? "Flagged" : null,
+    user.mute ? "Muted" : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -126,6 +130,11 @@ function UserActions({
             ) : (
               "The pause on posting is over."
             )}
+          </p>
+        ) : null}
+        {user.mute ? (
+          <p className="text-soft">
+            Muted in chat {muteEndText(user.mute.until)}. Reason: {user.mute.reason}
           </p>
         ) : null}
         {temporary ? (
@@ -179,6 +188,19 @@ function UserActions({
                 >
                   Reset password
                 </Button>
+                {user.mute ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={() => void run("unmute", "User unmuted")()}
+                  >
+                    Unmute
+                  </Button>
+                ) : null}
+                <Button type="button" variant="outline" size="lg" onClick={() => setMuting(true)}>
+                  {user.mute ? "Change mute" : "Mute in chat"}
+                </Button>
                 {flagged ? (
                   <Button
                     type="button"
@@ -215,6 +237,12 @@ function UserActions({
           </form>
         )}
       </div>
+      <MuteSheet
+        user={muting ? user : null}
+        mode="mute"
+        onClose={() => setMuting(false)}
+        onDone={onClose}
+      />
       {confirm.element}
     </>
   );

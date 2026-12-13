@@ -11,6 +11,7 @@ import {
 } from "../../moderation/postTypes";
 import { notify } from "../../notify";
 import { moderatedPostsRepo } from "../../repos/moderatedPosts";
+import { reportsRepo } from "../../repos/reports";
 import type { Actor } from "./actions";
 
 export type PostDecisionFailure = "unknown_target" | "not_found" | "not_held";
@@ -22,7 +23,7 @@ export type PostDecision =
   | { decision: "reject"; reason: string; category: z.infer<typeof rejectCategory> };
 
 /**
- * A mod's decision on a held post. It overrides whatever the model said: the status is set, an audit
+ * A mod's decision on a held post (one the rules held, one that reports hid, or an appeal). The status is set, an audit
  * row keeps the before-snapshot (status and the model's category, confidence and rule flags) and the
  * reason, and the author is told through `notify()` either way. A rejection carries a category, which
  * the author sees as a category-level message, never the mod's reason.
@@ -80,6 +81,31 @@ export async function decidePost(
       : { targetType: target.type, targetId: target.id, category: decision.category },
     { now, push: opts.push },
   );
+  if (approve) {
+    // Approving a post that reports hid clears those reports: the mod has looked and it stays up.
+    const note = "Approved after review";
+    const closed = await reportsRepo(db).resolveOpenForTarget(
+      target.type,
+      String(target.id),
+      actor.id,
+      note,
+      now,
+    );
+    for (const row of closed) {
+      await audit(
+        db,
+        {
+          actor: actor.id,
+          action: auditActions.resolveReport,
+          targetType: "report",
+          targetId: row.id,
+          before: { status: "open" },
+          reason: note,
+        },
+        now,
+      );
+    }
+  }
   if (approve) await type.afterApprove?.(db, target.id, { now, push: opts.push });
   return { ok: true };
 }

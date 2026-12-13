@@ -91,6 +91,18 @@ export function moderatedPostsRepo(db: Db, table: ModeratedPostTable) {
         .returning({ id: table.id });
       return rows.length > 0;
     },
+    /**
+     * Hides a published post until a mod looks: one guarded UPDATE to `pending_review`, so two reports
+     * arriving together hide it once. False when it is not published (already held, rejected) or deleted.
+     */
+    async hide(id: number): Promise<boolean> {
+      const rows = await db
+        .update(table)
+        .set({ status: "pending_review" })
+        .where(and(eq(table.id, id), eq(table.status, "published"), isNull(table.deletedAt)))
+        .returning({ id: table.id });
+      return rows.length > 0;
+    },
     /** Moves the author's own rejected post to the queue. False when it is not theirs, not rejected, or deleted. */
     async appeal(id: number, authorId: number, now: number): Promise<boolean> {
       const rows = await db

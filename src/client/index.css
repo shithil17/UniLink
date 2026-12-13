@@ -744,3 +744,19 @@
   --color-ride-line: var(--color-line);
   --color-ride-coral: var(--color-brand);
 }
+
+/*
+ * Chat: a message's actions button is always there on touch, and on a mouse it appears while the row
+ * is hovered or has focus (so a keyboard user always reaches it). It keeps its 44px box either way,
+ * so showing it moves nothing.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .chat-msg-actions {
+    opacity: 0;
+  }
+  .chat-row:hover .chat-msg-actions,
+  .chat-row:focus-within .chat-msg-actions,
+  .chat-msg-actions:focus-visible {
+    opacity: 1;
+  }
+}

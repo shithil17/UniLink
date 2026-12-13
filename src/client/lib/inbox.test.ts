@@ -2,14 +2,18 @@ import { describe, expect, it } from "vite-plus/test";
 import { notificationType } from "../../shared/schemas/inbox";
 import {
   badgeLabel,
+  CATEGORY_LABEL,
   INBOX_BADGE_MAX,
   NOTIFICATION_HUE,
+  notificationCategory,
   notificationCopy,
   notificationHue,
   notificationTarget,
   timeAgo,
 } from "./inbox";
 
+// Shared inbox tests ensure each resource event has copy, a category, visual treatment, and a safe
+// destination. This lets request and direct-share notifications coexist with future message events.
 describe("badgeLabel", () => {
   it("is empty at zero, the count up to the cap, then capped", () => {
     expect(badgeLabel(0)).toBe("");
@@ -51,6 +55,15 @@ describe("notificationCopy for a removal", () => {
 });
 
 describe("notificationCopy for a moderator's decision", () => {
+  it("does not promise a chat message is visible: it may be past its 24 hours", () => {
+    const copy = notificationCopy("post_approved", { targetType: "chat_message" });
+    expect(copy.title).toBe("A moderator approved your chat message");
+    expect(copy.title).not.toMatch(/live/);
+    expect(copy.detail).toBe(
+      "A moderator approved it. It shows in the room if it is less than a day old.",
+    );
+  });
+
   it("tells the author of a link only the requester can see it, a request that others can", () => {
     const link = notificationCopy("post_approved", { targetType: "resource_submission" });
     expect(link.detail).toMatch(/student who asked can see/);
@@ -138,6 +151,38 @@ describe("notificationTarget", () => {
     }
   });
 
+  it("opens the chat for a removed or decided chat message", () => {
+    expect(notificationTarget("content_removed", { kind: "chat_message" })).toEqual({
+      to: "/chat",
+    });
+    for (const type of ["post_approved", "post_rejected", "post_hidden"] as const) {
+      expect(notificationTarget(type, { targetType: "chat_message", targetId: 9 })).toEqual({
+        to: "/chat",
+      });
+    }
+  });
+
+  it("opens lost and found for its removals, decisions and possible matches", () => {
+    expect(notificationTarget("content_removed", { kind: "lost_found" })).toEqual({
+      to: "/lostfound/mine",
+    });
+    for (const type of ["post_approved", "post_rejected"] as const) {
+      expect(notificationTarget(type, { targetType: "lost_found", targetId: 9 })).toEqual({
+        to: "/lostfound/$postId",
+        params: { postId: "9" },
+      });
+      expect(notificationTarget(type, { targetType: "lost_found" })).toEqual({
+        to: "/lostfound/mine",
+      });
+    }
+    expect(notificationTarget("lost_found_possible_match", { postId: 4 })).toEqual({
+      to: "/lostfound/$postId",
+      params: { postId: "4" },
+    });
+    expect(notificationTarget("lost_found_possible_match", {})).toBeNull();
+    expect(notificationTarget("lost_found_possible_match", { postId: "4" })).toBeNull();
+  });
+
   it("goes nowhere for an accepted link, where the request is closed to everyone else", () => {
     expect(notificationTarget("resource_accepted", { requestId: 7 })).toBeNull();
   });
@@ -151,5 +196,50 @@ describe("notificationTarget", () => {
 
   it("has no screen for the kinds that are only read", () => {
     expect(notificationTarget("push_test", {})).toBeNull();
+  });
+});
+
+describe("resource sharing in the inbox", () => {
+  it("labels requests, responses, shares, receipts and their moderation as Resource sharing", () => {
+    for (const type of [
+      "resource_requested",
+      "resource_submitted",
+      "resource_accepted",
+      "resource_shared",
+      "resource_received",
+    ] as const) {
+      expect(notificationCategory(type, {})).toBe("resource_sharing");
+    }
+    expect(notificationCategory("content_removed", { kind: "resource_share" })).toBe(
+      "resource_sharing",
+    );
+    expect(notificationCategory("post_approved", { targetType: "resource_share" })).toBe(
+      "resource_sharing",
+    );
+    expect(notificationCategory("push_test", {})).toBeNull();
+    expect(notificationCategory("post_approved", { targetType: "something_else" })).toBeNull();
+    expect(CATEGORY_LABEL.resource_sharing).toBe("Resource sharing");
+  });
+
+  it("opens a share from its notification, and falls back safely on a bad payload", () => {
+    expect(notificationTarget("resource_shared", { shareId: 7 })).toEqual({
+      to: "/resources/shares/$shareId",
+      params: { shareId: "7" },
+    });
+    expect(notificationTarget("resource_received", { shareId: 7 })).toEqual({
+      to: "/resources/shares/$shareId",
+      params: { shareId: "7" },
+    });
+    expect(notificationTarget("resource_received", { requestId: 3 })).toEqual({
+      to: "/resources",
+      search: { tab: "help" },
+    });
+    expect(notificationTarget("content_removed", { kind: "resource_share" })).toEqual({
+      to: "/resources",
+      search: { tab: "shared" },
+    });
+    for (const bad of [{}, { shareId: "7" }, { shareId: -1 }, { shareId: 1.5 }]) {
+      expect(notificationTarget("resource_shared", bad)).toBeNull();
+    }
   });
 });

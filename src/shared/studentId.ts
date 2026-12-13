@@ -85,3 +85,13 @@ export function parseStudentId(raw: string, now: number = Date.now()): ParsedStu
 export function isValidStudentId(raw: string, now: number = Date.now()): boolean {
   return parseStudentId(raw, now) !== null;
 }
+
+/**
+ * The program code (last two digits) of a stored student ID suffix, or null when it is not an NSU
+ * program (the seeded admin's suffix is "000"). Lets the server work out a room without keeping the
+ * suffix itself around.
+ */
+export function programCodeOfSuffix(suffix: string): string | null {
+  const code = suffix.slice(-2);
+  return suffix.length >= 2 && Object.hasOwn(NSU_PROGRAM_CODES, code) ? code : null;
+}

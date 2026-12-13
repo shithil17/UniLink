@@ -112,6 +112,7 @@ describe("user list", () => {
       "createdAt",
       "id",
       "mustChangePassword",
+      "mute",
       "postingBlockedUntil",
       "probingFlaggedAt",
       "role",

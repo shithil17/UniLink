@@ -60,13 +60,14 @@ function RemoveForm({
           id={`remove-reason-${report.id}`}
           submitLabel={`Remove ${name}`}
           variant="destructive"
+          hint="The author sees this reason in their inbox. It also goes in the audit log."
           onCancel={onClose}
           onSubmit={(reason) =>
             confirm.ask({
               ...removeReportedConfirm(report, reason),
               run: async () => {
                 await remove.mutateAsync({ id: report.id, reason });
-                toast.success(`${name === "link" ? "Link" : "Request"} removed. Reports closed.`);
+                toast.success(`${name[0].toUpperCase()}${name.slice(1)} removed. Reports closed.`);
                 onClose();
               },
             })

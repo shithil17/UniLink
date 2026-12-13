@@ -23,12 +23,15 @@ const post: ModQueuePost = {
   targetType: "lost_found",
   id: 3,
   text: ["Found a black umbrella"],
+  photos: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,
   flags: ["url"],
   model: "clef-flash",
   appealed: true,
+  reportCount: 0,
+  reportReasons: [],
 };
 
 function Harness({ onReject }: { onReject: (v: unknown) => Promise<unknown> }) {
@@ -59,6 +62,45 @@ describe("PostRow", () => {
     expect(screen.getByText("Found a black umbrella")).toBeTruthy();
     expect(screen.getByText(/Scam or spam/)).toBeTruthy();
     expect(screen.getByText(/64% sure/)).toBeTruthy();
+  });
+
+  it("never shows the model's name, and hides the note when nothing was found", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostRow
+          post={{ ...post, category: "fine", confidence: null, model: "stub" }}
+          onReject={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText(/stub/)).toBeNull();
+    expect(screen.queryByText(/No issue found/)).toBeNull();
+  });
+
+  it("says a post was hidden after reports and lists the reasons", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostRow
+          post={{ ...post, reportCount: 3, reportReasons: ["Spam", "Scam", "Fake"] }}
+          onReject={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Hidden after 3 reports")).toBeTruthy();
+    expect(screen.getByText("Scam")).toBeTruthy();
+  });
+
+  it("shows the post's photos so a mod can check them before approving", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostRow post={{ ...post, photos: ["a.webp", "b.webp"] }} onReject={() => {}} />
+      </QueryClientProvider>,
+    );
+    const imgs = screen.getAllByRole("img");
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([
+      "/api/photos/a.webp",
+      "/api/photos/b.webp",
+    ]);
   });
 
   it("sends nothing on Approve until the confirm sheet is confirmed", async () => {

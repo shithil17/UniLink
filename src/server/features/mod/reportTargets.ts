@@ -1,9 +1,15 @@
 import type { z } from "zod";
 import type { reportTargetType } from "../../../shared/schemas/common";
 import type { Db } from "../../db/client";
+import { chatRepo } from "../../repos/chat";
+import { lostFoundRepo } from "../../repos/lostFound";
 import { resourceRequestsRepo, resourceSubmissionsRepo } from "../../repos/resources";
+import { resourceSharesRepo } from "../../repos/resourceShares";
 import { usersRepo } from "../../repos/users";
 
+// Reports use this registry to answer three questions for each content type: can this viewer report
+// it, what should moderators see in the queue, and who owns it for audit/removal. Registering direct
+// shares here lets them use the app's existing report workflow instead of creating a second system.
 type ReportTargetType = z.infer<typeof reportTargetType>;
 
 /** How a kind of target takes part in reporting. Each post type adds one entry, with its enum value. */
@@ -55,5 +61,37 @@ export const reportTargets: Record<ReportTargetType, ReportTarget> = {
     // Mods judge a reported link by where it points, so its label is the link itself.
     labels: (db, ids) => resourceSubmissionsRepo(db).urlsByIds(ids),
     owners: (db, ids) => resourceSubmissionsRepo(db).authorIdsByIds(ids),
+  },
+  resource_share: {
+    async find(db, id, viewerId) {
+      const shares = resourceSharesRepo(db);
+      const share = await shares.find(id);
+      if (!share || share.deletedAt !== null) return null;
+      if (share.authorId === viewerId) return { ownerId: share.authorId };
+      // Only its recipients see a share, and only once it is published.
+      if (share.status !== "published" || !(await shares.isRecipient(id, viewerId))) return null;
+      return { ownerId: share.authorId };
+    },
+    // The link, or the file names: what a mod needs to judge it.
+    labels: (db, ids) => resourceSharesRepo(db).labelsByIds(ids),
+    owners: (db, ids) => resourceSharesRepo(db).authorIdsByIds(ids),
+  },
+  lost_found: {
+    async find(db, id, viewerId) {
+      // A held or rejected post is the author's alone, so a stranger cannot report (or probe for) it.
+      const post = await lostFoundRepo(db).findVisible(id, { id: viewerId, role: "student" });
+      return post ? { ownerId: post.authorId } : null;
+    },
+    labels: (db, ids) => lostFoundRepo(db).labelsByIds(ids),
+    owners: (db, ids) => lostFoundRepo(db).authorIdsByIds(ids),
+  },
+  chat_message: {
+    async find(db, id) {
+      // A held, refused, removed or expired message is not in the room, so nobody can report it.
+      const message = await chatRepo(db).findReportable(id, Date.now());
+      return message ? { ownerId: message.authorId } : null;
+    },
+    labels: (db, ids) => chatRepo(db).labelsByIds(ids),
+    owners: (db, ids) => chatRepo(db).authorIdsByIds(ids),
   },
 };

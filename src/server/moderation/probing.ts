@@ -25,6 +25,18 @@ export async function mayPost(
   if (!newAccount.ok)
     return { ok: false, reason: "new_account", retryAfterMs: newAccount.retryAfterMs };
 
+  return probingCooldown(db, user, now);
+}
+
+/**
+ * The probing cooldown alone, without the new-account wait. `mayPost` ends with it; chat, which new
+ * accounts may use at once, calls it directly.
+ */
+export async function probingCooldown(
+  db: Db,
+  user: Pick<SessionUser, "id">,
+  now: number = Date.now(),
+): Promise<{ ok: true } | { ok: false; reason: "cooldown"; retryAfterMs: number }> {
   const state = await usersRepo(db).probingState(user.id);
   const until = state?.postingBlockedUntil ?? 0;
   return until > now ? { ok: false, reason: "cooldown", retryAfterMs: until - now } : { ok: true };

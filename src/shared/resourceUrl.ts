@@ -43,6 +43,11 @@ const onHost = (host: string, names: readonly string[]) =>
 /** Whether a (lowercased, punycode) hostname is a link shortener, itself or a subdomain of one. */
 export const isUrlShortenerHost = (host: string): boolean => onHost(host, URL_SHORTENER_HOSTS);
 
+/** `maps.app.goo.gl`, or `goo.gl/maps/<something>`: the two Google Maps short forms. */
+function isMapsShortLink(host: string, path: string): boolean {
+  return host === "maps.app.goo.gl" || (host === "goo.gl" && /^\/maps\/[^/]/.test(path));
+}
+
 /**
  * A public-looking DNS name: at least two labels, no trailing dot, not an IP literal (`URL` turns
  * `2130706433` and `0x7f.1` into dotted IPv4, so a numeric last label catches those too) and not a
@@ -56,7 +61,7 @@ function isPublicHost(host: string): boolean {
   return !onHost(host, NON_PUBLIC_SUFFIXES);
 }
 
-export type ResourceUrlProblem = "invalid" | "shortener";
+export type ResourceUrlProblem = "invalid" | "shortener" | "http";
 
 type Checked = { url: URL; problem: null } | { url: null; problem: ResourceUrlProblem };
 
@@ -71,12 +76,13 @@ function check(raw: string): Checked {
   } catch {
     return bad("invalid");
   }
+  if (url.protocol === "http:") return bad("http");
   if (url.protocol !== "https:") return bad("invalid");
   if (url.username !== "" || url.password !== "" || url.port !== "") return bad("invalid");
   // `hostname` is already punycode for an international name, so a look-alike Unicode host shows as xn--.
   const host = url.hostname.toLowerCase();
   if (!isPublicHost(host)) return bad("invalid");
-  if (isUrlShortenerHost(host)) return bad("shortener");
+  if (isUrlShortenerHost(host) && !isMapsShortLink(host, url.pathname)) return bad("shortener");
   return { url, problem: null };
 }
 
@@ -90,3 +96,33 @@ export const parseResourceUrl = (raw: string): URL | null => check(raw).url;
 export const resourceUrlProblem = (raw: string): ResourceUrlProblem | null => check(raw).problem;
 
 export const isShareableResourceUrl = (raw: string): boolean => check(raw).url !== null;
+
+const FACEBOOK_HOSTS: readonly string[] = ["facebook.com", "fb.com", "fb.watch", "fb.me", "m.me"];
+
+/** `google.com`, `google.com.bd`, `google.co.uk`, `google.de`: a Google country domain, optional `www.`. */
+const GOOGLE_HOST = /^(?:www\.)?google\.(?:com?\.[a-z]{2}|[a-z]{2,3})$/;
+const GOOGLE_MAPS_HOST = /^maps\.google\.(?:com?\.[a-z]{2}|[a-z]{2,3})$/;
+
+/**
+ * Whether a link goes to Facebook or Google Maps, matched on whole labels. Such links carry long
+ * numeric ids and coordinates, so the card and student-ID checks leave them alone.
+ */
+export function isTrustedLink(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  if (onHost(host, FACEBOOK_HOSTS)) return true;
+  if (isMapsShortLink(host, url.pathname)) return true;
+  if (GOOGLE_MAPS_HOST.test(host)) return true;
+  return GOOGLE_HOST.test(host) && /^\/maps(?:[/?#]|$)/.test(url.pathname);
+}
+
+/** What to tell a person whose link was refused. */
+export function linkProblemMessage(problem: ResourceUrlProblem): string {
+  switch (problem) {
+    case "shortener":
+      return "Link shorteners aren't allowed. Paste the full link instead";
+    case "http":
+      return "Use the https link. Plain http links aren't allowed";
+    case "invalid":
+      return "Use a full https link to a public website";
+  }
+}

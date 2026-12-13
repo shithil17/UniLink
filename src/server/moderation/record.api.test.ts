@@ -1,11 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import {
-  FakeModelStep,
-  ModelCapReachedError,
-  StubModelStep,
-  withDailyCap,
-} from "../adapters/modelStep";
+import { FakeModelStep, ModelCapReachedError, withDailyCap } from "../adapters/modelStep";
 import { getDb } from "../db/client";
 import { limits } from "../limits";
 import { recordScreening } from "./record";
@@ -35,16 +30,7 @@ beforeEach(async () => {
 
 describe("recordScreening", () => {
   it("writes an automod audit row with the model, category, scores and a text snapshot", async () => {
-    const model = new FakeModelStep(
-      async () => ({
-        verdict: "review",
-        category: "scam_or_spam",
-        confidence: 0.6,
-        scores: { scam_or_spam: 0.6, fine: 0.3 },
-      }),
-      { name: "clef-flash" },
-    );
-    const result = await screen({ texts: ["Selling my bike, DM me"] }, { model });
+    const result = await screen({ texts: ["Selling my bike, DM me"] }, { forceReview: true });
 
     await recordScreening(db(), result, { type: "ride", id: 7 }, 5000);
 
@@ -54,25 +40,23 @@ describe("recordScreening", () => {
       action: "automod_hold",
       target_type: "ride",
       target_id: "7",
-      reason: "scam_or_spam (model)",
+      reason: "fine (forced)",
       created_at: 5000,
     });
     expect(JSON.parse(row.before ?? "")).toMatchObject({
       text: "Selling my bike, DM me",
-      model: "clef-flash",
-      category: "scam_or_spam",
-      confidence: 0.6,
-      scores: { scam_or_spam: 0.6, fine: 0.3 },
+      model: null,
+      category: "fine",
+      source: "forced",
     });
   });
 
   it("records approvals and rule rejections, and never stores an ID in the snapshot", async () => {
-    const stub = new StubModelStep();
-    await recordScreening(db(), await screen({ texts: ["fine post"] }, { model: stub }), {
+    await recordScreening(db(), await screen({ texts: ["fine post"] }), {
       type: "ride",
       id: 1,
     });
-    await recordScreening(db(), await screen({ texts: ["id 221 2345 042"] }, { model: stub }), {
+    await recordScreening(db(), await screen({ texts: ["id 221 2345 042"] }), {
       type: "ride",
       id: 2,
     });
@@ -90,7 +74,7 @@ describe("recordScreening", () => {
 });
 
 describe("withDailyCap", () => {
-  it("lets calls through up to the cap, then holds posts for review", async () => {
+  it("lets calls through up to the cap, then refuses", async () => {
     const inner = new FakeModelStep(async () => ({
       verdict: "approve",
       category: "fine",
@@ -108,8 +92,6 @@ describe("withDailyCap", () => {
       capped.review({ text: "x", images: [] }, new AbortController().signal),
     ).rejects.toBeInstanceOf(ModelCapReachedError);
 
-    const held = await screen({ texts: ["a fine post"] }, { model: capped });
-    expect(held).toMatchObject({ status: "pending_review", failure: "cap" });
     expect(inner.calls).toHaveLength(1);
   });
 });

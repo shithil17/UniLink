@@ -1,7 +1,8 @@
 import { Hono, type Context } from "hono";
 import { changePasswordRequest, loginRequest, signupRequest } from "../../../shared/schemas/auth";
 import type { AccountBannedResponse, Me } from "../../../shared/schemas/auth";
-import { parseStudentId } from "../../../shared/studentId";
+import { parseStudentId, programCodeOfSuffix } from "../../../shared/studentId";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { getDb } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUserAllowingPasswordChange } from "../../middleware/auth";
@@ -13,6 +14,7 @@ import { sessionsRepo } from "../../repos/sessions";
 import { usersRepo, type UserRow } from "../../repos/users";
 import { generateSessionToken, hashSessionToken } from "../../sessionToken";
 import { validateJson } from "../../validate";
+import { closeChatSockets } from "../chat/service";
 
 const ID_REGISTERED = {
   error: "student_id_registered",
@@ -33,6 +35,7 @@ function toMe(user: UserRow): Me {
     username: user.username,
     role: user.role,
     admissionYear: user.admissionYear,
+    programCode: programCodeOfSuffix(user.studentSuffix),
     mustChangePassword: user.mustChangePassword,
   };
 }
@@ -137,7 +140,11 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post("/logout", requireUserAllowingPasswordChange, async (c) => {
     const user = c.get("user");
-    if (user) await sessionsRepo(getDb(c.env.DB)).deleteById(user.sessionId);
+    if (user) {
+      await sessionsRepo(getDb(c.env.DB)).deleteById(user.sessionId);
+      // One Durable Object call for a student, about 38 in parallel for a mod: cheap enough to await.
+      await closeChatSockets(chatBroadcasterFromEnv(c.env), user);
+    }
     clearSessionCookie(c);
     return c.json({ ok: true });
   })
@@ -185,6 +192,8 @@ export const authRoutes = new Hono<AppEnv>()
       // Every other device is signed out; this one gets a fresh session.
       await sessionsRepo(db).deleteAllForUser(user.id);
       await startSession(c, user.id);
+      // This device's chat reconnects with its new cookie; every other device is out.
+      await closeChatSockets(chatBroadcasterFromEnv(c.env), session);
       return c.json(toMe({ ...user, mustChangePassword: false }));
     },
   )
@@ -195,6 +204,7 @@ export const authRoutes = new Hono<AppEnv>()
       username: user.username,
       role: user.role,
       admissionYear: user.admissionYear,
+      programCode: user.programCode,
       mustChangePassword: user.mustChangePassword,
     } satisfies Me);
   });

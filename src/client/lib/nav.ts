@@ -9,6 +9,8 @@ export type MainTab = {
     | "/cgpa"
     | "/resources"
     | "/rides"
+    | "/chat"
+    | "/lostfound"
     | "/routine"
     | "/inbox"
     | "/mod"
@@ -34,6 +36,18 @@ const ridesTab: MainTab = {
   label: "Rides",
   inBar: false,
   hint: "Campus carpool and shared rides",
+};
+const chatTab: MainTab = {
+  to: "/chat",
+  label: "Chat",
+  inBar: false,
+  hint: "Talk with students in your program",
+};
+const lostFoundTab: MainTab = {
+  to: "/lostfound",
+  label: "Lost and found",
+  inBar: false,
+  hint: "Post and find lost items on campus",
 };
 const routineTab: MainTab = {
   to: "/routine",
@@ -68,13 +82,26 @@ export function mainTabs(
 ): MainTab[] {
   if (!user || user.mustChangePassword) return [];
   return user.role === "student"
-    ? [homeTab, coursesTab, cgpaTab, materialsTab, ridesTab, routineTab, inboxTab, settingsTab]
+    ? [
+        homeTab,
+        coursesTab,
+        cgpaTab,
+        materialsTab,
+        ridesTab,
+        chatTab,
+        lostFoundTab,
+        routineTab,
+        inboxTab,
+        settingsTab,
+      ]
     : [
         homeTab,
         coursesTab,
         cgpaTab,
         materialsTab,
         ridesTab,
+        chatTab,
+        lostFoundTab,
         routineTab,
         inboxTab,
         modTab,
