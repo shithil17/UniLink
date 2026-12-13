@@ -51,16 +51,19 @@ describe("CgpaPage voice and text assistant", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
+      vi.fn(async (url: string, init?: { body?: string }) => ({
         ok: true,
-        json: async () => ({
-          attempts: [],
-          enrolledCourses: [],
-          retakeComparisons: [],
-          targetCgpa: 3.5,
-          profile: { prior_credits: 0, prior_cgpa: 0 },
-        }),
-      }),
+        json: async () =>
+          url === "/api/cgpa/coach"
+            ? { reply: `Answer to: ${JSON.parse(init?.body ?? "{}").question}` }
+            : {
+                attempts: [],
+                enrolledCourses: [],
+                retakeComparisons: [],
+                targetCgpa: 3.5,
+                profile: { prior_credits: 0, prior_cgpa: 0 },
+              },
+      })),
     );
 
     render(<CgpaPage />);
@@ -81,8 +84,8 @@ describe("CgpaPage voice and text assistant", () => {
     const result = Object.assign([{ transcript }], { isFinal: true });
     act(() => recognition?.onresult?.({ results: [result] }));
     expect(input.value).toBe(transcript);
-    expect(input.style.height).toBe("160px");
-    expect(input.style.overflowY).toBe("auto");
+    expect(input.style.height).toBe("260px");
+    expect(input.style.overflowY).toBe("hidden");
 
     act(() => recognition?.onend?.());
     expect(recognition?.start).toHaveBeenCalledTimes(2);
@@ -102,7 +105,7 @@ describe("CgpaPage voice and text assistant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     expect(await screen.findByText("What is my waiver status?")).toBeTruthy();
-    expect(await screen.findByText(/You are 3.50 points below 3.50/)).toBeTruthy();
+    expect(await screen.findByText("Answer to: What is my waiver status?")).toBeTruthy();
     expect(speak).toHaveBeenCalledOnce();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -110,7 +113,7 @@ describe("CgpaPage voice and text assistant", () => {
     expect(edit).not.toBeNull();
     fireEvent.change(edit as HTMLTextAreaElement, { target: { value: "What is my target?" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & Ask" }));
-    expect(await screen.findByText(/Target 3.50 from/)).toBeTruthy();
+    expect(await screen.findByText("Answer to: What is my target?")).toBeTruthy();
     expect(speak).toHaveBeenCalledTimes(2);
 
     fireEvent.change(input, { target: { value: "What is my waiver plan?" } });
@@ -136,6 +139,7 @@ describe("CgpaPage voice and text assistant", () => {
     });
     expect(enter.defaultPrevented).toBe(true);
     expect(await screen.findByText("What is my waiver plan?")).toBeTruthy();
+
     expect(speak).toHaveBeenCalledTimes(3);
   });
 });

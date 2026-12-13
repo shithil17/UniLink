@@ -1,7 +1,6 @@
 import {
   useState,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useCallback,
@@ -13,7 +12,6 @@ import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -40,6 +38,7 @@ import {
   type RetakeComparisonFormInput,
 } from "../../../../shared/schemas/cgpa";
 import { gradePoints, NSU_SCALE } from "../../../../shared/grading";
+import CoachChat from "./CoachChat";
 
 interface Attempt {
   id: string;
@@ -88,38 +87,6 @@ interface RetakeComparison {
   winner: "Retake" | "New Course" | "Tie";
 }
 
-interface CoachMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-}
-
-interface SpeechRecognitionResultItem {
-  transcript: string;
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex?: number;
-  results: ArrayLike<ArrayLike<SpeechRecognitionResultItem> & { isFinal?: boolean }>;
-}
-
-interface SpeechRecognitionErrorEventLike {
-  error?: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous?: boolean;
-  interimResults: boolean;
-  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((e: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
-
 type SubTab = "overview" | "retake_lab";
 
 const STANDARD_CALENDAR_TERMS = [
@@ -139,7 +106,6 @@ const STANDARD_CALENDAR_TERMS = [
 
 const TARGET_PRESETS = [3.0, 3.3, 3.5, 3.75, 4.0];
 const TARGET_SAVE_DEBOUNCE_MS = 400;
-const COACH_INPUT_MAX_HEIGHT = 160; // ceiling: Keep the composer from pushing chat history out of view.
 const RETAKE_ELIGIBLE_GRADES: RetakeComparisonFormInput["retakeCurrentGrade"][] = [
   "B",
   "B-",
@@ -150,8 +116,6 @@ const RETAKE_ELIGIBLE_GRADES: RetakeComparisonFormInput["retakeCurrentGrade"][] 
   "D",
   "F",
 ];
-const combineTranscript = (...parts: string[]) =>
-  parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 const ATTEMPT_FORM_DEFAULTS: CgpaAttemptFormInput = {
   courseCode: "",
   courseTitle: "",
@@ -194,30 +158,6 @@ export default function CgpaPage() {
   const [customTermInput, setCustomTermInput] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
 
-  // Visible Voice + Text Chat Box State
-  const [coachInput, setCoachInput] = useState("");
-  const [voiceOverEnabled, setVoiceOverEnabled] = useState(true);
-  const [voiceLang, setVoiceLang] = useState<"en-US" | "bn-BD">("en-US");
-  const [isListening, setIsListening] = useState(false);
-  const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      text: "Ask by text or voice in English or Bangla about your target GPA, 3.50 waiver gap, or retake boost.",
-    },
-  ]);
-
-  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
-  const [editingMsgText, setEditingMsgText] = useState<string>("");
-
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const manualStopRef = useRef<boolean>(false);
-  const committedTranscriptRef = useRef<string>("");
-  const currentTranscriptRef = useRef<string>("");
-  const voiceBaseTextRef = useRef<string>("");
-  const submitAfterVoiceRef = useRef(false);
-  const coachInputRef = useRef<HTMLTextAreaElement | null>(null);
-
   const baselineForm = useForm<CgpaProfileInput>({
     resolver: zodResolver(cgpaProfileInputSchema) as Resolver<CgpaProfileInput>,
     defaultValues: { priorCredits: 0, priorCgpa: 0 },
@@ -246,15 +186,6 @@ export default function CgpaPage() {
   const cmpNewCode = useWatch({ control: comparisonForm.control, name: "newCourseCode" }) ?? "";
   const cmpNewCredits = useWatch({ control: comparisonForm.control, name: "newCredits" });
   const cmpNewGrade = useWatch({ control: comparisonForm.control, name: "newExpectedGrade" }) ?? "";
-
-  useLayoutEffect(() => {
-    const textarea = coachInputRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    const contentHeight = textarea.scrollHeight;
-    textarea.style.height = `${Math.min(contentHeight, COACH_INPUT_MAX_HEIGHT)}px`;
-    textarea.style.overflowY = contentHeight > COACH_INPUT_MAX_HEIGHT ? "auto" : "hidden";
-  }, [coachInput]);
 
   const [enCode, setEnCode] = useState("");
   const [enTitle, setEnTitle] = useState("");
@@ -307,22 +238,6 @@ export default function CgpaPage() {
   useEffect(() => {
     void Promise.resolve().then(fetchDashboardData);
   }, [fetchDashboardData]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.getVoices();
-    }
-    return () => {
-      manualStopRef.current = true;
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Ignore cleanup error
-        }
-      }
-    };
-  }, []);
 
   const allTerms = useMemo(() => {
     const termsMap = new Map<string, string>();
@@ -914,519 +829,10 @@ export default function CgpaPage() {
   };
 
   // Privacy-safe local AI Coach reply (never sends student ID or username)
-  const buildCoachReply = (question: string): string => {
-    const q = question.toLowerCase();
-    const waiverGap = Math.max(0, 3.5 - currentCgpa);
-    const isBangla = voiceLang === "bn-BD" || /[\u0980-\u09FF]/.test(question);
-
-    if (isBangla) {
-      if (q.includes("retake") || q.includes("রিটেক") || q.includes("boost")) {
-        if (!bestRetakeCandidate) {
-          return `আপনার বর্তমান CGPA ${currentCgpa.toFixed(2)} (${totalCredits} ক্রেডিট)। B+ (3.30)-এর নিচে কোনো রিটেকযোগ্য কোর্স নেই।`;
-        }
-        const lift =
-          totalCredits > 0
-            ? (
-                ((4.0 - bestRetakeCandidate.grade_point) * bestRetakeCandidate.credits) /
-                totalCredits
-              ).toFixed(3)
-            : "0.000";
-        return `সবচেয়ে ভালো রিটেক কোর্স হলো ${bestRetakeCandidate.course_code} (বর্তমান গ্রেড ${bestRetakeCandidate.grade})। A পেলে CGPA প্রায় +${lift} বাড়তে পারে; সব ${recommendedRetakes.length}টি রিটেক করলে সম্ভাব্য বুস্ট ${potentialBoost}।`;
-      }
-      if (q.includes("waiver") || q.includes("3.5") || q.includes("ওয়েভার") || q.includes("ওয়েভার")) {
-        return currentCgpa >= 3.5
-          ? `আপনার CGPA ${currentCgpa.toFixed(2)} (${totalCredits} ক্রেডিট), যা ৩.৫০ ওয়েভার সীমার ভেতরে আছে।`
-          : `আপনার বর্তমান CGPA ${currentCgpa.toFixed(2)}। ৩.৫০ ওয়েভার পেতে আরও ${waiverGap.toFixed(2)} পয়েন্ট প্রয়োজন। ${requiredGpaSubtext}`;
-      }
-      return `বর্তমান CGPA ${currentCgpa.toFixed(2)} (${totalCredits} ক্রেডিট), টার্গেট ${targetCgpa.toFixed(2)}। ${requiredGpaSubtext}${
-        bestRetakeCandidate
-          ? ` সেরা রিটেক অপশন: ${bestRetakeCandidate.course_code} (${bestRetakeCandidate.grade})।`
-          : ""
-      }`;
-    }
-
-    if (q.includes("retake") || q.includes("boost")) {
-      if (!bestRetakeCandidate) {
-        return `Your CGPA is ${currentCgpa.toFixed(2)} across ${totalCredits} credits, with no courses below B+ (3.30) eligible for retake.`;
-      }
-      const lift =
-        totalCredits > 0
-          ? (
-              ((4.0 - bestRetakeCandidate.grade_point) * bestRetakeCandidate.credits) /
-              totalCredits
-            ).toFixed(3)
-          : "0.000";
-      return `Top retake: ${bestRetakeCandidate.course_code} (${bestRetakeCandidate.grade}) can lift CGPA by +${lift} for an A; all ${recommendedRetakes.length} retakes give ${potentialBoost}.`;
-    }
-
-    if (q.includes("waiver") || q.includes("3.5")) {
-      return currentCgpa >= 3.5
-        ? `You meet the 3.50 waiver threshold with ${currentCgpa.toFixed(2)} CGPA across ${totalCredits} credits.`
-        : `You are ${waiverGap.toFixed(2)} points below 3.50 (current ${currentCgpa.toFixed(2)}). ${requiredGpaSubtext}`;
-    }
-
-    if (q.includes("target") || q.includes("gpa")) {
-      return `Target ${targetCgpa.toFixed(2)} from ${currentCgpa.toFixed(2)} (${totalCredits} credits): ${requiredGpaSubtext}`;
-    }
-
-    return `Current CGPA ${currentCgpa.toFixed(2)} (${totalCredits} cr), Target ${targetCgpa.toFixed(2)}. ${requiredGpaSubtext}${
-      bestRetakeCandidate
-        ? ` Best retake: ${bestRetakeCandidate.course_code} (${bestRetakeCandidate.grade}).`
-        : ""
-    }`;
-  };
-
-  const speakReply = (text: string) => {
-    if (!voiceOverEnabled || typeof window === "undefined" || !("speechSynthesis" in window))
-      return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices();
-      const hasBanglaChars = /[\u0980-\u09FF]/.test(text);
-      const prefix = hasBanglaChars || voiceLang === "bn-BD" ? "bn" : "en";
-      const matchedVoice = voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) || voices[0];
-      if (matchedVoice) {
-        utterance.voice = matchedVoice;
-        utterance.lang = matchedVoice.lang;
-      } else {
-        utterance.lang = hasBanglaChars ? "bn-BD" : voiceLang;
-      }
-      utterance.rate = 1.0;
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // Ignore speech synthesis errors on unsupported environments
-    }
-  };
-
-  const handleCoachSend = (rawText?: string, clearInput = rawText === undefined) => {
-    const text = (rawText ?? coachInput).trim();
-    if (!text) return;
-    const reply = buildCoachReply(text);
-    setCoachMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: "user", text },
-      { id: `a-${Date.now() + 1}`, role: "assistant", text: reply },
-    ]);
-    committedTranscriptRef.current = "";
-    currentTranscriptRef.current = "";
-    voiceBaseTextRef.current = "";
-    submitAfterVoiceRef.current = false;
-    if (clearInput) setCoachInput("");
-    speakReply(reply);
-  };
-
-  const handleStartEditMessage = (msg: CoachMessage) => {
-    setEditingMsgId(msg.id);
-    setEditingMsgText(msg.text);
-  };
-
-  const handleSaveEditedMessage = (msgId: string) => {
-    const updatedText = editingMsgText.trim();
-    if (!updatedText) return;
-    const updatedReply = buildCoachReply(updatedText);
-
-    setCoachMessages((prev) => {
-      const next: CoachMessage[] = [];
-      for (let i = 0; i < prev.length; i += 1) {
-        const current = prev[i];
-        if (current.id === msgId) {
-          next.push({ ...current, text: updatedText });
-          const following = prev[i + 1];
-          if (following && following.role === "assistant") {
-            next.push({ ...following, text: updatedReply });
-            i += 1;
-          } else {
-            next.push({
-              id: `a-${Date.now()}`,
-              role: "assistant",
-              text: updatedReply,
-            });
-          }
-        } else {
-          next.push(current);
-        }
-      }
-      return next;
-    });
-
-    setEditingMsgId(null);
-    setEditingMsgText("");
-    speakReply(updatedReply);
-  };
-
-  const finishVoiceRecognition = () => {
-    manualStopRef.current = true;
-    const activeRec = recognitionRef.current;
-    if (!activeRec) {
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      activeRec.stop();
-    } catch {
-      recognitionRef.current = null;
-      setIsListening(false);
-      if (submitAfterVoiceRef.current) {
-        submitAfterVoiceRef.current = false;
-        handleCoachSend(coachInputRef.current?.value ?? "", true);
-      }
-      toast.error("Could not stop microphone.");
-    }
-  };
-
-  const startVoiceRecognition = (langCode: "en-US" | "bn-BD") => {
-    if (typeof window === "undefined") {
-      setIsListening(false);
-      return;
-    }
-    if (!window.isSecureContext) {
-      setIsListening(false);
-      toast.error("Voice mic requires HTTPS or localhost. Use tunnel URL on phone.");
-      return;
-    }
-
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionConstructor;
-      webkitSpeechRecognition?: SpeechRecognitionConstructor;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setIsListening(false);
-      toast.error("Voice input is not supported in this browser.");
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRec();
-      recognition.lang = langCode;
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognitionRef.current = recognition;
-
-      recognition.onresult = (event) => {
-        if (recognitionRef.current !== recognition) return;
-        let finalPart = "";
-        let interimPart = "";
-        for (let i = 0; i < event.results.length; i += 1) {
-          const item = event.results[i];
-          const textPiece = item?.[0]?.transcript || "";
-          if (!textPiece) continue;
-          if (item?.isFinal) {
-            finalPart += `${textPiece} `;
-          } else {
-            interimPart += `${textPiece} `;
-          }
-        }
-        const cleanedFinal = finalPart.replace(/\s+/g, " ").trim();
-        const cleanedInterim = interimPart.replace(/\s+/g, " ").trim();
-        committedTranscriptRef.current = cleanedFinal;
-        currentTranscriptRef.current = cleanedInterim;
-        setCoachInput(
-          [voiceBaseTextRef.current, cleanedFinal, cleanedInterim]
-            .filter(Boolean)
-            .join(" ")
-            .replace(/\s+/g, " ")
-            .trim(),
-        );
-      };
-
-      recognition.onerror = (event) => {
-        if (recognitionRef.current !== recognition) return;
-        const code = event?.error || "unknown";
-        if (manualStopRef.current || code === "no-speech") {
-          return;
-        }
-        manualStopRef.current = true;
-        if (recognitionRef.current === recognition) recognitionRef.current = null;
-        setIsListening(false);
-        if (code === "not-allowed") {
-          toast.error("Microphone permission denied. Allow mic in browser settings.");
-        } else if (code === "language-not-supported") {
-          toast.error("Selected voice language is not supported here. Switch EN/BN.");
-        } else {
-          toast.error(`Voice error (${code}). Review the transcript or type below.`);
-        }
-      };
-
-      recognition.onend = () => {
-        if (recognitionRef.current !== recognition) return;
-        if (manualStopRef.current) {
-          recognitionRef.current = null;
-          setIsListening(false);
-          const shouldSubmit = submitAfterVoiceRef.current;
-          submitAfterVoiceRef.current = false;
-          if (shouldSubmit) {
-            const text = combineTranscript(
-              voiceBaseTextRef.current,
-              committedTranscriptRef.current,
-              currentTranscriptRef.current,
-            );
-            handleCoachSend(text, true);
-          }
-          return;
-        }
-        if (!manualStopRef.current) {
-          try {
-            recognition.start();
-          } catch {
-            recognitionRef.current = null;
-            setIsListening(false);
-            toast.error("Could not continue voice recognition.");
-          }
-        }
-      };
-
-      recognition.start();
-    } catch {
-      manualStopRef.current = true;
-      recognitionRef.current = null;
-      setIsListening(false);
-      toast.error("Could not start microphone.");
-    }
-  };
-
-  const handleToggleVoice = () => {
-    if (isListening) {
-      finishVoiceRecognition();
-      return;
-    }
-    manualStopRef.current = false;
-    submitAfterVoiceRef.current = false;
-    voiceBaseTextRef.current = coachInput.trim();
-    committedTranscriptRef.current = "";
-    currentTranscriptRef.current = "";
-    setIsListening(true);
-    startVoiceRecognition(voiceLang);
-  };
-
-  const handleSelectVoiceLang = (nextLang: "en-US" | "bn-BD") => {
-    setVoiceLang(nextLang);
-    if (isListening) {
-      manualStopRef.current = false;
-      voiceBaseTextRef.current = combineTranscript(
-        voiceBaseTextRef.current,
-        committedTranscriptRef.current,
-        currentTranscriptRef.current,
-      );
-      committedTranscriptRef.current = "";
-      currentTranscriptRef.current = "";
-      setCoachInput(voiceBaseTextRef.current);
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Ignore restart error
-        }
-      }
-      startVoiceRecognition(nextLang);
-    }
-  };
-
   const filteredAttempts = attempts.filter(
     (a) =>
       a.course_code.toLowerCase().includes(searchFilter.toLowerCase()) ||
       a.course_title.toLowerCase().includes(searchFilter.toLowerCase()),
-  );
-
-  // Reusable Voice + Text Chat Box shown directly on the page
-  const renderVoiceTextChatBox = () => (
-    <section className="overflow-hidden rounded-panel bg-surface p-4 md:rounded-[24px] md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-        <div className="min-w-0">
-          <span className="text-[11px] font-semibold tracking-wider text-brand-ink uppercase sm:text-[12px]">
-            Voice &amp; Text Assistant
-          </span>
-          <h2 className="mt-0.5 truncate text-[16px] leading-[1.3] font-semibold text-ink sm:text-[18px]">
-            CGPA &amp; Retake Chat
-          </h2>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div
-            role="group"
-            aria-label="Voice language"
-            className="flex items-center rounded-full bg-tint p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => handleSelectVoiceLang("en-US")}
-              className={`min-h-[32px] rounded-full px-2.5 text-[11px] font-semibold transition ${
-                voiceLang === "en-US"
-                  ? "bg-brand text-primary-foreground"
-                  : "text-soft hover:text-ink"
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectVoiceLang("bn-BD")}
-              className={`min-h-[32px] rounded-full px-2.5 text-[11px] font-semibold transition ${
-                voiceLang === "bn-BD"
-                  ? "bg-brand text-primary-foreground"
-                  : "text-soft hover:text-ink"
-              }`}
-            >
-              বাংলা
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !voiceOverEnabled;
-              setVoiceOverEnabled(next);
-              if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                window.speechSynthesis.cancel();
-              }
-            }}
-            className={`min-h-[34px] rounded-full px-3 text-[11px] font-semibold transition sm:text-[12px] ${
-              voiceOverEnabled ? "bg-brand-soft text-brand-ink" : "bg-tint text-soft"
-            }`}
-          >
-            {voiceOverEnabled ? "Voice Over: On" : "Voice Over: Off"}
-          </button>
-        </div>
-      </div>
-
-      {/* Quick Prompts */}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {["Best retake?", "Waiver status?", "Target GPA plan"].map((prompt) => (
-          <button
-            key={prompt}
-            type="button"
-            onClick={() => handleCoachSend(prompt)}
-            className="min-h-[34px] rounded-full bg-tint px-3 text-[11px] font-semibold text-ink transition hover:bg-brand-soft hover:text-brand-ink sm:text-[12px]"
-          >
-            {prompt}
-          </button>
-        ))}
-      </div>
-
-      {/* Chat Thread */}
-      <div className="mt-3 max-h-72 space-y-2.5 overflow-y-auto rounded-row bg-tint p-3">
-        {coachMessages.map((msg) => {
-          const isUser = msg.role === "user";
-          const isEditingThis = isUser && editingMsgId === msg.id;
-
-          if (!isUser) {
-            return (
-              <div
-                key={msg.id}
-                className="mr-3 rounded-row bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-ink"
-              >
-                {msg.text}
-              </div>
-            );
-          }
-
-          return (
-            <div
-              key={msg.id}
-              className="ml-3 rounded-row bg-brand px-3.5 py-2.5 text-[13px] leading-relaxed text-primary-foreground"
-            >
-              {isEditingThis ? (
-                <div className="space-y-2">
-                  <textarea
-                    rows={3}
-                    value={editingMsgText}
-                    onChange={(e) => setEditingMsgText(e.target.value)}
-                    className="w-full rounded-control border border-line/40 bg-surface p-2 text-[14px] text-ink focus:outline-none"
-                    autoFocus
-                  />
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingMsgId(null);
-                        setEditingMsgText("");
-                      }}
-                      className="min-h-[30px] rounded-control bg-surface/20 px-2.5 text-[11px] font-semibold text-primary-foreground"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSaveEditedMessage(msg.id)}
-                      className="min-h-[30px] rounded-control bg-surface px-3 text-[11px] font-semibold text-ink"
-                    >
-                      Save &amp; Ask
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <p className="whitespace-pre-wrap">{msg.text}</p>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditMessage(msg)}
-                      className="min-h-[26px] rounded-full bg-surface/20 px-2.5 text-[11px] font-semibold text-primary-foreground transition hover:bg-surface/30"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Text + Voice Input Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (isListening) {
-            submitAfterVoiceRef.current = true;
-            finishVoiceRecognition();
-          } else {
-            handleCoachSend();
-          }
-        }}
-        className="mt-3 flex items-end gap-2"
-      >
-        <button
-          type="button"
-          onClick={handleToggleVoice}
-          className={`min-h-[44px] shrink-0 rounded-control px-3 text-[12px] font-semibold transition ${
-            isListening ? "bg-danger text-on-danger" : "bg-brand-soft text-brand-ink"
-          }`}
-        >
-          {isListening ? "Done" : "Voice"}
-        </button>
-        <Textarea
-          ref={coachInputRef}
-          rows={1}
-          value={coachInput}
-          onChange={(e) => {
-            voiceBaseTextRef.current = e.target.value;
-            committedTranscriptRef.current = "";
-            currentTranscriptRef.current = "";
-            setCoachInput(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-          aria-label="Message to CGPA assistant"
-          placeholder={isListening ? "Speak to edit before Enter..." : "Type or speak..."}
-          className="field-sizing-fixed min-h-11 min-w-0 flex-1 resize-none overflow-y-hidden rounded-control border border-edge/50 bg-tint px-3 py-2 text-[16px] leading-6 text-ink transition-[height] duration-180 ease-ui-out motion-reduce:transition-none"
-          style={{ maxHeight: COACH_INPUT_MAX_HEIGHT }}
-        />
-        <button
-          type="submit"
-          className="min-h-[44px] shrink-0 rounded-control bg-brand px-4 text-[13px] font-semibold text-primary-foreground"
-        >
-          Send
-        </button>
-      </form>
-    </section>
   );
 
   if (loading) {
@@ -2099,9 +1505,6 @@ export default function CgpaPage() {
                 </span>
               </div>
             </section>
-
-            {/* Visible Voice + Text Chat Box */}
-            {renderVoiceTextChatBox()}
           </div>
         </div>
       )}
@@ -2600,12 +2003,11 @@ export default function CgpaPage() {
                 </li>
               </ul>
             </section>
-
-            {/* Visible Voice + Text Chat Box */}
-            {renderVoiceTextChatBox()}
           </div>
         </div>
       )}
+
+      <CoachChat term={formatTerm(activeTerm)} />
 
       {/* Modal 1: Fast Baseline Setup */}
       {isBaselineModalOpen && (
