@@ -102,11 +102,17 @@ export const adminRoutes = new Hono<AppEnv>()
       db,
       resourceIds("resource_submission"),
     );
+    const shareLabels = await reportTargets.resource_share.labels(
+      db,
+      resourceIds("resource_share"),
+    );
     const postLabels = await reportTargets.lost_found.labels(db, resourceIds("lost_found"));
     const chatLabels = await reportTargets.chat_message.labels(db, resourceIds("chat_message"));
     const reversals = await log.reversalsOf(page.items.map((r) => r.id));
     const nameOf = (id: string) => names.get(Number(id)) ?? `user #${id}`;
 
+    // The audit view labels content by type without returning private payloads. A resource share's
+    // label is its link or uploaded filenames, supplied by the resource report registry.
     return c.json({
       items: page.items.map((r) => {
         const reversedBy = reversals.get(r.id) ?? null;
@@ -127,11 +133,13 @@ export const adminRoutes = new Hono<AppEnv>()
                     ? (requestLabels.get(Number(r.targetId)) ?? null)
                     : r.targetType === "resource_submission"
                       ? (linkLabels.get(Number(r.targetId)) ?? null)
-                      : r.targetType === "lost_found"
-                        ? (postLabels.get(Number(r.targetId)) ?? null)
-                        : r.targetType === "chat_message"
-                          ? (chatLabels.get(Number(r.targetId)) ?? null)
-                          : null,
+                      : r.targetType === "resource_share"
+                        ? (shareLabels.get(Number(r.targetId)) ?? null)
+                        : r.targetType === "lost_found"
+                          ? (postLabels.get(Number(r.targetId)) ?? null)
+                          : r.targetType === "chat_message"
+                            ? (chatLabels.get(Number(r.targetId)) ?? null)
+                            : null,
           reason: r.reason,
           createdAt: r.createdAt,
           reverses: r.reversesId,

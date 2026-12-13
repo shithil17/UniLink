@@ -35,8 +35,10 @@ import { Route as ModUsersRouteImport } from './routes/mod.users'
 import { Route as ResourcesIndexRouteImport } from './routes/resources.index'
 import { Route as ResourcesRequestIdRouteImport } from './routes/resources.$requestId'
 import { Route as ResourcesNewRouteImport } from './routes/resources.new'
+import { Route as ResourcesShareRouteImport } from './routes/resources.share'
 import { Route as LostfoundPostIdIndexRouteImport } from './routes/lostfound.$postId.index'
 import { Route as LostfoundPostIdEditRouteImport } from './routes/lostfound.$postId.edit'
+import { Route as ResourcesSharesShareIdRouteImport } from './routes/resources.shares.$shareId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -168,6 +170,11 @@ const ResourcesNewRoute = ResourcesNewRouteImport.update({
   path: '/resources/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResourcesShareRoute = ResourcesShareRouteImport.update({
+  id: '/resources/share',
+  path: '/resources/share',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LostfoundPostIdIndexRoute = LostfoundPostIdIndexRouteImport.update({
   id: '/lostfound/$postId/',
   path: '/lostfound/$postId/',
@@ -176,6 +183,11 @@ const LostfoundPostIdIndexRoute = LostfoundPostIdIndexRouteImport.update({
 const LostfoundPostIdEditRoute = LostfoundPostIdEditRouteImport.update({
   id: '/lostfound/$postId/edit',
   path: '/lostfound/$postId/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResourcesSharesShareIdRoute = ResourcesSharesShareIdRouteImport.update({
+  id: '/resources/shares/$shareId',
+  path: '/resources/shares/$shareId',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -203,10 +215,12 @@ export interface FileRoutesByFullPath {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
   '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
   '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -232,10 +246,12 @@ export interface FileRoutesByTo {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/lostfound': typeof LostfoundIndexRoute
   '/mod': typeof ModIndexRoute
   '/resources': typeof ResourcesIndexRoute
   '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
   '/lostfound/$postId': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesById {
@@ -263,10 +279,12 @@ export interface FileRoutesById {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
   '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
   '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
   '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -295,10 +313,12 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/lostfound/'
     | '/mod/'
     | '/resources/'
     | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
     | '/lostfound/$postId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -324,10 +344,12 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/lostfound'
     | '/mod'
     | '/resources'
     | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
     | '/lostfound/$postId'
   id:
     | '__root__'
@@ -354,10 +376,12 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
     | '/lostfound/'
     | '/mod/'
     | '/resources/'
     | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
     | '/lostfound/$postId/'
   fileRoutesById: FileRoutesById
 }
@@ -378,9 +402,11 @@ export interface RootRouteChildren {
   LostfoundNewRoute: typeof LostfoundNewRoute
   ResourcesRequestIdRoute: typeof ResourcesRequestIdRoute
   ResourcesNewRoute: typeof ResourcesNewRoute
+  ResourcesShareRoute: typeof ResourcesShareRoute
   LostfoundIndexRoute: typeof LostfoundIndexRoute
   ResourcesIndexRoute: typeof ResourcesIndexRoute
   LostfoundPostIdEditRoute: typeof LostfoundPostIdEditRoute
+  ResourcesSharesShareIdRoute: typeof ResourcesSharesShareIdRoute
   LostfoundPostIdIndexRoute: typeof LostfoundPostIdIndexRoute
 }
 
@@ -568,6 +594,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/resources/share': {
+      id: '/resources/share'
+      path: '/resources/share'
+      fullPath: '/resources/share'
+      preLoaderRoute: typeof ResourcesShareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lostfound/$postId/': {
       id: '/lostfound/$postId/'
       path: '/lostfound/$postId'
@@ -580,6 +613,13 @@ declare module '@tanstack/react-router' {
       path: '/lostfound/$postId/edit'
       fullPath: '/lostfound/$postId/edit'
       preLoaderRoute: typeof LostfoundPostIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/resources/shares/$shareId': {
+      id: '/resources/shares/$shareId'
+      path: '/resources/shares/$shareId'
+      fullPath: '/resources/shares/$shareId'
+      preLoaderRoute: typeof ResourcesSharesShareIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -626,9 +666,11 @@ const rootRouteChildren: RootRouteChildren = {
   LostfoundNewRoute: LostfoundNewRoute,
   ResourcesRequestIdRoute: ResourcesRequestIdRoute,
   ResourcesNewRoute: ResourcesNewRoute,
+  ResourcesShareRoute: ResourcesShareRoute,
   LostfoundIndexRoute: LostfoundIndexRoute,
   ResourcesIndexRoute: ResourcesIndexRoute,
   LostfoundPostIdEditRoute: LostfoundPostIdEditRoute,
+  ResourcesSharesShareIdRoute: ResourcesSharesShareIdRoute,
   LostfoundPostIdIndexRoute: LostfoundPostIdIndexRoute,
 }
 export const routeTree = rootRouteImport

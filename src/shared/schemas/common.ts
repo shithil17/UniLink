@@ -31,10 +31,13 @@ export const reasonCategory = z.enum([
 ]);
 
 /** What a report can point at. Each post type adds one value here when it ships. */
+// Report target names are shared by the report form, API, moderator queue, soft-delete registry,
+// and audit log. Add each new reportable content type here so every layer validates the same names.
 export const reportTargetType = z.enum([
   "user",
   "resource_request",
   "resource_submission",
+  "resource_share",
   "lost_found",
   "chat_message",
 ]);
@@ -47,6 +50,7 @@ export const reportTargetType = z.enum([
 export const removableReportTargets: readonly z.infer<typeof reportTargetType>[] = [
   "resource_request",
   "resource_submission",
+  "resource_share",
   "lost_found",
   "chat_message",
 ];

@@ -94,11 +94,29 @@ flowchart LR
 
 ## Getting started
 
+### Run the app locally
+
 ```bash
 vp install
 cp .dev.vars.example .dev.vars
 vp run db:migrate:local
+vp run seed
 vp dev
 ```
+
+`vp run seed` loads the local curriculum, faculty directory, and two demo student accounts. Without it, the app can start but course-related screens have little or no data, which can make a signed-in home screen look empty. The local demo accounts are `dev_cse` and `dev_bba`; both use the password `unilink-dev-2026`. These credentials are only for your local database. On Windows, the current seed script may fail to launch Wrangler because it invokes the POSIX command shim directly; the migration and dev server commands are separate from this issue.
+
+`vp dev` starts the app and Worker for development with hot reload. Open the local URL printed in the terminal. A signed-out visitor should see the login screen; sign in with a demo account or create a local account.
+
+### Preview and install the PWA
+
+The development server is for editing and does not enable this project's service worker. To check the production-built PWA locally, build and preview it:
+
+```bash
+vp build
+vp preview
+```
+
+Open the preview URL printed by the command. Use your browser's **Install app** action (or its equivalent) to install UniLink. The preview serves the built app through the local Cloudflare Worker runtime, so its API uses local bindings and local D1; it does not deploy to Cloudflare.
 
 Run `vp check && vp test && vp build` before opening a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full setup, commands and git workflow, and [docs/api-contracts.md](docs/api-contracts.md) for the API.

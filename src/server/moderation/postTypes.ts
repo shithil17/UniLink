@@ -3,6 +3,7 @@ import type { Db } from "../db/client";
 import { chatMessagePostType } from "../features/chat/postTypes";
 import {
   resourceRequestPostType,
+  resourceSharePostType,
   resourceSubmissionPostType,
 } from "../features/resources/postTypes";
 import { lostFoundPostType } from "../features/lostfound/postTypes";
@@ -34,8 +35,11 @@ export type ModeratedPostTypes = Readonly<Record<string, ModeratedPostType>>;
  * work on it with no other change.
  */
 export const moderatedPostTypes: ModeratedPostTypes = {
+  // A resource share enters the same screening queue as resource requests and responses. Its
+  // `afterApprove` hook notifies recipients only after the moderator makes it visible.
   resource_request: resourceRequestPostType,
   resource_submission: resourceSubmissionPostType,
+  resource_share: resourceSharePostType,
   lost_found: lostFoundPostType,
   chat_message: chatMessagePostType,
 };

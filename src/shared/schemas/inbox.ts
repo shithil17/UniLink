@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { id, instant, page } from "./common";
 
+// The inbox is a list of typed events, not a chat transcript. Resource notifications point back to
+// request/share records using minimal IDs, while the resource APIs enforce who may read the details.
 // Every notification type. A payload never carries another user's identity.
 export const notificationType = z.enum([
   "post_approved",
@@ -10,6 +12,11 @@ export const notificationType = z.enum([
   "resource_requested",
   "resource_submitted",
   "resource_accepted",
+  // A student shared a link or files directly with the user. The payload is `{ shareId }` only.
+  "resource_shared",
+  // A recipient marked files the user sent as received: `{ requestId }` for a response to a request,
+  // `{ shareId }` once every recipient of a direct share has them.
+  "resource_received",
   "lost_found_possible_match",
   // A moderator removed something the user posted. The payload is `{ kind, reason }` only.
   "content_removed",
@@ -26,6 +33,7 @@ export type NotificationType = z.infer<typeof notificationType>;
 export const removedContentKind = z.enum([
   "resource_request",
   "resource_submission",
+  "resource_share",
   "lost_found",
   "chat_message",
 ]);

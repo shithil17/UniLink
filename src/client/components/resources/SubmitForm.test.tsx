@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SubmitForm } from "./SubmitForm";
 
+// The form tests protect the two response paths: the shared link rules for links, and required file
+// selection/upload state for file responses before the request is submitted.
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -52,7 +54,10 @@ describe("SubmitForm", () => {
       Response.json(
         {
           id: 1,
+          kind: "link",
           url: "https://drive.google.com/file/d/1",
+          files: [],
+          receivedAt: null,
           note: null,
           status: "published",
           decision: "open",
@@ -67,7 +72,26 @@ describe("SubmitForm", () => {
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(path).toBe("/api/resources/requests/9/submissions");
     expect(JSON.parse(init.body as string)).toMatchObject({
+      kind: "link",
       url: "https://drive.google.com/file/d/1",
     });
+  });
+
+  it("offers a link or a file upload, and shows only the chosen form", async () => {
+    setup();
+    expect(screen.getByRole("radio", { name: "Share a link" })).toBeTruthy();
+    expect(screen.getByLabelText("Link")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Upload a file" }));
+    await waitFor(() => expect(screen.queryByLabelText("Link")).toBeNull());
+    expect(screen.getByRole("button", { name: "Add files" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send files" })).toBeTruthy();
+  });
+
+  it("does not send a file response before any file has uploaded", async () => {
+    const fetchMock = setup();
+    fireEvent.click(screen.getByRole("radio", { name: "Upload a file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send files" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
