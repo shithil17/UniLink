@@ -1,5 +1,10 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { attempt, cgpaSummary, targetCgpaResponse } from "../../shared/schemas/attempts";
+import {
+  academicStanding,
+  attempt,
+  cgpaSummary,
+  targetCgpaResponse,
+} from "../../shared/schemas/attempts";
 import { me } from "../../shared/schemas/auth";
 import { courseMap } from "../../shared/schemas/courses";
 import { healthResponse } from "../../shared/schemas/health";
@@ -82,6 +87,12 @@ export const attemptsQuery = queryOptions({
 export const cgpaSummaryQuery = queryOptions({
   queryKey: ["attempts", "summary"],
   queryFn: () => apiGet("/api/attempts/summary", cgpaSummary),
+});
+
+/** CGPA against the probation line, with each dated term. Lives under `attempts`, so any attempt change refreshes it. */
+export const standingQuery = queryOptions({
+  queryKey: ["attempts", "probation"],
+  queryFn: () => apiGet("/api/attempts/probation", academicStanding),
 });
 
 /** The signed-in student's classes for the current term. Any routine write invalidates the `routine` prefix. */

@@ -1,11 +1,13 @@
 import { Hono, type Context } from "hono";
 import { retakeRefusal } from "../../../shared/grading";
+import { academicStanding } from "../../../shared/probation";
 import {
   attemptInput,
   attemptListQuery,
   attemptUpdate,
   targetCgpaInput,
   type Attempt,
+  type AcademicStanding,
   type CgpaSummary,
 } from "../../../shared/schemas/attempts";
 import { getDb, type Db } from "../../db/client";
@@ -74,8 +76,8 @@ async function writeLimited(c: Context<AppEnv>, db: Db) {
   return hit.allowed ? null : rateLimitedResponse(c, hit);
 }
 
-/** The signed-in user's CGPA summary, built the same way for `/summary` and the target check. */
-async function ownSummary(db: Db, uid: number): Promise<CgpaSummary> {
+/** The signed-in user's course map and attempts: what both the summary and the standing are built from. */
+async function ownRecord(db: Db, uid: number) {
   const loaded = await loadCurriculum(db, uid);
   const own = await attemptsRepo(db, uid).listOwn();
   const map = loaded
@@ -85,7 +87,27 @@ async function ownSummary(db: Db, uid: number): Promise<CgpaSummary> {
         studentCourses: await studentCoursesRepo(db, uid).listOwn(),
       })
     : EMPTY_COURSE_MAP;
+  return { map, own };
+}
+
+/** The signed-in user's CGPA summary, built the same way for `/summary` and the target check. */
+async function ownSummary(db: Db, uid: number): Promise<CgpaSummary> {
+  const { map, own } = await ownRecord(db, uid);
   return buildCgpaSummary(map, own);
+}
+
+/** The signed-in user's CGPA against the probation line, with each dated term's GPA. */
+async function ownStanding(db: Db, uid: number): Promise<AcademicStanding> {
+  const { map, own } = await ownRecord(db, uid);
+  const attempts = own.map((a) => ({
+    courseCode: a.courseCode,
+    grade: a.grade,
+    term:
+      a.termYear !== null && a.termSeason !== null
+        ? { year: a.termYear, season: a.termSeason }
+        : null,
+  }));
+  return academicStanding(map, attempts, limits.probation);
 }
 
 const toHundredths = (cgpa: number) => Math.round(cgpa * 100);
@@ -108,6 +130,7 @@ export const attemptRoutes = new Hono<AppEnv>()
     return c.json(await toAttempts(db, rows));
   })
   .get("/summary", async (c) => c.json(await ownSummary(getDb(c.env.DB), userId(c))))
+  .get("/probation", async (c) => c.json(await ownStanding(getDb(c.env.DB), userId(c))))
   .get("/target", async (c) => {
     const hundredths = await usersRepo(getDb(c.env.DB)).getTargetCgpa(userId(c));
     return c.json({ targetCgpa: hundredths === null ? null : hundredths / 100 });

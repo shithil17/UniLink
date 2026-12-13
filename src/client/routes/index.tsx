@@ -21,7 +21,13 @@ import {
   unlockedNext,
   UNLOCKED_NEXT_MAX,
 } from "@/lib/home";
-import { cgpaSummaryQuery, courseMapQuery, meQuery, routineQuery } from "@/lib/queries";
+import {
+  cgpaSummaryQuery,
+  standingQuery,
+  courseMapQuery,
+  meQuery,
+  routineQuery,
+} from "@/lib/queries";
 import { nextClassOf, routineCourseChoices, titleByCode } from "@/lib/routine";
 import { useNow } from "@/lib/useNow";
 import { staggerRow, useStagger } from "@/lib/useStagger";
@@ -46,6 +52,8 @@ function Home() {
   const routine = useQuery({ ...routineQuery, enabled: me.data != null });
   // The CGPA tile has its own query so a slow or failed summary never holds Home back.
   const cgpa = useQuery({ ...cgpaSummaryQuery, enabled: me.data != null });
+  // Near or under the probation line, the CGPA tile says so in place of its credits caption.
+  const standing = useQuery({ ...standingQuery, enabled: me.data != null });
   const now = useNow();
   const animate = useStagger("/");
 
@@ -85,6 +93,7 @@ function Home() {
           <section aria-label="Degree standing" className="grid grid-cols-2 gap-3">
             <CgpaTile
               summary={cgpa.data}
+              standing={standing.data}
               isError={cgpa.isError}
               onRetry={() => void cgpa.refetch()}
             />
