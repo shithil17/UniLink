@@ -1,4 +1,4 @@
-# Class diagram (Phases 0 to 9)
+# Class diagram (Phases 0 to 9, 12 and 13c)
 
 Domain model from `src/server/db/schema.ts`, plus the shared strategy objects and helpers. Times are UTC epoch ms. "Private" fields never appear in a response to anyone but the owner.
 
@@ -134,6 +134,57 @@ classDiagram
     +int deletedAt?
   }
 
+  class ChatMessage {
+    +int id
+    +int authorId
+    +string programCode  «the room»
+    +string body
+    +int replyToId?  «not an enforced key: a purged original reads as unavailable»
+    +string clientId  «unique per author, makes a retry safe»
+    +int createdAt
+    +int deletedBy?
+  }
+  class ChatReaction {
+    +int messageId
+    +int userId
+    +ChatReactionKey reaction  «like | love | haha | wow | sad | angry»
+    +int createdAt
+  }
+  class ChatMute {
+    +int userId  «one row per user»
+    +int mutedBy?
+    +string reason
+    +int mutedAt
+    +int expiresAt?  «null means until lifted»
+  }
+
+  class LostFoundPost {
+    +LostFoundType type  «lost | found»
+    +string title
+    +LostFoundCategory category
+    +string description
+    +string place
+    +string date  «Asia/Dhaka day»
+    +string phone?  «contacts, only read by the contact endpoint»
+    +string whatsapp?
+    +string messenger?
+    +string verificationDetail?  «private to the poster»
+    +LostFoundState state  «open | resolved»
+    +int resolvedAt?
+    +int expiresAt
+    +int renewals  «0 or 1»
+    +int announcedAt?  «possible-match notices sent»
+  }
+  class PostPhoto {
+    +string targetType
+    +int targetId  «not an enforced key: each post type has its own table»
+    +string key  «unique, R2 object name»
+    +int position  «0 is the cover»
+    +int width
+    +int height
+    +int bytes
+  }
+
   User "1" --> "*" Session
   User "1" --> "*" ModeratedPost : writes
   User "1" --> "*" Attempt : owns
@@ -142,6 +193,13 @@ classDiagram
   User "1" --> "*" Notification : receives
   User "1" --> "*" PushSubscription : devices
   User "1" --> "*" Report : files
+  ModeratedPost <|-- ChatMessage
+  ModeratedPost <|-- LostFoundPost
+  LostFoundPost "1" --> "0..3" PostPhoto : photos, deleted with it
+  ChatMessage "1" *-- "*" ChatReaction : deleted with it
+  User "1" --> "*" ChatReaction : reacts
+  User "1" --> "0..1" ChatMute : muted in chat
+  ChatMessage ..> ChatMessage : replies to
   User "1" --> "0..*" Report : resolves
   Curriculum "1" *-- "*" Course
   Faculty "0..1" <-- "*" Attempt : taught by
@@ -152,7 +210,7 @@ classDiagram
   User ..> Curriculum : program + admission year
 ```
 
-An attempt refers to a course by code, not by key: the code is a curriculum slot, one of its alternatives, or one of the user's student courses. A routine entry names its course the same way; its days are NSU day letters in week order (`MW`) and its times are minutes after midnight in Asia/Dhaka, and it is private to its owner. A report's target is a `(targetType, targetId)` pair so a new post type needs no migration. `ModeratedPost` is the shared column set (`moderationColumns`) every post table spreads in; no concrete post table exists yet, the first is rides.
+An attempt refers to a course by code, not by key: the code is a curriculum slot, one of its alternatives, or one of the user's student courses. A routine entry names its course the same way; its days are NSU day letters in week order (`MW`) and its times are minutes after midnight in Asia/Dhaka, and it is private to its owner. A report's target is a `(targetType, targetId)` pair so a new post type needs no migration. `ModeratedPost` is the shared column set (`moderationColumns`) every post table spreads in; `ChatMessage` is drawn above as one concrete post table (the others spread the same columns). A lost and found post is a moderated post with its own fields; its contacts and verification detail are never selected by a feed or detail query. A `PostPhoto` row names one object in the private R2 bucket (`<target type>/<upload id>/<random>.webp`) and belongs to a post by `(targetType, targetId)`, so the marketplace can reuse the same table; the bucket itself is a store behind `store.ts`, not a table. A chat message belongs to a room by `programCode` (two digits, the program code of the author's student ID), so a student's room is never stored on the user. Reactions are one row per message and user, and a mute is one row per user: a new mute replaces the old one.
 
 ## Behaviour: strategies and helpers
 
@@ -231,6 +289,9 @@ classDiagram
   }
   class StubModelStep
   class FakeModelStep
+  class AutoHide {
+    +autoHideIfReported(db, target, opts) bool
+  }
   class SubmitPost {
     +submitPost(db, env, args) SubmitResult
   }
@@ -250,15 +311,66 @@ classDiagram
   }
   ModelStep <|.. StubModelStep
   ModelStep <|.. FakeModelStep
-  Screen ..> Rules : first link
-  Screen ..> ModelStep : second link
+  Screen ..> Rules : the only link
   SubmitPost ..> Probing
   SubmitPost ..> Screen
   SubmitPost ..> RecordScreening
   RecordScreening ..> Audit : actor automod
+  AutoHide ..> Audit : actor system, auto_hide_post
+  AutoHide ..> Notify : post_hidden to the author
   ModQueue ..> Rules : redacts text
   ModQueue ..> Audit
   ModQueue ..> Notify : tells the author
+  class PhotoKit {
+    +parsePhotoForm(request, opts) PhotoForm
+    +createWithPhotos(deps, args) PhotoSubmitResult
+    +editWithPhotos(deps, args) EditResult
+    +purgeDueWithPhotos(db, bucket, table, targetType, window) int
+  }
+  class WebpCheck {
+    +parseWebp(bytes) WebpParse
+    +checkWebp(bytes, limits) PhotoCheck
+  }
+  class PhotoStore {
+    <<R2 bucket>>
+    +putObjects(bucket, objects)
+    +deleteObjects(bucket, keys)
+  }
+  class PhotoRoute {
+    +serve(key) Response
+  }
+  PhotoKit ..> WebpCheck : server rules
+  PhotoKit ..> SubmitPost : photos go through screen
+  PhotoKit ..> PhotoStore : objects first, then rows
+  PhotoRoute ..> VisibleTo : the post decides
+  PhotoRoute ..> PhotoStore
+  Rules ..> WebpCheck : image flags
+  class ChatBroadcaster {
+    <<interface>>
+    +broadcast(programCode, event)
+    +closeUser(userId, programCodes)
+  }
+  class DurableObjectBroadcaster
+  class FakeChatBroadcaster
+  class ChatRoom {
+    <<Durable Object>>
+    +fetch(upgrade)
+    +broadcast(event)
+    +closeUser(userId)
+  }
+  class ChatService {
+    +sendMessage(db, env, user, room, input) SendOutcome
+    +reactToMessage(db, user, messageId, reaction) ReactOutcome
+    +announceModeratedChange(env, db, type, id)
+    +closeChatSockets(broadcaster, who, allRooms)
+  }
+  ChatBroadcaster <|.. DurableObjectBroadcaster
+  ChatBroadcaster <|.. FakeChatBroadcaster
+  DurableObjectBroadcaster ..> ChatRoom : RPC, never throws
+  ChatService ..> ChatBroadcaster : events and socket closes
+  ChatService ..> Screen : rules only
+  ChatService ..> Probing : cooldown and rejections
+  ChatService ..> RecordScreening : refused or held only
 ```
 
-Patterns in use: Strategy (grade scale, retake policy), Composite (prerequisite rules), Observer entry point (`notify`), Chain of Responsibility (`screen`: rules, then the model step, then a verdict), adapter plus fake (push sender, model step), Repository (`visibleTo` and the post repos). Class names above are conceptual where the code uses plain objects and functions.
+Patterns in use: Strategy (grade scale, retake policy), Composite (prerequisite rules), Observer entry point (`notify`), Chain of Responsibility (`screen`: the rules decide; the model step is not called on submit), adapter plus fake (push sender, model step, chat broadcaster), Repository (`visibleTo` and the post repos). `ModelStep` is an optional later step and is not called on submit; a post is `pending_review` after 3 reports, a mod-requested second look or the test-only force switch. `ChatRoom` is a real class in the code, one instance per program code: it holds that program's sockets and stores nothing (messages live in D1), and uses WebSocket Hibernation so an idle room costs no duration. The photo kit is shared by every post type with photos: lost and found now, the marketplace later. The browser runs the same `WebpCheck` on its own output. Class names above are conceptual where the code uses plain objects and functions.

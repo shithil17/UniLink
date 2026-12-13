@@ -16,8 +16,8 @@ Rules for this copy:
 | `scam_or_spam`        | Unknown links, pay-first or get-rich wording, badly formed contact details            | This post looks like it could be spam or a scam.                                                            |
 | `abuse_or_harassment` | Insults, threats, self-harm baiting                                                   | This post has wording that could hurt or harass someone.                                                    |
 | `off_topic`           | Text over the length limit, photos that are the wrong format or size, unrelated posts | This post doesn't seem to fit here. You can edit it and send it again.                                      |
-| `fine`                | Fallback: a model rejection that names no other category (mods must pick one)         | A moderator looked at this post and decided it can't go up as written. You can edit it and send it again.   |
+| `fine`                | Fallback: a rejection that names no other category (mods must pick one)               | A moderator looked at this post and decided it can't go up as written. You can edit it and send it again.   |
 
 Inbox title for any rejection: "Your post wasn't approved". For an approval: "Your post is live", with "A moderator approved it, so other students can see it now."
 
-When a real model step ships, re-read these against the calibration set's rejected samples and adjust wording if students would misread a category.
+If an optional model step is added later, re-read these against the calibration set's rejected samples and adjust wording if students would misread a category.

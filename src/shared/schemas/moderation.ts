@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { role } from "./auth.ts";
+import { chatMuteLength } from "./chat.ts";
 import { id, instant, page, pageQuery, reasonCategory, reportTargetType } from "./common.ts";
 
 export const verdict = z.enum(["approve", "review", "reject"]);
@@ -45,6 +46,9 @@ export const reasonText = z
 
 export const reasonBody = z.object({ reason: reasonText });
 
+/** Mutes a user in chat: how long, and why (shown to the user and kept in the audit log). */
+export const chatMuteRequest = z.object({ length: chatMuteLength, reason: reasonText });
+
 // ---- Reports (any signed-in user) -----------------------------------------------------------
 
 export const reportRequest = z.object({
@@ -69,6 +73,8 @@ export const modUser = z.object({
   probingFlaggedAt: instant.nullable(),
   /** No posting until this instant. Past or null means no cooldown is active. */
   postingBlockedUntil: instant.nullable(),
+  /** The chat mute in force now (until null is indefinite), or null. Mods see the reason, as for a ban. */
+  mute: z.object({ until: instant.nullable(), reason: z.string() }).nullable(),
 });
 
 /** A username prefix to search for. */
@@ -109,7 +115,7 @@ export const idConflictQuery = z.object({
     .regex(/^\d{7}$/, `Enter the ${STUDENT_KEY_LENGTH}-digit student ID key`),
 });
 
-export const idConflictHolder = modUser.extend({
+export const idConflictHolder = modUser.omit({ mute: true }).extend({
   /** The full student ID (7-digit key plus 3-digit suffix). Private: shown only here. */
   studentId: z.string(),
 });
@@ -157,6 +163,8 @@ export const modQueuePost = z.object({
   id,
   /** The screened text, one entry per field. */
   text: z.array(z.string()),
+  /** Photo keys, cover first (served from `/api/photos/<key>`). Empty for a post type without photos. */
+  photos: z.array(z.string()),
   author: z.string().nullable(),
   /** The category of the latest automatic decision. "fine" with a hold means the model or a forced flag held it. */
   category: reasonCategory,
@@ -166,6 +174,10 @@ export const modQueuePost = z.object({
   model: z.string().nullable(),
   /** True when the author tapped "Ask a moderator to look" on a rejection. */
   appealed: z.boolean(),
+  /** Open reports on this post. Reports hide a post automatically once enough different users file one. */
+  reportCount: z.number().int().nonnegative(),
+  /** The first reasons given, oldest first. Written by students, shown to mods only. */
+  reportReasons: z.array(z.string()),
 });
 
 export const modQueueReport = modReport.extend({ kind: z.literal("report") });

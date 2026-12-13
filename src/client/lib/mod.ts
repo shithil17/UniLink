@@ -6,9 +6,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { chatRooms, type ChatMuteLength } from "../../shared/schemas/chat";
 import {
   auditPage,
   idConflictResult,
+  modUser,
   modQueuePage,
   modReportPage,
   modUserPage,
@@ -81,9 +83,9 @@ function useRefreshMod() {
   return () => queryClient.invalidateQueries({ queryKey: ["mod"] });
 }
 
-export type UserAction = "ban" | "unban" | "reset-password" | "clear-probing";
+export type UserAction = "ban" | "unban" | "unmute" | "reset-password" | "clear-probing";
 
-/** Ban, unban, clear the probing flag of or reset the password of a user. A reset answers with the temporary password. */
+/** Ban, unban, unmute, clear the probing flag of or reset the password of a user. A reset answers with the temporary password. */
 export function useUserAction() {
   const refresh = useRefreshMod();
   return useMutation({
@@ -92,6 +94,41 @@ export function useUserAction() {
     onSuccess: refresh,
   });
 }
+
+/** Mutes a user in chat for a picked length. A new mute replaces the one in force. */
+export function useMuteUser() {
+  const refresh = useRefreshMod();
+  return useMutation({
+    mutationFn: ({ id, length, reason }: { id: number; length: ChatMuteLength; reason: string }) =>
+      apiPost(`/api/mod/users/${id}/mute`, ok, { length, reason }),
+    onSuccess: refresh,
+  });
+}
+
+/** A mod removes a chat message from the room (a soft delete; an admin can reverse it). */
+export function useRemoveChatMessage() {
+  const refresh = useRefreshMod();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
+      apiPost(`/api/mod/chat/messages/${id}/remove`, ok, { reason }),
+    onSuccess: refresh,
+  });
+}
+
+/** Every program's chat room, for the mod and admin picker. The list is fixed, so it is kept for the session. */
+export const chatRoomsQuery = queryOptions({
+  queryKey: ["chat", "rooms"],
+  queryFn: () => apiGet("/api/chat/rooms", chatRooms),
+  staleTime: Infinity,
+});
+
+/** The author of a chat message as mods see a user (with their id and mute), for mute and unmute. */
+export const chatMessageAuthor = (messageId: number) =>
+  queryOptions({
+    queryKey: ["mod", "chat-author", messageId],
+    queryFn: () => apiGet(`/api/mod/chat/messages/${messageId}/author`, modUser),
+    staleTime: 0,
+  });
 
 export function useChangeRole() {
   const refresh = useRefreshMod();

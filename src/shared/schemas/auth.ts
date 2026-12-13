@@ -101,6 +101,8 @@ export const me = z.object({
   username: z.string(),
   role,
   admissionYear: z.number().int(),
+  /** The program code of their own chat room (two digits from the student ID), or null for an account without one. */
+  programCode: z.string().nullable(),
   mustChangePassword: z.boolean(),
 });
 

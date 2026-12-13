@@ -10,10 +10,14 @@ export type RateLimitResult = {
   retryAfterMs: number;
 };
 
+// Resource uploads and large recipient selections need to charge more than one unit at a time.
+// The optional amount keeps all limits on the same atomic database counter: ordinary routes still
+// count one request, while file routes count bytes and the share route counts recipients.
 /**
  * Counts one hit for `key` in the current fixed window and says whether it is within `limit`.
  * The hit is a single atomic upsert, so concurrent requests cannot slip past the limit.
- * Every hit counts, including refused ones. Check it before the action it guards.
+ * Every hit counts, including refused ones. Check it before the action it guards. `amount` counts
+ * more than one at once (bytes against an upload cap, recipients against a daily cap).
  */
 export async function rateLimit(
   db: Db,
@@ -21,9 +25,10 @@ export async function rateLimit(
   limit: number,
   windowMs: number,
   now: number = Date.now(),
+  amount = 1,
 ): Promise<RateLimitResult> {
   const windowStart = Math.floor(now / windowMs) * windowMs;
-  const count = await rateLimitsRepo(db).hit(key, windowStart);
+  const count = await rateLimitsRepo(db).hit(key, windowStart, amount);
   return { allowed: count <= limit, count, retryAfterMs: windowStart + windowMs - now };
 }
 

@@ -3,7 +3,12 @@ import { badContactKinds, type ContactKind } from "../../shared/contact.ts";
 import type { reasonCategory } from "../../shared/schemas/common.ts";
 import type { ruleName } from "../../shared/schemas/moderation.ts";
 import { NSU_PROGRAM_CODES, STUDENT_ID_PATTERN } from "../../shared/studentId.ts";
-import { resourceUrlProblem } from "../../shared/resourceUrl.ts";
+import {
+  isTrustedLink,
+  parseResourceUrl,
+  resourceUrlProblem,
+  type ResourceUrlProblem,
+} from "../../shared/resourceUrl.ts";
 import { parseWebp } from "../../shared/webp.ts";
 import { limits } from "../limits";
 import { BANNED_WORDS, LINK_TLDS } from "./data";
@@ -17,6 +22,8 @@ export type RuleFlag = {
   category: ReasonCategory;
   /** Index of the text field (or image) it was found in, when that helps a mod. */
   index?: number;
+  /** For the `url` rule: the first link problem found, so a caller can say what was wrong. */
+  link?: ResourceUrlProblem;
 };
 
 export type RuleInput = {
@@ -133,7 +140,13 @@ function isPhoneWindow(run: Group[], i: number, j: number): boolean {
 }
 
 /** Student IDs and card numbers, with the character spans to blank in a snapshot. */
-function scanDigits(text: string, flags: RuleFlag[], spans: [number, number][], index: number) {
+function scanDigits(
+  text: string,
+  kind: "student_id" | "card_number",
+  flags: RuleFlag[],
+  spans: [number, number][],
+  index: number,
+) {
   for (const run of digitRuns(text)) {
     for (let i = 0; i < run.length; i++) {
       let digits = "";
@@ -145,10 +158,15 @@ function scanDigits(text: string, flags: RuleFlag[], spans: [number, number][], 
         // "+880 1712 345670" must not leave "1712 345670" to be read as an ID or a card.
         if (isPhoneWindow(run, i, j)) continue;
         const span: [number, number] = [run[i].start, run[j].end];
-        if (digits.length === STUDENT_ID_DIGITS && looksLikeStudentId(digits)) {
+        if (
+          kind === "student_id" &&
+          digits.length === STUDENT_ID_DIGITS &&
+          looksLikeStudentId(digits)
+        ) {
           flags.push({ rule: "student_id", category: "personal_data", index });
           spans.push(span);
         } else if (
+          kind === "card_number" &&
           digits.length >= CARD_MIN_DIGITS &&
           // A phone number in the text is not a card, and neither is a phone number plus a few digits.
           !hasPhoneGroup &&
@@ -183,7 +201,7 @@ function redact(text: string, spans: [number, number][]): string {
 export function redactText(text: string): string {
   if (text.length > limits.screen.textMaxLength) return "[text too long]";
   const spans: [number, number][] = [];
-  scanDigits(text, [], spans, 0);
+  scanText(text, [], spans, 0);
   return redact(text, spans);
 }
 
@@ -208,14 +226,63 @@ function asLink(raw: string): string {
   return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
 }
 
+type Link = { start: number; end: number; problem: ResourceUrlProblem | null; trusted: boolean };
+
 /**
- * Post text follows the same link rule as the resource link field: a public https site is fine, while
- * `http`, a link shortener, an IP address, a private name, a login or port in the address, and a link
- * that does not parse are all held back.
+ * Every link in a text, found once: trailing punctuation trimmed, span kept. A match inside a longer
+ * match (the bare-domain pattern finds `x.com/a` inside `http://x.com/a`) is dropped, so the outer
+ * link's verdict stands.
  */
-function hasDisallowedUrl(text: string): boolean {
-  const found = [...text.matchAll(SCHEME_URL), ...text.matchAll(bareDomains())];
-  return found.some((m) => resourceUrlProblem(asLink(m[0])) !== null);
+function findLinks(text: string): Link[] {
+  const found = [...text.matchAll(SCHEME_URL), ...text.matchAll(bareDomains())]
+    .map((m) => ({ start: m.index, end: m.index + m[0].replace(TRAILING_PUNCTUATION, "").length }))
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  const links: Link[] = [];
+  let reach = -1;
+  for (const { start, end } of found) {
+    if (end <= reach) continue;
+    reach = end;
+    const link = asLink(text.slice(start, end));
+    const url = parseResourceUrl(link);
+    links.push({
+      start,
+      end,
+      problem: resourceUrlProblem(link),
+      trusted: url !== null && isTrustedLink(url),
+    });
+  }
+  return links;
+}
+
+/** The text with the given spans overwritten by a letter, so positions hold and no digit run spans a link. */
+function mask(text: string, links: readonly Link[]): string {
+  let out = text;
+  for (const { start, end } of links)
+    out = out.slice(0, start) + "x".repeat(end - start) + out.slice(end);
+  return out;
+}
+
+/**
+ * Digit scans for one field, skipping links. A link that passes the link rule is not a card number,
+ * and a trusted one (Facebook, Google Maps) carries long ids that can look like a student ID too, so
+ * it is skipped by both scans. Other links that pass are still checked for student IDs. A link that
+ * fails the rule is scanned like any other text. Returns the links for the url rule.
+ */
+function scanText(text: string, flags: RuleFlag[], spans: [number, number][], index: number) {
+  const links = findLinks(text);
+  const passing = links.filter((l) => l.problem === null);
+  scanDigits(
+    mask(
+      text,
+      passing.filter((l) => l.trusted),
+    ),
+    "student_id",
+    flags,
+    spans,
+    index,
+  );
+  scanDigits(mask(text, passing), "card_number", flags, spans, index);
+  return links;
 }
 
 // ---- Banned words --------------------------------------------------------------------------
@@ -280,10 +347,14 @@ export function runRules(input: RuleInput): RuleResult {
     }
 
     const spans: [number, number][] = [];
-    scanDigits(text, flags, spans, index);
+    const links = scanText(text, flags, spans, index);
     redactedFields.push(redact(text, spans));
 
-    if (hasDisallowedUrl(text)) flags.push({ rule: "url", category: "scam_or_spam", index });
+    // Post text follows the same link rule as the resource link field.
+    const badLink = links.find((l) => l.problem !== null);
+    if (badLink?.problem) {
+      flags.push({ rule: "url", category: "scam_or_spam", index, link: badLink.problem });
+    }
 
     const normalized = normalizeForWords(text);
     for (const { category, pattern } of bannedMatchers) {

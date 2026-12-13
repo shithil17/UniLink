@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { timeAgo } from "@/lib/inbox";
-import { confidenceLabel, categoryLabel, postTypeLabel, ruleLabel } from "@/lib/modQueue";
+import { photoUrl } from "@/lib/photoForm";
+import { confidenceLabel, categoryLabel, postKindLabel, ruleLabel } from "@/lib/modQueue";
 import { useDecidePost, useResolveReport } from "@/lib/mod";
 import {
   approvePostConfirm,
@@ -48,24 +49,55 @@ export function PostRow({
         <p className="min-w-0 truncate text-[15px] font-semibold text-ink">
           {post.author ?? "Removed account"}
         </p>
-        <p className="shrink-0 text-[13px] text-faint">{postTypeLabel(post.targetType)} post</p>
+        <p className="shrink-0 text-[13px] text-faint">{postKindLabel(post.targetType)}</p>
       </div>
       <div className="space-y-1 text-[15px] leading-[1.4] break-words whitespace-pre-wrap text-ink">
         {post.text.map((field, i) => (
           <p key={i}>{field}</p>
         ))}
       </div>
+      {post.photos.length > 0 ? (
+        <ul className="flex flex-wrap gap-2" aria-label="Photos">
+          {post.photos.map((key) => (
+            <li key={key}>
+              <a href={photoUrl(key)} target="_blank" rel="noreferrer">
+                <img
+                  src={photoUrl(key)}
+                  alt="Uploaded photo"
+                  loading="lazy"
+                  className="size-24 rounded-xl bg-tint object-cover"
+                />
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="space-y-2">
-        <p className="text-[13px] text-soft">
-          {categoryLabel(post.category)}
-          {confidence ? (
-            <>
-              {" "}
-              <span className="tabular-nums">· {confidence} sure</span>
-            </>
-          ) : null}
-          {post.model ? <> · {post.model}</> : null}
-        </p>
+        {post.reportCount > 0 ? (
+          <div className="space-y-1">
+            <p className="text-[13px] font-semibold text-ink">
+              Hidden after {post.reportCount} {post.reportCount === 1 ? "report" : "reports"}
+            </p>
+            <ul className="space-y-0.5 text-[13px] text-soft" aria-label="Report reasons">
+              {post.reportReasons.map((reason, i) => (
+                <li key={i} className="break-words">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {post.category !== "fine" || confidence ? (
+          <p className="text-[13px] text-soft">
+            {post.category !== "fine" ? categoryLabel(post.category) : "Screening"}
+            {confidence ? (
+              <>
+                {" "}
+                <span className="tabular-nums">· {confidence} sure</span>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         {post.flags.length > 0 ? (
           <ul className="flex flex-wrap gap-1.5" aria-label="Rules that matched">
             {post.flags.map((flag) => (
@@ -135,6 +167,15 @@ export function ReportRow({ report, now }: { report: ModReport; now: number }) {
               className={buttonVariants({ variant: "outline", size: "sm" })}
             >
               Review user
+            </Link>
+          ) : null}
+          {report.targetType === "lost_found" && report.targetLabel !== null ? (
+            <Link
+              to="/lostfound/$postId"
+              params={{ postId: report.targetId }}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              View post
             </Link>
           ) : null}
           {removable ? (

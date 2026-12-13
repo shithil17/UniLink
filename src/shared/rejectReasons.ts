@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { linkProblemMessage, type ResourceUrlProblem } from "./resourceUrl";
 import type { reasonCategory } from "./schemas/common";
 
 export type ReasonCategory = z.infer<typeof reasonCategory>;
@@ -27,3 +28,12 @@ export function rejectReasonMessage(category: ReasonCategory): string {
 
 /** Every category's message, for tests that check none is empty or leaks detail. */
 export const rejectReasonMessages: Readonly<Record<ReasonCategory, string>> = MESSAGES;
+
+/**
+ * What to tell someone whose chat message was refused. A refused link says which problem it had (the
+ * link rule's own words); anything else is the category's sentence, worded for a message.
+ */
+export function chatRefusalMessage(category: ReasonCategory, link?: ResourceUrlProblem): string {
+  if (link && category === "scam_or_spam") return linkProblemMessage(link);
+  return MESSAGES[category].replace(/\bpost\b/g, "message");
+}

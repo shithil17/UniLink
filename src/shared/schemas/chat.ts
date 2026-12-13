@@ -1,0 +1,190 @@
+import { z } from "zod";
+import { id, instant } from "./common";
+
+// Shared by the composer, the room and the server, so the numbers live here and `limits.ts`
+// re-exports them with their ceiling comments.
+export const CHAT_MESSAGE_MAX_LENGTH = 500;
+/** A message lasts this long from when it was sent. The client drops messages as they expire. */
+export const CHAT_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
+/** The largest page the list route serves; a resync asks for it when it walks back over held rows. */
+export const CHAT_PAGE_MAX_SIZE = 50;
+/** The most older pages one resync walks back over (see `limits.chat.resyncMaxPages`). */
+export const CHAT_RESYNC_MAX_PAGES = 10;
+/**
+ * The mute lengths a mod can pick, in picker order: a stable key (what the request carries), the words
+ * for it and its length in ms (null is indefinite). One place, so the form, the server and the audit
+ * row agree.
+ */
+export const CHAT_MUTE_LENGTHS = {
+  "1h": { label: "1 hour", ms: 60 * 60 * 1000 },
+  "6h": { label: "6 hours", ms: 6 * 60 * 60 * 1000 },
+  "12h": { label: "12 hours", ms: 12 * 60 * 60 * 1000 },
+  "1d": { label: "1 day", ms: 24 * 60 * 60 * 1000 },
+  "1w": { label: "1 week", ms: 7 * 24 * 60 * 60 * 1000 },
+  indefinite: { label: "Until lifted", ms: null },
+} as const;
+
+export const CHAT_MUTE_LENGTH_KEYS = Object.keys(CHAT_MUTE_LENGTHS) as [
+  keyof typeof CHAT_MUTE_LENGTHS,
+  ...(keyof typeof CHAT_MUTE_LENGTHS)[],
+];
+export const chatMuteLength = z.enum(CHAT_MUTE_LENGTH_KEYS);
+export type ChatMuteLength = z.infer<typeof chatMuteLength>;
+
+/** The longest reply quote; a longer message is cut and ends with an ellipsis. */
+export const CHAT_QUOTE_MAX_LENGTH = 100;
+
+/**
+ * The fixed reaction set, in picker order: a stable key (what is stored) and its emoji (what is
+ * shown). The database stores the key, so an emoji can be swapped without a migration.
+ */
+export const CHAT_REACTIONS = {
+  like: "👍",
+  love: "❤️",
+  haha: "😂",
+  wow: "😮",
+  sad: "😢",
+  angry: "😡",
+} as const;
+
+export const CHAT_REACTION_KEYS = Object.keys(CHAT_REACTIONS) as [
+  keyof typeof CHAT_REACTIONS,
+  ...(keyof typeof CHAT_REACTIONS)[],
+];
+export const chatReactionKey = z.enum(CHAT_REACTION_KEYS);
+export type ChatReactionKey = z.infer<typeof chatReactionKey>;
+
+/** Counts per reaction key, only those with at least one. Never who reacted. */
+export const chatReactionCounts = z.array(
+  z.object({ reaction: chatReactionKey, count: z.number().int().positive() }),
+);
+
+/** `PUT /messages/:id/reaction`: the reaction the person wants on the message, or null for none. The desired state, so a retry cannot flip it. */
+export const chatReactInput = z.object({ reaction: chatReactionKey.nullable() });
+export type ChatReactInput = z.infer<typeof chatReactInput>;
+
+/** The message's counts after the change, and the caller's own reaction. */
+export const chatReactResult = z.object({
+  reactions: chatReactionCounts,
+  myReaction: chatReactionKey.nullable(),
+});
+export type ChatReactResult = z.infer<typeof chatReactResult>;
+
+/** What a person sends. The body keeps its inner line breaks; only the ends are trimmed. */
+export const chatSendInput = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Write a message.")
+    .max(CHAT_MESSAGE_MAX_LENGTH, `Keep messages under ${CHAT_MESSAGE_MAX_LENGTH} characters.`),
+  /** Made by the client, unique per author: a retry after a dropped connection cannot post twice. */
+  clientId: z.uuid(),
+  replyToId: id.optional(),
+});
+export type ChatSendInput = z.infer<typeof chatSendInput>;
+
+/** `program` is read for mods and admins only; a student's room always comes from their own ID. */
+export const chatRoomQuery = z.object({ program: z.string().max(8).optional() });
+
+/**
+ * A message as a room shows it. Never a user id, email, full name or student ID. The quote in
+ * `replyTo.message` is null when the original is gone, expired, held or in another room: the client
+ * reads that as "Message unavailable".
+ */
+export const chatMessage = z.object({
+  id,
+  clientId: z.uuid(),
+  username: z.string(),
+  body: z.string(),
+  createdAt: instant,
+  replyTo: z
+    .object({
+      id,
+      message: z.object({ username: z.string(), body: z.string(), createdAt: instant }).nullable(),
+    })
+    .nullable(),
+  reactions: chatReactionCounts,
+  myReaction: chatReactionKey.nullable(),
+});
+export type ChatMessage = z.infer<typeof chatMessage>;
+
+/** A mute as its target sees it: when it ends (null = indefinite) and why. */
+export const chatMuteState = z.object({ until: instant.nullable(), reason: z.string() });
+export type ChatMuteState = z.infer<typeof chatMuteState>;
+
+/** Newest first. `nextCursor` is the id of the last (oldest) item; pass it back for older messages. */
+export const chatPage = z.object({
+  programCode: z.string(),
+  programName: z.string(),
+  muted: chatMuteState.nullable(),
+  items: z.array(chatMessage),
+  nextCursor: z.string().nullable(),
+});
+
+export const chatRooms = z.object({
+  rooms: z.array(z.object({ programCode: z.string(), programName: z.string() })),
+});
+
+export const chatSendResult = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("published"), message: chatMessage }),
+  z.object({ status: z.literal("pending_review") }),
+]);
+export type ChatSendResult = z.infer<typeof chatSendResult>;
+
+/** 422: the screen refused the message. The text says what to change, never what was matched. */
+export const chatRefused = z.object({ error: z.literal("message_refused"), message: z.string() });
+
+/** 410: a retry of a message that was saved, then deleted or expired. Nothing was sent again. */
+export const chatGone = z.object({ error: z.literal("message_gone"), message: z.string() });
+
+/** 403: the sender is muted. */
+export const chatMuted = z.object({
+  error: z.literal("muted"),
+  message: z.string(),
+  until: instant.nullable(),
+  reason: z.string(),
+});
+
+/**
+ * The short quote of a message shown under a reply: line breaks flattened, cut at
+ * `CHAT_QUOTE_MAX_LENGTH` characters (whole characters, so an emoji is never split) with an ellipsis.
+ */
+export function cutQuote(body: string): string {
+  const flat = body.replace(/\s+/g, " ").trim();
+  // Whole code points, so an emoji is never split. (Not grapheme clusters: a rare joined emoji may be cut.)
+  const chars = Array.from(flat);
+  return chars.length > CHAT_QUOTE_MAX_LENGTH
+    ? `${chars
+        .slice(0, CHAT_QUOTE_MAX_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
+    : flat;
+}
+
+/**
+ * The WebSocket close code the server uses when it ends a user's sockets because their session or
+ * rights changed (ban, logout, password or role change). The client first checks its session over
+ * HTTP and only reconnects if it is still valid.
+ */
+export const CHAT_SOCKET_CLOSED_CODE = 4001;
+/** Close code for a socket evicted because the user opened more than `socketsPerUser`. The client does not reconnect on it until the window is next shown or focused, so windows do not evict each other forever. */
+export const CHAT_SOCKET_REPLACED_CODE = 4002;
+/** Keepalive: the room answers `ping` with `pong` without waking from hibernation, so a client can spot a dead connection. */
+export const CHAT_SOCKET_PING = "ping";
+export const CHAT_SOCKET_PONG = "pong";
+
+/**
+ * What the room's socket carries, server to client only. A `message` is a message added or restored
+ * (the client upserts by id); it is not viewer-specific, so `myReaction` is always null and the client
+ * keeps its own. No event carries a user id.
+ */
+export const chatEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message"), message: chatMessage }),
+  z.object({ type: z.literal("removed"), id }),
+  z.object({
+    type: z.literal("reactions"),
+    id,
+    reactions: chatReactionCounts,
+  }),
+]);
+export type ChatEvent = z.infer<typeof chatEvent>;

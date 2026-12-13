@@ -4,6 +4,8 @@ import {
   URL_SHORTENER_HOSTS,
   isShareableResourceUrl,
   parseResourceUrl,
+  isTrustedLink,
+  linkProblemMessage,
   resourceUrlProblem,
 } from "./resourceUrl";
 
@@ -93,5 +95,60 @@ describe("parseResourceUrl", () => {
 
   it("shows an international host in punycode, so a look-alike cannot pass for the real one", () => {
     expect(parseResourceUrl("https://gооgle.com/x")?.hostname).toBe("xn--ggle-55da.com");
+  });
+});
+
+describe("Google Maps short links and trusted links", () => {
+  it("accepts maps.app.goo.gl and goo.gl/maps/ but no other goo.gl link", () => {
+    expect(resourceUrlProblem("https://maps.app.goo.gl/AbC")).toBeNull();
+    expect(resourceUrlProblem("https://goo.gl/maps/AbC")).toBeNull();
+    for (const url of [
+      "https://goo.gl/AbC",
+      "https://goo.gl/maps",
+      "https://goo.gl/mapsx/AbC",
+      "https://x.goo.gl/maps/AbC",
+      "https://www.goo.gl/AbC",
+    ]) {
+      expect(resourceUrlProblem(url), url).toBe("shortener");
+    }
+  });
+
+  it("reports http as its own problem", () => {
+    expect(resourceUrlProblem("http://example-site.com/x")).toBe("http");
+    expect(resourceUrlProblem("ftp://example-site.com/x")).toBe("invalid");
+    expect(linkProblemMessage("http")).toMatch(/https/);
+  });
+
+  it("trusts Facebook and Google Maps on whole labels only", () => {
+    for (const url of [
+      "https://facebook.com/x",
+      "https://www.facebook.com/groups/1",
+      "https://m.facebook.com/x",
+      "https://fb.com/x",
+      "https://fb.watch/x",
+      "https://fb.me/x",
+      "https://m.me/x",
+      "https://maps.google.com/?q=1",
+      "https://maps.google.co.uk/x",
+      "https://google.com/maps/@1,2,3z",
+      "https://www.google.com.bd/maps/place/x",
+      "https://www.google.de/maps",
+      "https://maps.app.goo.gl/AbC",
+      "https://goo.gl/maps/AbC",
+    ]) {
+      expect(isTrustedLink(new URL(url)), url).toBe(true);
+    }
+    for (const url of [
+      "https://facebook.com.evil.net/x",
+      "https://notfacebook.com/x",
+      "https://google.com.evil.net/maps",
+      "https://google.com/search?q=maps",
+      "https://google.com/mapsx",
+      "https://maps.google.evil.net/x",
+      "https://goo.gl/AbC",
+      "https://drive.google.com/file/d/1",
+    ]) {
+      expect(isTrustedLink(new URL(url)), url).toBe(false);
+    }
   });
 });

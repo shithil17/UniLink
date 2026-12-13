@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CgpaRouteImport } from './routes/cgpa'
 import { Route as ChangePasswordRouteImport } from './routes/change-password'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as CoursesRouteImport } from './routes/courses'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as LoginRouteImport } from './routes/login'
@@ -20,6 +21,9 @@ import { Route as RidesRouteImport } from './routes/rides'
 import { Route as RoutineRouteImport } from './routes/routine'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as LostfoundIndexRouteImport } from './routes/lostfound.index'
+import { Route as LostfoundMineRouteImport } from './routes/lostfound.mine'
+import { Route as LostfoundNewRouteImport } from './routes/lostfound.new'
 import { Route as ModIndexRouteImport } from './routes/mod.index'
 import { Route as ModAuditRouteImport } from './routes/mod.audit'
 import { Route as ModCoursesRouteImport } from './routes/mod.courses'
@@ -31,6 +35,10 @@ import { Route as ModUsersRouteImport } from './routes/mod.users'
 import { Route as ResourcesIndexRouteImport } from './routes/resources.index'
 import { Route as ResourcesRequestIdRouteImport } from './routes/resources.$requestId'
 import { Route as ResourcesNewRouteImport } from './routes/resources.new'
+import { Route as ResourcesShareRouteImport } from './routes/resources.share'
+import { Route as LostfoundPostIdIndexRouteImport } from './routes/lostfound.$postId.index'
+import { Route as LostfoundPostIdEditRouteImport } from './routes/lostfound.$postId.edit'
+import { Route as ResourcesSharesShareIdRouteImport } from './routes/resources.shares.$shareId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -45,6 +53,11 @@ const CgpaRoute = CgpaRouteImport.update({
 const ChangePasswordRoute = ChangePasswordRouteImport.update({
   id: '/change-password',
   path: '/change-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CoursesRoute = CoursesRouteImport.update({
@@ -85,6 +98,21 @@ const SettingsRoute = SettingsRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundIndexRoute = LostfoundIndexRouteImport.update({
+  id: '/lostfound/',
+  path: '/lostfound/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundMineRoute = LostfoundMineRouteImport.update({
+  id: '/lostfound/mine',
+  path: '/lostfound/mine',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundNewRoute = LostfoundNewRouteImport.update({
+  id: '/lostfound/new',
+  path: '/lostfound/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ModIndexRoute = ModIndexRouteImport.update({
@@ -142,11 +170,32 @@ const ResourcesNewRoute = ResourcesNewRouteImport.update({
   path: '/resources/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResourcesShareRoute = ResourcesShareRouteImport.update({
+  id: '/resources/share',
+  path: '/resources/share',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundPostIdIndexRoute = LostfoundPostIdIndexRouteImport.update({
+  id: '/lostfound/$postId/',
+  path: '/lostfound/$postId/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostfoundPostIdEditRoute = LostfoundPostIdEditRouteImport.update({
+  id: '/lostfound/$postId/edit',
+  path: '/lostfound/$postId/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResourcesSharesShareIdRoute = ResourcesSharesShareIdRouteImport.update({
+  id: '/resources/shares/$shareId',
+  path: '/resources/shares/$shareId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cgpa': typeof CgpaRoute
   '/change-password': typeof ChangePasswordRoute
+  '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
@@ -155,6 +204,8 @@ export interface FileRoutesByFullPath {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -164,13 +215,19 @@ export interface FileRoutesByFullPath {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
+  '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
+  '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cgpa': typeof CgpaRoute
   '/change-password': typeof ChangePasswordRoute
+  '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
@@ -178,6 +235,8 @@ export interface FileRoutesByTo {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -187,14 +246,20 @@ export interface FileRoutesByTo {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
+  '/lostfound': typeof LostfoundIndexRoute
   '/mod': typeof ModIndexRoute
   '/resources': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
+  '/lostfound/$postId': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/cgpa': typeof CgpaRoute
   '/change-password': typeof ChangePasswordRoute
+  '/chat': typeof ChatRoute
   '/courses': typeof CoursesRoute
   '/inbox': typeof InboxRoute
   '/login': typeof LoginRoute
@@ -203,6 +268,8 @@ export interface FileRoutesById {
   '/routine': typeof RoutineRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
+  '/lostfound/mine': typeof LostfoundMineRoute
+  '/lostfound/new': typeof LostfoundNewRoute
   '/mod/audit': typeof ModAuditRoute
   '/mod/courses': typeof ModCoursesRoute
   '/mod/faculty': typeof ModFacultyRoute
@@ -212,8 +279,13 @@ export interface FileRoutesById {
   '/mod/users': typeof ModUsersRoute
   '/resources/$requestId': typeof ResourcesRequestIdRoute
   '/resources/new': typeof ResourcesNewRoute
+  '/resources/share': typeof ResourcesShareRoute
+  '/lostfound/': typeof LostfoundIndexRoute
   '/mod/': typeof ModIndexRoute
   '/resources/': typeof ResourcesIndexRoute
+  '/lostfound/$postId/edit': typeof LostfoundPostIdEditRoute
+  '/resources/shares/$shareId': typeof ResourcesSharesShareIdRoute
+  '/lostfound/$postId/': typeof LostfoundPostIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -221,6 +293,7 @@ export interface FileRouteTypes {
     | '/'
     | '/cgpa'
     | '/change-password'
+    | '/chat'
     | '/courses'
     | '/inbox'
     | '/login'
@@ -229,6 +302,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -238,13 +313,19 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
+    | '/lostfound/'
     | '/mod/'
     | '/resources/'
+    | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
+    | '/lostfound/$postId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/cgpa'
     | '/change-password'
+    | '/chat'
     | '/courses'
     | '/inbox'
     | '/login'
@@ -252,6 +333,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -261,13 +344,19 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
+    | '/lostfound'
     | '/mod'
     | '/resources'
+    | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
+    | '/lostfound/$postId'
   id:
     | '__root__'
     | '/'
     | '/cgpa'
     | '/change-password'
+    | '/chat'
     | '/courses'
     | '/inbox'
     | '/login'
@@ -276,6 +365,8 @@ export interface FileRouteTypes {
     | '/routine'
     | '/settings'
     | '/signup'
+    | '/lostfound/mine'
+    | '/lostfound/new'
     | '/mod/audit'
     | '/mod/courses'
     | '/mod/faculty'
@@ -285,14 +376,20 @@ export interface FileRouteTypes {
     | '/mod/users'
     | '/resources/$requestId'
     | '/resources/new'
+    | '/resources/share'
+    | '/lostfound/'
     | '/mod/'
     | '/resources/'
+    | '/lostfound/$postId/edit'
+    | '/resources/shares/$shareId'
+    | '/lostfound/$postId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CgpaRoute: typeof CgpaRoute
   ChangePasswordRoute: typeof ChangePasswordRoute
+  ChatRoute: typeof ChatRoute
   CoursesRoute: typeof CoursesRoute
   InboxRoute: typeof InboxRoute
   LoginRoute: typeof LoginRoute
@@ -301,9 +398,16 @@ export interface RootRouteChildren {
   RoutineRoute: typeof RoutineRoute
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
+  LostfoundMineRoute: typeof LostfoundMineRoute
+  LostfoundNewRoute: typeof LostfoundNewRoute
   ResourcesRequestIdRoute: typeof ResourcesRequestIdRoute
   ResourcesNewRoute: typeof ResourcesNewRoute
+  ResourcesShareRoute: typeof ResourcesShareRoute
+  LostfoundIndexRoute: typeof LostfoundIndexRoute
   ResourcesIndexRoute: typeof ResourcesIndexRoute
+  LostfoundPostIdEditRoute: typeof LostfoundPostIdEditRoute
+  ResourcesSharesShareIdRoute: typeof ResourcesSharesShareIdRoute
+  LostfoundPostIdIndexRoute: typeof LostfoundPostIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -327,6 +431,13 @@ declare module '@tanstack/react-router' {
       path: '/change-password'
       fullPath: '/change-password'
       preLoaderRoute: typeof ChangePasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/courses': {
@@ -383,6 +494,27 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/': {
+      id: '/lostfound/'
+      path: '/lostfound'
+      fullPath: '/lostfound/'
+      preLoaderRoute: typeof LostfoundIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/mine': {
+      id: '/lostfound/mine'
+      path: '/lostfound/mine'
+      fullPath: '/lostfound/mine'
+      preLoaderRoute: typeof LostfoundMineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/new': {
+      id: '/lostfound/new'
+      path: '/lostfound/new'
+      fullPath: '/lostfound/new'
+      preLoaderRoute: typeof LostfoundNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mod/': {
@@ -462,6 +594,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/resources/share': {
+      id: '/resources/share'
+      path: '/resources/share'
+      fullPath: '/resources/share'
+      preLoaderRoute: typeof ResourcesShareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/$postId/': {
+      id: '/lostfound/$postId/'
+      path: '/lostfound/$postId'
+      fullPath: '/lostfound/$postId/'
+      preLoaderRoute: typeof LostfoundPostIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lostfound/$postId/edit': {
+      id: '/lostfound/$postId/edit'
+      path: '/lostfound/$postId/edit'
+      fullPath: '/lostfound/$postId/edit'
+      preLoaderRoute: typeof LostfoundPostIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/resources/shares/$shareId': {
+      id: '/resources/shares/$shareId'
+      path: '/resources/shares/$shareId'
+      fullPath: '/resources/shares/$shareId'
+      preLoaderRoute: typeof ResourcesSharesShareIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -493,6 +653,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CgpaRoute: CgpaRoute,
   ChangePasswordRoute: ChangePasswordRoute,
+  ChatRoute: ChatRoute,
   CoursesRoute: CoursesRoute,
   InboxRoute: InboxRoute,
   LoginRoute: LoginRoute,
@@ -501,9 +662,16 @@ const rootRouteChildren: RootRouteChildren = {
   RoutineRoute: RoutineRoute,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
+  LostfoundMineRoute: LostfoundMineRoute,
+  LostfoundNewRoute: LostfoundNewRoute,
   ResourcesRequestIdRoute: ResourcesRequestIdRoute,
   ResourcesNewRoute: ResourcesNewRoute,
+  ResourcesShareRoute: ResourcesShareRoute,
+  LostfoundIndexRoute: LostfoundIndexRoute,
   ResourcesIndexRoute: ResourcesIndexRoute,
+  LostfoundPostIdEditRoute: LostfoundPostIdEditRoute,
+  ResourcesSharesShareIdRoute: ResourcesSharesShareIdRoute,
+  LostfoundPostIdIndexRoute: LostfoundPostIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

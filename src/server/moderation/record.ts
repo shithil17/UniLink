@@ -36,7 +36,6 @@ export async function recordScreening(
         confidence: result.confidence,
         scores: result.scores,
         rules: result.flags,
-        failure: result.failure,
       },
       reason: `${result.category} (${result.source})`,
     },
