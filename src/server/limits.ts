@@ -375,7 +375,7 @@ export const rideLimits = {
   // ceiling: a completed or cancelled trip stays on screen this long so both sides see the outcome. Revisit if people miss the result.
   finishedTripVisibleMs: 10 * MINUTE,
   // ceiling: time window for both sides to confirm an Auto-Pilot match before auto-cancelling.
-  autoConfirmWindowMs: 5 * MINUTE,
+  autoConfirmWindowMs: 1 * MINUTE,
   // ceiling: timeout for Gemini Auto-Pilot command parsing requests.
   aiTimeoutMs: 15_000,
   // ceiling: lookahead horizon for Auto-Pilot rules without an explicit time window.

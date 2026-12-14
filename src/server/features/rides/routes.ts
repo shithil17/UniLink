@@ -95,7 +95,7 @@ export const ridesRoutes = new Hono<RideEnv>()
 
   .use("*", withRideUser)
   // Screens poll every few seconds, so every request also nudges Auto-Pilot and the 1-minute confirm
-  // timers (throttled, runs after the response). The per-minute cron covers the app-closed case.
+  // timers (throttled, runs after the response). The sweep only runs while someone uses the Rides screens.
   .use("*", async (c, next) => {
     await next();
     background(c, maybeSweep(c.env));

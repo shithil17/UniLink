@@ -36,7 +36,7 @@
   // address is public, so it is not a secret). Vars are not inherited by envs, so each repeats it.
   "vars": { "ADMIN_CONTACT_EMAIL": "" },
   // Daily at 21:00 UTC (03:00 Asia/Dhaka): cleanup jobs in src/server/cron.ts. Triggers are not inherited by envs.
-  "triggers": { "crons": ["0 21 * * *", "* * * * *"] },
+  "triggers": { "crons": ["0 21 * * *"] },
   "env": {
     "staging": {
       "d1_databases": [
@@ -55,7 +55,7 @@
         { "binding": "RESOURCE_FILES", "bucket_name": "unilink-resource-files-staging" },
       ],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
-      "triggers": { "crons": ["0 21 * * *", "* * * * *"] },
+      "triggers": { "crons": ["0 21 * * *"] },
     },
     "production": {
       "d1_databases": [
@@ -74,7 +74,7 @@
         { "binding": "RESOURCE_FILES", "bucket_name": "unilink-resource-files-prod" },
       ],
       "vars": { "ADMIN_CONTACT_EMAIL": "" },
-      "triggers": { "crons": ["0 21 * * *", "* * * * *"] },
+      "triggers": { "crons": ["0 21 * * *"] },
     },
   },
 }

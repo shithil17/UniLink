@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 /**
- * DATABASE: Rides & Bus module (7 tables). Migrations: 0019_condemned_hydra, 0020_rides_module, 0021_rides_confirm_ratings.
+ * DATABASE: Rides & Bus module (7 tables). Migrations: 0020_rides_module, 0021_rides_confirm_ratings, 0026_ride_autopilot_rules.
  *
  *   ride_users            ride profile per signed-in student (passenger and/or driver)
  *   ride_requests         passenger demand ("I need a ride, I offer ৳X")

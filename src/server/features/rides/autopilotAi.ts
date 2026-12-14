@@ -114,6 +114,7 @@ const PERIODS: Array<[string, Period]> = [
 
 function periodOf(token: string): Period | null {
   for (const [word, period] of PERIODS) {
+    // eslint-disable-next-line no-control-regex
     if (/[^\x00-\x7F]/.test(word)) {
       if (token.includes(word)) return period;
     } else if (token === word || (word.length >= 5 && token.startsWith(word))) {
@@ -205,6 +206,7 @@ function parseRideType(text: string): RideType | null {
   const t = normalizeText(text).split(" ");
   // Bangla words take suffixes in speech ("বাইকে", "গাড়িতে"), so they match as a word prefix.
   const has = (...w: string[]) =>
+    // eslint-disable-next-line no-control-regex
     w.some((x) => (/[^\x00-\x7F]/.test(x) ? t.some((tok) => tok.startsWith(x)) : t.includes(x)));
   if (has("shared", "share", "sharing", "শেয়ার")) return "shared";
   if (has("car", "cab", "গাড়ি", "কার")) return "car";

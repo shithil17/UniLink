@@ -219,6 +219,7 @@ export function normalizeText(input: string): string {
     .trim();
 }
 
+// eslint-disable-next-line no-control-regex
 const hasNonAscii = (s: string) => /[^\x00-\x7F]/.test(s);
 // Aliases are normalised once (they never change), not on every match.
 const NORMALIZED_ALIASES = new Map<string, string>();
