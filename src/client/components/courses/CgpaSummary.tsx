@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { categoriesLeft, formatCgpa } from "@/lib/attempts";
 import { formatCredits, formatTotals } from "@/lib/courseMap";
 import { cgpaSummaryQuery } from "@/lib/queries";
-import type { CgpaSummary as Summary } from "../../../shared/schemas/attempts";
+import type { AcademicStanding, CgpaSummary as Summary } from "../../../shared/schemas/attempts";
 
 const panel = "rounded-panel bg-surface p-5 md:rounded-[24px]";
 
@@ -147,11 +147,14 @@ export function CgpaSummary() {
  */
 export function CgpaTile({
   summary,
+  standing,
   isError = false,
   onRetry,
 }: {
   /** Leave it out while the summary loads (or after it failed, with `isError`). */
   summary?: Summary;
+  /** The probation standing. Near or under the line, its words replace the graded-credits caption, so the tile keeps its height. */
+  standing?: Pick<AcademicStanding, "status" | "line">;
   isError?: boolean;
   onRetry?: () => void;
 }) {
@@ -196,7 +199,11 @@ export function CgpaTile({
         <Caption>
           {none
             ? "Record a graded course"
-            : `over ${formatCredits(summary.gradedCredits)} graded credits`}
+            : standing?.status === "probation"
+              ? `On probation: under ${standing.line.toFixed(2)}`
+              : standing?.status === "near"
+                ? `Close to the ${standing.line.toFixed(2)} line`
+                : `over ${formatCredits(summary.gradedCredits)} graded credits`}
         </Caption>
       </Tile>
     </Link>

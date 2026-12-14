@@ -6,6 +6,7 @@ import { lazy, Suspense, useMemo, useState, useSyncExternalStore, type ReactNode
 import { z } from "zod";
 import { CategorySection, ExtrasSection } from "@/components/courses/CategorySection";
 import { CgpaSummary } from "@/components/courses/CgpaSummary";
+import { StandingPanel } from "@/components/courses/StandingPanel";
 import { CategoryJump } from "@/components/courses/CategoryJump";
 import { CreditBar } from "@/components/courses/CreditBar";
 import { CourseSheet, type SheetTarget } from "@/components/courses/CourseSheet";
@@ -238,6 +239,7 @@ function CourseMapPage() {
           side={
             <>
               <CgpaSummary />
+              <StandingPanel />
               {desktop ? (
                 <RoadmapTeaser panelClass={panel} onOpen={() => setView("sequence")} />
               ) : null}
@@ -348,6 +350,9 @@ function MapSideLoading() {
   return (
     <div className="hidden xl:block">
       <CgpaSummary />
+      <div className="mt-4">
+        <StandingPanel />
+      </div>
       <div className={`${panel} mt-4 hidden gap-3 ${tipDone ? "" : "md:grid"}`}>
         <Skeleton className="h-28" />
         <div className="grid gap-1">

@@ -68,6 +68,31 @@ export const cgpaSummary = z.object({
   categories: z.array(categoryCredits),
 });
 
+/** One dated term in the standing history: that term's GPA and the CGPA it ended with. */
+export const termStanding = z.object({
+  term,
+  termGpa: z.number().nullable(),
+  cgpa: z.number().nullable(),
+  below: z.boolean(),
+});
+
+/** The student's CGPA against the probation line. Built by `academicStanding()` in `shared/probation.ts`. */
+export const academicStanding = z.object({
+  status: z.enum(["none", "clear", "near", "probation"]),
+  cgpa: z.number().nullable(),
+  line: z.number(),
+  margin: z.number().nullable(),
+  termsBelow: z.number().int(),
+  recovery: z
+    .object({
+      termCredits: z.number(),
+      average: z.number().nullable(),
+      creditsAtA: z.number().int(),
+    })
+    .nullable(),
+  history: z.array(termStanding),
+});
+
 /** The planner's target CGPA: 0.01 to 4.00 in steps of 0.01. */
 export const TARGET_CGPA_MIN = 0.01;
 export const TARGET_CGPA_MAX = 4;
@@ -90,5 +115,6 @@ export type AttemptFullInput = z.infer<typeof attemptFullInput>;
 export type AttemptUpdate = z.infer<typeof attemptUpdate>;
 export type Attempt = z.infer<typeof attempt>;
 export type CgpaSummary = z.infer<typeof cgpaSummary>;
+export type AcademicStanding = z.infer<typeof academicStanding>;
 export type TargetCgpaInput = z.infer<typeof targetCgpaInput>;
 export type TargetCgpaResponse = z.infer<typeof targetCgpaResponse>;
