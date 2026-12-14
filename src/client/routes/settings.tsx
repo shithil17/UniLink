@@ -75,6 +75,14 @@ function Settings() {
           </div>
         </Group>
       ) : null}
+      <Group title="Support">
+        <div className={panel}>
+          <Link to="/help" className={linkRow}>
+            <span className="flex-1">Help and contact</span>
+            <ChevronRightIcon className="size-5 shrink-0 text-faint" aria-hidden="true" />
+          </Link>
+        </div>
+      </Group>
       {user && user.role !== "student" ? (
         <Group title="Moderation">
           <div className={panel}>

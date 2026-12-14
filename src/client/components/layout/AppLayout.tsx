@@ -10,6 +10,7 @@ import {
   HandHelpingIcon,
   HouseIcon,
   InboxIcon,
+  LifeBuoyIcon,
   MessagesSquareIcon,
   PackageSearchIcon,
   PanelLeftCloseIcon,
@@ -62,6 +63,7 @@ const tabIcons: Record<MainTab["to"], LucideIcon> = {
   "/inbox": InboxIcon,
   "/mod": ShieldCheckIcon,
   "/settings": SettingsIcon,
+  "/help": LifeBuoyIcon,
 };
 
 const wordmark = "text-[22px] leading-none font-bold tracking-[-0.02em] text-ink";

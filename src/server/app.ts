@@ -7,6 +7,7 @@ import { routineRoutes } from "./features/routine/routes";
 import { courseRoutes, studentCourseRoutes } from "./features/courses/routes";
 import { facultyRoutes } from "./features/faculty/routes";
 import { healthRoutes } from "./features/health/routes";
+import { helpRoutes } from "./features/help/routes";
 import { inboxRoutes } from "./features/inbox/routes";
 import { adminRoutes } from "./features/mod/adminRoutes";
 import { modRoutes } from "./features/mod/routes";
@@ -23,6 +24,7 @@ export const app = new Hono<AppEnv>()
   .basePath("/api")
   .use(sessionLoader)
   .route("/health", healthRoutes)
+  .route("/help", helpRoutes)
   .route("/auth", authRoutes)
   .route("/courses", courseRoutes)
   .route("/attempts", attemptRoutes)

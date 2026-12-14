@@ -14,7 +14,8 @@ export type MainTab = {
     | "/routine"
     | "/inbox"
     | "/mod"
-    | "/settings";
+    | "/settings"
+    | "/help";
   label: string;
   /** On the phone tab bar. The rest sit in the bar's More sheet; the desktop rail shows them all. */
   inBar: boolean;
@@ -68,6 +69,12 @@ const settingsTab: MainTab = {
   inBar: false,
   hint: "Theme, password and account",
 };
+const helpTab: MainTab = {
+  to: "/help",
+  label: "Help",
+  inBar: false,
+  hint: "How things work and who to ask",
+};
 
 /**
  * Every top-level destination, in rail order. Signed-out users and anyone forced to change their
@@ -93,6 +100,7 @@ export function mainTabs(
         routineTab,
         inboxTab,
         settingsTab,
+        helpTab,
       ]
     : [
         homeTab,
@@ -106,6 +114,7 @@ export function mainTabs(
         inboxTab,
         modTab,
         settingsTab,
+        helpTab,
       ];
 }
 

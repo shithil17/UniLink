@@ -8,6 +8,7 @@ import {
 import { me } from "../../shared/schemas/auth";
 import { courseMap } from "../../shared/schemas/courses";
 import { healthResponse } from "../../shared/schemas/health";
+import { helpContact } from "../../shared/schemas/help";
 import { notificationPage, unreadCount } from "../../shared/schemas/inbox";
 import { routineEntry } from "../../shared/schemas/routine";
 import { z } from "zod";
@@ -105,4 +106,11 @@ export const routineQuery = queryOptions({
 export const targetCgpaQuery = queryOptions({
   queryKey: ["planner", "target"],
   queryFn: () => apiGet("/api/attempts/target", targetCgpaResponse),
+});
+
+/** The admins' contact email for the Help screen, or null when none is set. Fixed per deploy. */
+export const helpContactQuery = queryOptions({
+  queryKey: ["help", "contact"],
+  queryFn: () => apiGet("/api/help/contact", helpContact),
+  staleTime: Infinity,
 });
