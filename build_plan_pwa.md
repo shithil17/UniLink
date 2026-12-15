@@ -36,6 +36,7 @@ This is the build plan for the unofficial, student-run NSU CSE companion PWA (CS
 - (2026-11-12) Phase 11b layout and look revised: in the Map view, "Show these rides" opens the area's rides in a sheet (phones) or a docked panel (from `lg`) over the map, and a ride's detail stacks on top while the map shows that ride; from `lg` the map fills the whole content area. Each palette gets its own tonal map theme (Terraink-inspired, map-only tokens in `index.css`), and place and road names stay at every zoom.
 - (2026-11-12) Rides are filtered by area, not free text: each ride has a required pickup and destination area from a seeded Dhaka list (`areas`, migration `0020_ride_areas`) plus optional screened landmarks; mods add, rename, nest and hide areas, with audit rows (Phase 11).
 - (2026-11-12) Resource requests also reach students who did not get the publish-time notification. The Materials screen has a Help others tab listing open requests for any course the student has recorded (any faculty) and faculty-only requests for a faculty member they had, with same-faculty ones first and tagged. The requester sees whether each link's sender took the same faculty. Notifications and the purge rules are unchanged.
+- (2026-12-15) New Phase 13d: course chat. Each course gets one room per term, opened to students who have it in their routine, with files, photos and voice notes that last 7 days. Chat opens on a list of rooms, bare web addresses become clickable in both chats, and mentions and replies in course rooms notify. It runs before Phase 14 and is the first feature to cut. It un-parks file hosting for short-lived files and adds one exception to routine privacy (Phase 9).
 
 ---
 
@@ -43,7 +44,7 @@ This is the build plan for the unofficial, student-run NSU CSE companion PWA (CS
 
 **Architecture**
 
-- One repo, one Cloudflare Worker, one D1 database and one private R2 bucket (post photos) per environment. The Worker serves both `/api/*` (Hono) and the built PWA (Workers Static Assets), so everything is on one origin: no CORS and no second host.
+- One repo, one Cloudflare Worker, one D1 database and two private R2 buckets (post photos; short-lived uploaded files, used by Materials and course chat) per environment. The Worker serves both `/api/*` (Hono) and the built PWA (Workers Static Assets), so everything is on one origin: no CORS and no second host.
 - Request and response shapes are Zod schemas in `src/shared/schemas/`. The client forms (React Hook Form) and the Hono validators import the same schema, so nobody writes a shape twice.
 - Data access goes through the repository layer (`src/server/repos/`). Route handlers never build SQL.
 - Every external service (OpenAlex, ORCID, Crossref, DeepSeek, Clef, the Photon geocoder, the routing service) sits behind a small interface in `src/server/adapters/` with a fake next to it. Tests use the fakes and never touch the network.
@@ -53,9 +54,9 @@ This is the build plan for the unofficial, student-run NSU CSE companion PWA (CS
 
 **Safety, privacy and moderation**
 
-- Every user-written post (resource request or submission, ride, lost-and-found post, marketplace listing) calls `screen()` on create **and** on edit. There are no exceptions and no per-feature shortcuts.
+- Every user-written post (resource request or submission, ride, lost-and-found post, marketplace listing, chat message) calls `screen()` on create **and** on edit. There are no exceptions and no per-feature shortcuts.
 - Mods only soft-delete. Hard deletion happens only through the expiry cron. Every mod action and every automatic action writes an audit row (actor, target, before-snapshot, reason). Admins reverse an action from the snapshot, and the reversal is logged too.
-- The student ID is never shown publicly. Only the username is. Mods see the ID only inside the ID-conflict tool. Mods and admins can never read attempts, CGPA or routine data.
+- The student ID is never shown publicly. Only the username is. Mods see the ID only inside the ID-conflict tool. Mods and admins can never read attempts, CGPA or routine data. Course chat uses the routine to decide who is in a room, and shows nobody a member list (Phase 13d).
 - No username or student ID is ever sent to DeepSeek or Clef. Supervisor finder text is never stored.
 - AI output is never shown as free text. Model JSON is validated with Zod, faculty IDs are checked against the database, and the reply text is built by the server. The model never browses web pages.
 - Rate limits and caps are checked on the server **before** the expensive or sensitive action, using one `rateLimit()` helper backed by D1.
@@ -74,7 +75,7 @@ This is the build plan for the unofficial, student-run NSU CSE companion PWA (CS
 
 - Vite+ is the entry point (`vp`). Custom scripts always go through `vp run <script>`, never `vp <script>`. Pin the Vite+ and Node versions and upgrade on purpose.
 - Feature branches, pull requests, protected `main`. Every pull request is reviewed by the other developer.
-- **Core feature freeze at the end of Week 6.** Only lost and found and marketplace (Phases 12 and 13) may land in Week 7. Week 8 is for hardening, documents and the demo.
+- **Core feature freeze at the end of Week 6.** Only lost and found and marketplace (Phases 12 and 13) may land in Week 7. Course chat (Phase 13d) is a dated exception (2026-12-15) and is cut before it delays Phase 14. Week 8 is for hardening, documents and the demo.
 - Intentional limits are tagged `ceiling:` with the reason and what would justify revisiting them.
 
 **Definition of done (every phase)**
@@ -147,7 +148,7 @@ unilink/                         # repo name until the app name is chosen
 ├── .node-version                                                                       [P0]
 ├── vite.config.ts               # vite-plus config: plugins, lint, fmt, test, staged   [P0]
 ├── wrangler.jsonc               # staging + production envs, D1, assets, AI, crons     [P0]
-│                                # + R2 bucket POST_PHOTOS                              [P12]
+│                                # + R2 buckets POST_PHOTOS [P12], RESOURCE_FILES       [P10]
 ├── drizzle.config.ts                                                                   [P0]
 ├── index.html                   # inline no-flash theme script + theme-color meta      [P1]
 ├── PRODUCT.md                   # product facts read by design work                   [P4b]
@@ -175,6 +176,7 @@ unilink/                         # repo name until the app name is chosen
     │   ├── terms.ts             # term type, current term (Asia/Dhaka)                 [P4]
     │   ├── routine.ts           # overlap check                                         [P9]
     │   ├── resourceUrl.ts       # safe https link rule, shortener list                  [P10]
+    │   ├── chatRooms.ts         # room keys, course code → room                        [P13d]
     │   ├── contact.ts           # phone / wa.me / m.me / facebook.com rules            [P11]
     │   ├── geo.ts               # MAP_BOUNDS, point rounding, nearest area, arcLine    [P11b]
     │   └── webp.ts              # WebP header parser: magic, size, chunks              [P12]
@@ -805,6 +807,7 @@ Each phase header carries **Owner · When · Depends on**. "Docs & QA (C, D)" ch
 > - An overlap on the same day **warns but does not block**.
 > - Private: mods and admins cannot see it, and it is never used for notifications or shown to anyone else.
 >   Note (2026-10-21): "cannot see it" means another user's routine. Mods and admins are students too and keep their own routine (reached from Home, since the Mod tab takes the Routine tab's place in the five-tab bar). No route reads another user's routine; another user's entry id is a 404.
+>   Note (2026-12-15): course chat (Phase 13d) is the one exception. An entry for the current term opens that course's chat room and allows mention and reply notifications there. The section, faculty and times are still shown to nobody.
 > - `ceiling:` manual entry only. There is no import from NSU's portal, which keeps the app free of scraping and login sharing.
 > - Look (added 2026-10-20, Phase 4b): Home's summary panel switches from degree standing to the next class. Today's classes are a list on a time rail, with the current class on a `brand-soft` row and finished classes in `faint` ink.
 >   Note (2026-10-21): the full routine screen is a calendar with Month, Week (the default) and Day views instead of a plain week list. A term's dates come from `TERM_STARTS` for now; moderators will set each term's start and end in a later change (students never do).
@@ -1330,7 +1333,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 >
 > **Rooms and access**
 >
-> - **One room per program code**, for every program in `NSU_PROGRAM_CODES`. BS CSE and MS CSE are separate rooms. No department or course rooms.
+> - **One room per program code**, for every program in `NSU_PROGRAM_CODES`. BS CSE and MS CSE are separate rooms. No department rooms. (2026-12-15: course rooms are Phase 13d.)
 > - A student's room comes from the program code in their student ID, worked out on the server. A student request never names a room. Mods and admins get a room picker listing every program and can read and write in any room, checked by role on the server. The seeded admin has no program, so it starts at the picker.
 > - **New accounts can chat at once.** Chat does not call `canPost()`'s 24-hour new-account check, unlike every other post type. The probing cooldown (`posting_blocked_until`) and chat mutes still apply. `ceiling:` signup does not verify the email or the student ID, so an unused, well-formed ID is enough to get in, held back only by the per-IP signup limit. Revisit if throwaway accounts show up, or when email verification ships.
 > - Usernames are shown. Never the full name, email or student ID.
@@ -1342,7 +1345,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 > - **Replies** point at one message in the same room and show a short quote of it. When the original has expired or been removed, the quote reads "Message unavailable".
 > - **Reactions** come from a fixed Facebook-style set defined in shared code (👍 ❤️ 😂 😮 😢 😡), one per user per message. Tapping another swaps it, tapping the same one removes it. Counts only, no list of who reacted. They have their own rate limit.
 > - **Mentions** are plain `@username` text with no table. The composer suggests people from the messages already loaded, so there is no endpoint that lists a program's students. A message that mentions you is highlighted. It creates no notification.
-> - **Links** follow the existing post rule inside `screen()`: public https sites pass, and `http`, link shorteners, IP addresses, private names and addresses with a login or port are refused. The refusal toast says which link problem it was. NSU pages and PDFs, Facebook posts, and Google Meet, Drive and Forms links must all pass.
+> - **Links** follow the existing post rule inside `screen()`: public https sites pass, and `http`, link shorteners, IP addresses, private names and addresses with a login or port are refused. The refusal toast says which link problem it was. NSU pages and PDFs, Facebook posts, and Google Meet, Drive and Forms links must all pass. (2026-12-15: bare addresses become clickable in Phase 13d.)
 > - **Shared link rule fixes** (in `runRules()` and `src/shared/resourceUrl.ts`, so they apply to every post type and to Materials links):
 >   - **Facebook and Google Maps links are never refused over the numbers in them.** The card-number and student-ID checks skip links on a short trusted list: `facebook.com`, `fb.com`, `fb.watch`, `fb.me`, `m.me`, and Google Maps (`maps.google.com`, `google.com/maps` and its country domains, `maps.app.goo.gl`, `goo.gl/maps`). Hosts match on whole labels, so `facebook.com.evil.net` is not trusted.
 >   - **Any other link that passes the link rule** skips the card-number check only, and is still checked for student IDs.
@@ -1369,6 +1372,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 >
 > - **Its own screen at `/chat`, with a Chat item in the main navigation.** It sits in the left rail from `md`. On phones it goes in the More sheet, because the bar holds four tabs plus More.
 > - On a phone the chat fills the screen, with a back button and the composer at the bottom in place of the tab bar. From `md` it fills the content area beside the rail. Only the message list scrolls.
+>   Note (2026-12-15): Phase 13d turns `/chat` into a list of rooms and moves this room to `/chat/program`. Until it ships, `/chat` opens the program room.
 > - **Unread dot only**, with no number, on the Chat item and on More while Chat sits inside it. The room's latest visible message id comes back with the existing inbox unread-count poll, so the dot costs no extra request. The last-read id is kept in the browser, and your own messages never light the dot. `ceiling:` per device, so reading on a phone does not clear the dot on a laptop. Revisit if students notice.
 > - For a mod or admin the dot follows their own program's room only.
 > - The socket is open only while the chat screen is open and visible.
@@ -1419,6 +1423,131 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 ---
 
+## Phase 13d — Course chat
+
+**Owner:** Dev A (Dev B reviews) · **When:** After Phase 13c, before Phase 14. The first feature to cut if time runs short · **Depends on:** Phase 5, Phase 9, Phase 10 (file storage and checks), Phase 12 (photo encoder), Phase 13c
+
+**Goal:** Students taking the same course this term share a chat room where they can send text, files, photos and voice notes, reached from a Messenger-style chat list.
+
+> **Design decisions (locked in, 2026-12-15):**
+>
+> Everything in Phase 13c applies to course rooms too (replies, reactions, mentions, delete but no edit, HTTP sends and WebSocket delivery, reports, mutes, message length and rate caps), except where this block says otherwise. Program chat stays text only with 24-hour messages.
+>
+> **Rooms and access**
+>
+> - **One room per course per term**, shared by all sections and all programs. No section rooms.
+> - **The routine decides membership.** A student is in a room while their routine for `currentTerm()` has an entry for that course. There is nothing to join by hand and no list of courses to browse. Past takers are not in the room.
+> - The room code is the routine entry's course code, uppercase and without spaces, with a lab's trailing `L` removed, so CSE225 and CSE225L share the CSE225 room. One function, `courseRoomCode()` in `src/shared/chatRooms.ts`, decides this. Elective placeholders (`ELECT1`, `OPEN-ELECT`) get no room. `ceiling:` cross-listed codes with different names get separate rooms. Revisit if students of one class end up split.
+> - The server checks membership on every list, send, reaction, upload, file request, report and socket upgrade. A room the student is not in is a 404, the same as one that does not exist.
+> - **Leaving:** when the last entry for a room goes (delete, course change or clearing the term), the student loses access at once and their sockets to that room close. Their messages stay under their username until they expire. Adding the course again restores access.
+> - **New term:** the term is part of the room key, so rooms start empty each term and last term's rooms stop being listed. Term dates are still the placeholders in `TERM_STARTS` (Open decisions).
+> - `ceiling:` the routine is typed in by students and never checked against NSU, so anyone can enter a room by adding the course. Treat rooms as visible to any signed-in student. Revisit if outsiders cause trouble.
+>
+> **Privacy (an exception to Phase 9)**
+>
+> - The routine is used for two things only: room membership and deciding whether a mention or reply notification may be sent. Posting in a room shows that the author takes the course. Never shown: the section, faculty, class times, a member list or a member count. Mods and admins do not get them either.
+> - Mentioning someone who is not in the room gives the sender no hint of that.
+> - The chat rules and the add-class form each say in one line that adding a course opens its chat.
+>
+> **Messages and links**
+>
+> - **Messages, files and voice notes last 7 days** from sending (`courseChatTtlMs`). Each message stores its `expires_at`, so one purge job covers both kinds of room. The open-report and mod-queue hold from Phase 13c applies.
+> - **Links become clickable in both chats, including bare addresses** (`www.nsu.edu`, `drive.google.com/...`). The text stays as typed and opens as `https` in a new tab with `noopener noreferrer`.
+> - The server's link finder moves from `moderation/rules.ts` to shared code and the chat uses it, so what is screened and what is clickable can never differ. A word becomes a link only with `https://`, `www.` or an ending on the existing `LINK_TLDS` list, so `main.py` stays text. `http` links and shorteners stay refused, and email addresses stay text.
+> - No link preview cards: the server would have to fetch strangers' pages.
+>
+> **Files and photos**
+>
+> - **Types:** the Materials list in `src/shared/resourceFiles.ts` (PDF, Word, PowerPoint, Excel, PNG, JPG, WebP, MP4, MOV, WebM). No archives, code files, programs or macro files.
+> - **Up to 5 files in one message, 25 MB each**, with optional text. A message needs text or at least one attachment. A message is deleted, reported and reacted to as a whole.
+> - **Photos show in the bubble** and open full screen. The browser turns every picked image into WebP with `imageEncode.ts`, which also removes location data, and the server accepts only images that pass `webp.ts` (so the photo size limits apply, not 25 MB). Width and height are stored so the bubble keeps its size while the photo loads.
+> - **Everything else, videos included, is a card** with the type, name, size and a Download button. Nothing but WebP photos and voice notes is ever rendered by the app. `ceiling:` no video or PDF viewer. MOV does not play in every browser, and autoloading costs mobile data. Revisit if students ask.
+> - **File names:** cleaned by `cleanFileName()`. Student IDs and card numbers in a name are replaced before it is stored, because students often name files after their ID. `ceiling:` nothing reads what is inside a file, so an ID on a cover page gets through. The file picker's hint says to check first.
+>
+> **Voice notes**
+>
+> - **Tap, record, review, send.** Tap the mic, see a timer, tap stop, then listen back, delete or send. No press-and-hold. At **2 minutes** recording stops by itself and goes to review. A voice note is its own message: no text and no files, but it can be a reply.
+> - Microphone permission is asked for on the first tap, never on opening the chat. A refusal is a toast that says how to allow it. The mic is released as soon as recording stops. Leaving the room or hiding the app stops recording and keeps what was recorded for review. Leaving the room discards it after a confirmation.
+> - **Format:** `MediaRecorder` with `isTypeSupported()`, trying `audio/mp4` (AAC) first because it plays most widely, then `audio/webm;codecs=opus`. About 32 kbps, so 2 minutes is around 0.5 MB; the server cap is 2 MB. No transcoding and no audio library. If the browser can do neither, the mic button is hidden. If a note will not play, a toast says so and offers Download. The real-phone check in the Test Gate decides whether this is enough.
+> - **Player:** play or pause, a progress bar that can be dragged, and the length. The audio loads on the first tap, as a blob, so seeking works without range requests. One note plays at a time. No waveform, speed control or transcript.
+> - The length comes from the recording browser because WebM recordings carry no duration. The server checks that it is between 1 second and 2 minutes and treats it as display text only. The byte cap is the real limit.
+>
+> **Upload and storage**
+>
+> - **Same steps as Materials uploads:** set up (name, size, kind, room), `PUT` the bytes with progress, then send the message with the file ids. The server takes the type from the extension, checks the first bytes and the stored size, and marks the file stored. The send attaches only the sender's own stored, unattached files for that room, in one D1 batch with the message. The client id keeps a retry from posting twice.
+> - Reuse `FileStore`, `resourceFiles.ts` and the checks behind the Materials routes. Objects go in the existing private `RESOURCE_FILES` bucket under `chat/`. Metadata goes in a new `chat_files` table (uploader, room, message, kind `file` | `image` | `voice`, object key, name, type, size, dimensions, duration, status, times). Object keys never reach a client.
+> - **Serving:** `GET /api/chat/files/:id` checks room access and that the message is visible, every time. Photos and voice notes are served inline with their checked type, everything else as an attachment, all with `nosniff` and `Content-Security-Policy: sandbox`. Photos may be cached privately by the browser until the message expires. `ceiling:` so a photo someone already opened can stay on their device after a removal, as with post photos. The rest is `no-store`. The service worker never caches any of it.
+> - **Caps in `limits.ts`:** 100 MB a day per student (voice notes and photos included), 2 GB a day across the app, plus hourly upload and download rate limits. One message must fit what is left of the day's 100 MB. `ceiling:` R2 bills past 10 GB, and 2 GB a day kept 7 days is at most about 16 GB, or about $0.24 a month at the prices under Platform facts before the free tier. Materials uploads share that free tier under their own daily cap. Revisit with real usage.
+> - **Cleanup:** bytes stay until the message's 7 days are up, even if the author or a mod removed it, so a report or a reversal still has its evidence. Students lose access at removal. The nightly job deletes R2 objects first and rows after, so a failed run retries. Uploads never sent are purged after the upload window. The bucket's 15-day lifecycle rule stays as the backstop, so a file under a report left open longer than that is lost.
+>
+> **Moderation**
+>
+> - **Files, photos and voice notes appear at once.** Text and file names go through `screen()`. Photos are **not** passed to it, unlike lost and found, because the stub model would hold every one for a mod. Three different reporters auto-hide a message and its attachments together, and a mod can remove it.
+> - **New accounts can send everything at once**, with no 24-hour wait, unlike Materials uploads. `ceiling:` signup does not verify the email, so a throwaway account can post a bad photo or voice note within minutes, and only reports catch it. The upload caps, chat mutes and the probing cooldown are the brakes. Revisit at the first abuse, by putting the new-account wait on attachments only.
+> - **Mods and admins can open any course room of the current term.** The room picker gains a course code search and lists rooms with a message in the last 7 days, with no member information. They can play, view and download attachments in the review queue and the reports list, including on hidden and removed messages. Their own course rooms come from their own routine, like any student's.
+> - A chat mute covers course rooms, uploads and voice notes as well.
+>
+> **Notifications**
+>
+> - **Only mentions and replies notify**, through `notify()` (inbox plus web push). Everything else is the unread dot. The new type is `chat_mentioned`, payload `{ roomKey, messageId, reason: "mention" | "reply" }`, never a name or message text. The inbox row reads "Someone mentioned you in CSE327". The push is generic. Opening it goes to the message, or to the room when the message is gone.
+> - The server reads `@username` from the body and notifies only people in the room, never the sender or a banned user, once per message, up to 5 people. There is no `@everyone`. Nothing is sent for a held message.
+> - While someone has an unread `chat_mentioned` row for a room, further mentions there send nothing new, so a busy thread cannot flood a phone.
+> - Each course room has a **Notifications on/off** switch, stored on the account. Off stops the inbox rows and the push and leaves the unread dot. The copy never calls this "mute", which means a mod's chat mute.
+> - Program chat still sends no notifications.
+>
+> **Screens**
+>
+> - **`/chat` becomes the chat list:** the program room first, then this term's course rooms by latest message, each with the course code, a one-line preview ("Photo", "Voice note", a file name), the time and an unread dot. Rooms open at `/chat/program` and `/chat/course/$code`. This replaces Phase 13c's "Chat opens the program room".
+> - On a phone the list and the room are separate screens. From `lg` the list sits beside the open room. With no courses in the routine, the list shows the program room and a link to the routine.
+> - The socket is open only for the room on screen. The list and the dots refresh with the existing inbox poll, which also returns the latest message id for each course room. Last-read ids stay per device, now one per room. The Chat item's dot covers every room.
+> - **Composer:** an attach button, the text field, then the mic, which becomes Send once there is text or an attachment. Picked files show as a removable row above the field with progress and Retry. Sending waits for the uploads. The recorder replaces the composer row at the same height, so nothing jumps.
+> - The message area says once that messages and files disappear after 7 days, so save what you need.
+> - All controls have labels and work by keyboard. Recording start, stop and the time limit are announced to screen readers.
+>
+> **Data**
+>
+> - `chat_messages` gains `room_key` (`program:<code>` or `course:<year>-<season>:<code>`) and `expires_at`, both backfilled, with indexes on (`room_key`, `id`) and `expires_at` replacing the two they supersede. `program_code` stays for one release and is empty for course messages, so a rolled-back Worker can never show them in a program room. One Durable Object per room key, with the same class, so no new Durable Object migration.
+> - `ceiling:` course and program chat share the D1 allowance worked out in Phase 13c (about 9,000 messages a day at the very most), and an attachment adds several more row writes. Revisit at half the allowance.
+>
+> **Not in this phase:** one-to-one chat, calls, typing indicators, read receipts, polls, pinned messages, message search, a shared-files tab, video playback, and files in program chat.
+
+### Checklist — Build order
+
+Each step leaves a working app, so the phase can stop after any of them.
+
+- [ ] **Step 1 — Links:** the link finder moved to shared code, bare addresses clickable in both chats.
+- [ ] **Step 2 — Rooms and API:** the migration and backfill, `courseRoomCode()`, membership from the routine in the repo layer, room keys through the list, send, react, delete, report and socket routes, `ChatBroadcaster` keyed by room, sockets closed when a routine change removes a course, per-room expiry in the purge, and the room list endpoint. Contracts in `docs/api-contracts.md`.
+- [ ] **Step 3 — Chat list and rooms:** the new routes, the list and split layout, per-room unread dots, the extended inbox poll, the course room search for mods, and the privacy lines. Text course chat is complete here.
+- [ ] **Step 4 — Files and photos:** `chat_files`, upload set-up and `PUT`, attaching on send, the serving route, caps, file cleanup, the composer row, photo bubbles with the full-screen view, file cards, and attachments in the mod queue and reports.
+- [ ] **Step 5 — Voice notes:** the recorder with review, format choice, permission handling, the player, and playback for mods.
+- [ ] **Step 6 — Mention and reply notifications:** the `chat_mentioned` type, inbox row and deep link, one unread row per room, and the per-room switch.
+
+### Checklist — Docs & QA (C, D)
+
+- [ ] C: SRS requirements, `docs/chat-flow.md` (membership, upload and send, voice note, notification), class diagram. `docs/resource-flow.md` notes the shared bucket.
+- [ ] D: chat rules copy (no exam leaks, no recording people without asking, no student IDs in files), takedown policy covering files and voice notes, the privacy note lines, screens and test cases.
+
+### Checklist — Test Scripts & Smoke Tests
+
+- [ ] `src/shared/chatRooms.test.ts`: case and spaces, a lab joins its theory room, a code ending in another letter (CSE498R) is untouched, elective placeholders have no room, two terms give two keys.
+- [ ] Shared link finder tests: `https`, `www.` and bare addresses link, `main.py`, emails and `http` do not, trailing punctuation stays outside, and everything the chat links is something the rules step checked.
+- [ ] `src/server/features/chat/courseChat.api.test.ts`: two sections and a lab share a room, another program's student taking the course gets in, a non-member and a past-term entry get 404 on every route, removing the last entry ends access and closes the socket but keeps the messages, no section or member data in any response (mods included), 7-day and 24-hour expiry side by side, and a message in one room never shows in another.
+- [ ] `src/server/features/chat/chatFiles.api.test.ts` (local R2): wrong type, wrong first bytes, oversize, a sixth file, the per-student and app-wide daily caps, a non-WebP image, someone else's file id, a file set up for another room, an ID in a file name, a retried send posts once, access refused after leaving, hiding or removal but allowed for a mod, a brand-new account can upload, a muted or banned one cannot, and the purge deletes objects before rows and keeps reported ones.
+- [ ] Same file, voice: a note over 2 minutes or 2 MB, one combined with text or files, and a wrong audio type are refused.
+- [ ] `src/server/features/chat/chatMentions.api.test.ts`: a member is notified, a non-member, the sender and a banned user are not, a mention and a reply in one message notify once, an unread row stops another, the switch stops both, a held message sends nothing, and the payload holds no name or text.
+- [ ] Component tests: recorder states with a fake `MediaRecorder` (denied, unsupported, time limit, review, discard), and the composer's progress, retry and remove.
+- [ ] Run: `vp test chat courseChat resourceUrl routine`
+
+### Test Gate 13d
+
+- [ ] **Chat, link and routine tests pass.**
+- [ ] **(Manual) On staging, two students in different sections of a course exchange text, a PDF, photos and a voice note. After one removes the course from their routine, the room and its file links stop working for them.**
+- [ ] **(Manual) Voice notes recorded on an iPhone, an Android phone and desktop Firefox each play on the other two, in the installed app as well as the browser.**
+- [ ] **(Manual) A photo taken on a phone has no location data when downloaded from the chat.**
+- [ ] **(Manual) A mention reaches a phone as a push and opens the right message. With the switch off, it does not.**
+
+---
+
 ## Phase 14 — Hardening & release
 
 **Owner:** Dev B (lead), Dev A (bug fixes) · **When:** Week 8 · **Depends on:** Phases 1 to 13 (or their cut fallbacks). Not the optional phases.
@@ -1432,12 +1561,12 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 ### Checklist
 
-- [ ] Every write route has a `rateLimit()` (signup, login, every post create, reports, contact reveal, support tickets and messages). List them in `limits.ts` comments.
-- [ ] Reports, mod removal and admin reversal confirmed for resource submissions, rides, lost and found, and marketplace listings.
+- [ ] Every write route has a `rateLimit()` (signup, login, every post create, reports, contact reveal, support tickets and messages, chat sends and uploads). List them in `limits.ts` comments.
+- [ ] Reports, mod removal and admin reversal confirmed for resource submissions, rides, lost and found, marketplace listings, and chat messages with their files, photos and voice notes.
 - [ ] Hard-coded color search is clean. D has checked the key screens (Home, course map, feeds, forms, mod panel) in every palette at phone width.
 - [ ] Re-check the R2 prices and the Workers and D1 limits. Set the production caps. Confirm the R2 billing notification is on.
 - [ ] Confirm the review queue keeps up without a model step: every post with photos waits for a mod, so check the number of mods and their turnaround (Open decisions).
-- [ ] Privacy note in the app. The release sends nothing to an AI service; if an optional AI phase ships later, the note says what it receives (never usernames or IDs).
+- [ ] Privacy note in the app, including that adding a course to the routine opens its chat and that chat files are stored for 7 days (if Phase 13d ships). The release sends nothing to an AI service; if an optional AI phase ships later, the note says what it receives (never usernames or IDs).
 - [ ] Lighthouse PWA audit passes.
 - [ ] Production migration, then `vp run deploy:prod` from a tag. Admin seeded in production and password changed.
 - [ ] Rollback rehearsal: deploy tag N+1 to staging, roll back to N, confirm the app and API both revert and the installed app picks up the change.
@@ -1633,7 +1762,7 @@ Faculty research profiles and the AI supervisor finder were moved here on 2026-1
 ```
             Week 0      Weeks 1-2       Weeks 3-4             Weeks 5-6        Week 7             Week 8
 Both/B:   P0 + P1 ──→ P2 → P3 → P4b → P7 → P8 → P9 ───────→ P11 → P11b ──→ P13 ─────────────→ P14 ─┐
-Dev A:    P0 ───────→ P4 ──────────→ P5 → P6 → P9b ───────→ P10 → P12 ───────→ P13b ──────────→ bugs ├→ P15
+Dev A:    P0 ───────→ P4 ──────────→ P5 → P6 → P9b ───────→ P10 → P12 ───────→ P13b → P13c → P13d → bugs ├→ P15
 C / D:    Docs & QA subsections inside each phase ─────────────────────────────────────────────────┘
 Optional: O1 → O2 and O3, only after P14, if ever (see Optional phases)
 ```
@@ -1647,19 +1776,21 @@ Optional: O1 → O2 and O3, only after P14, if ever (see Optional phases)
 - P11b (ride map) needs P11's rides and areas and P3's service worker config. Nothing else depends on it.
 - P12 and P13 need P11's shared post kit. P13 also needs P12's post photos kit.
 - P13b (help and contact) needs only P5's `notify()` and P7's admin role and audit, so it can move earlier if Dev A has room.
+- P13d (course chat) needs P13c's chat, P9's routine, P10's file storage, P12's photo encoder and P5's `notify()`. It runs on Dev A's track after P13c, and nothing depends on it.
 
 **Parallelism:** the two dev tracks run in parallel throughout. `cron.ts`, `limits.ts` and `src/server/db/schema.ts` are shared files: add your own job, limit or table in its own block, and never edit another phase's block in the same pull request. Rebase often in Weeks 5 to 7.
 
 **Cut order (single, locked).** If time runs short, cut in this order:
 
 1. Stretch phases S1 to S3
-2. Ride map (P11b), from its last step backwards: the optional steps 8 and 7 first, then mod points (6), the area counts Map view (5), place search (4, the pin is then placed by moving the map only), and last the pins themselves (1 to 3). The area filters from P11 stay.
-3. Lost-and-found possible-match notification (P12 step 8)
-4. Recurring-ride renewal (rides keep their default end date)
-5. Contact admins thread (P13b steps 1 to 4). The Help screen stays and points to the `ADMIN_CONTACT_EMAIL` mailto.
-6. Post photos (P12 photo setup and photos kit, P13 photos). Posts stay text-only.
-7. Marketplace (P13)
-8. Lost and found (P12)
+2. Course chat (P13d), from its last step backwards: mention notifications (6), voice notes (5), files and photos (4), then the rooms and the list (3 and 2). Clickable bare addresses (1) stay.
+3. Ride map (P11b), from its last step backwards: the optional steps 8 and 7 first, then mod points (6), the area counts Map view (5), place search (4, the pin is then placed by moving the map only), and last the pins themselves (1 to 3). The area filters from P11 stay.
+4. Lost-and-found possible-match notification (P12 step 8)
+5. Recurring-ride renewal (rides keep their default end date)
+6. Contact admins thread (P13b steps 1 to 4). The Help screen stays and points to the `ADMIN_CONTACT_EMAIL` mailto.
+7. Post photos (P12 photo setup and photos kit, P13 photos). Posts stay text-only.
+8. Marketplace (P13)
+9. Lost and found (P12)
 
 The optional phases (O1 faculty profiles, O2 supervisor finder, O3 Clef auto-moderation) are not in the cut order: they are outside the release.
 
@@ -1668,7 +1799,7 @@ Shrink Phase 14 hardening only as a last resort. **Never cut** moderation, audit
 **Still parked (do not schedule without new evidence):**
 
 - Native apps or app stores: the PWA covers every platform.
-- File hosting: links only, which avoids copyright and storage risk.
+- Long-term file hosting: uploaded files are short-lived only, about a week in Materials and 7 days in course chat (Phase 13d), which limits copyright and storage risk. (Revised 2026-12-15.)
 - Photos on rides and on profiles: faces and personal data for little gain. (Lost-and-found and marketplace photos were un-parked on 2026-10-19, see Phase 12.)
 - Automatic (OS-driven) dark mode: themes are picked by hand. The Night palette (Phase 4b) is the dark mode.
 - Offline editing or sync: data is always live.
@@ -1694,7 +1825,7 @@ Each row names the phase that needs the answer. When it is settled, move it into
 | Mock `BottomSheet` vs shadcn Drawer: **decided**, shadcn `Sheet` (`side="bottom"`)                               | P1                | Dev B |
 | Confirm the four launch palettes                                                                                 | P1                | D     |
 | New-account cooldown length, signup and login rate limits                                                        | P2                | Dev B |
-| NSU term start dates and routine day letters                                                                     | P4, P9            | D     |
+| NSU term start dates (they also decide when course chat rooms reset) and routine day letters                     | P4, P9, P13d      | D     |
 | Faculty list scope, and whether to tell the department before profiles go live                                   | O1                | All   |
 | How many faculty have an ORCID; name matching vs the manual list for the rest                                    | O1                | D     |
 | OpenAlex access terms (free key?) and rate limits                                                                | O1                | Dev A |
@@ -1710,6 +1841,7 @@ Each row names the phase that needs the answer. When it is settled, move it into
 | `MAP_BOUNDS` corner values, and the place search limits (minimum length, results, debounce, timeout, per user)   | P11b              | Dev B |
 | Photon public server: re-check the fair-use terms before release, and who to email if we get throttled           | P11b              | Dev B |
 | Routing service for the road-following route (free key, daily quota, terms), only if Step 7 is picked up         | P11b step 7       | Dev B |
+| Course chat upload caps (per student and app-wide) against real R2 usage, and the chat rules copy                | P13d              | Dev A |
 | Stretch go/no-go                                                                                                 | Start of Sprint 4 | All   |
 | "Unofficial student-run app" wording; whether NSU name approval can wait until after the demo                    | P15               | All   |
 
@@ -1744,6 +1876,9 @@ Seeded with the platform gotchas already known from `plan_pwa.md`. Add real ones
 | OpenAlex abstracts look empty                                                                | They come as an inverted index. Rebuild them in the adapter (O1)                               |
 | An inline map steals the page scroll or a sheet's drag-to-dismiss                            | Inline maps are non-interactive previews; pan and zoom only in the full-screen map (P11b)      |
 | The map library is precached for every student                                               | Keep the map chunk out of the precache `globPatterns` and load it with `import()` (P11b)       |
+| A voice note recorded in one browser is silent in another                                    | Try `audio/mp4` first, feature-detect, and test on real phones (P13d)                          |
+| A recorded WebM reports its length as `Infinity`                                             | Store the recorder's own timer value and show that (P13d)                                      |
+| The microphone does not work when testing a phone against a laptop's local address           | It needs `https` or `localhost`; use staging (P13d)                                            |
 | Bangla place names draw as broken glyphs on the map                                          | Labels prefer `name:en`, then `name:latin`; check a Bangla-only label before release (P11b)    |
 | A Protomaps tile extract shows a blank map under our style                                   | Its layer names differ from OpenMapTiles. Build the extract in the OpenMapTiles schema (P11b)  |
 
