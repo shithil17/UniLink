@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowUpIcon, LoaderCircleIcon, MicIcon, SquareIcon } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/lib/toast";
 
@@ -158,7 +159,7 @@ export default function CoachChat({ term }: { term: string }) {
     if (listening) stopVoice();
     const reply = await askServer(text);
     if (reply === null) return; // the question stays in the box for a retry
-    const id = crypto.randomUUID();
+    const id = String(Date.now());
     setMessages((prev) => [
       ...prev,
       { id: `u-${id}`, role: "user", text },
@@ -278,34 +279,44 @@ export default function CoachChat({ term }: { term: string }) {
         </div>
       )}
 
-      <Textarea
-        ref={boxRef}
-        value={input}
-        onChange={(e) => {
-          if (listening) stopVoice(); // typing a correction ends dictation
-          setInput(e.target.value);
-        }}
-        onKeyDown={(e) => onEnter(e, () => void send())}
-        aria-label="Message to CGPA assistant"
-        placeholder={listening ? "Speak to edit before Enter..." : "Type or speak..."}
-        className="field-sizing-fixed min-h-32 resize-none bg-tint leading-7"
-      />
-
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-end gap-1.5 rounded-sheet border-[1.5px] border-input bg-surface p-1.5 pl-4 focus-within:border-brand">
+        <Textarea
+          ref={boxRef}
+          rows={1}
+          value={input}
+          onChange={(e) => {
+            if (listening) stopVoice(); // typing a correction ends dictation
+            setInput(e.target.value);
+          }}
+          onKeyDown={(e) => onEnter(e, () => void send())}
+          aria-label="Message to CGPA assistant"
+          placeholder={listening ? "Speak to edit before Enter..." : "Type or speak..."}
+          className="field-sizing-fixed min-h-10 flex-1 resize-none border-0 bg-transparent px-0 py-2 leading-6 focus-visible:border-0 focus-visible:outline-0"
+        />
         <button
           type="button"
+          aria-label={listening ? "Done" : "Voice"}
           onClick={() => (listening ? stopVoice() : startVoice(lang, input))}
-          className={`${small} min-h-11 ${listening ? "bg-danger text-on-danger" : "bg-brand-soft text-brand-ink"}`}
+          className={`flex size-10 shrink-0 items-center justify-center rounded-full ${listening ? "animate-pulse bg-danger text-on-danger" : "bg-brand-soft text-brand-ink"}`}
         >
-          {listening ? "Done" : "Voice"}
+          {listening ? (
+            <SquareIcon className="size-4 fill-current" />
+          ) : (
+            <MicIcon className="size-5" />
+          )}
         </button>
         <button
           type="button"
+          aria-label={busy ? "Thinking" : "Send"}
           onClick={() => void send()}
-          disabled={busy}
-          className={`${small} min-h-11 bg-brand px-6 text-primary-foreground`}
+          disabled={busy || !input.trim()}
+          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand text-primary-foreground disabled:opacity-40"
         >
-          {busy ? "Thinking" : "Send"}
+          {busy ? (
+            <LoaderCircleIcon className="size-5 animate-spin" />
+          ) : (
+            <ArrowUpIcon className="size-5" />
+          )}
         </button>
       </div>
     </section>
