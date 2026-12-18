@@ -75,13 +75,15 @@ const D1_MAX_BOUND_PARAMS = 100;
 
 export const limits = {
   coach: {
-    // ceiling: keeps one user from draining the daily Workers AI allowance. Revisit with real traffic.
+    // ceiling: keeps one user from draining the model allowance. Revisit with real traffic.
     limit: 30,
     windowMs: HOUR,
     // ceiling: keeps a slow model from holding a request open. Revisit once real latency is measured.
     timeoutMs: 8 * SECOND,
-    // ceiling: enough JSON for four course codes and their grades without generating a free-text answer.
+    // ceiling: enough JSON for four course codes and their grades, never a free-text answer.
     maxTokens: 200,
+    // ceiling: retries one transient Gemini 503; revisit against measured availability.
+    gemini503Retries: 1,
     // ceiling: fallback when no semester courses are enrolled, matching the page's estimate.
     defaultProjectionCredits: 9,
   },

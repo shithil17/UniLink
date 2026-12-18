@@ -133,14 +133,22 @@ export default function CoachChat({ term }: { term: string }) {
     window.speechSynthesis.speak(utterance);
   };
 
-  const askServer = async (question: string): Promise<string | null> => {
+  const askServer = async (
+    question: string,
+    before: Message[] = messages,
+  ): Promise<string | null> => {
     setBusy(true);
     try {
       const res = await fetch("/api/cgpa/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ question, lang, term }),
+        body: JSON.stringify({
+          question,
+          lang,
+          term,
+          history: before.slice(-6).map((m) => ({ role: m.role, text: m.text.slice(0, 600) })),
+        }),
       });
       const body = (await res.json()) as { reply?: string; message?: string };
       if (res.ok && body.reply) return body.reply;
@@ -173,12 +181,19 @@ export default function CoachChat({ term }: { term: string }) {
   const saveEdit = async () => {
     const text = editing?.text.trim();
     if (!editing || !text || busy) return;
-    const reply = await askServer(text);
+    const target = editing.id;
+    const reply = await askServer(
+      text,
+      messages.slice(
+        0,
+        messages.findIndex((m) => m.id === target),
+      ),
+    );
     if (reply === null) return;
     setMessages((prev) =>
       prev.map((m, i) => {
-        if (m.id === editing.id) return { ...m, text };
-        return prev[i - 1]?.id === editing.id ? { ...m, text: reply } : m;
+        if (m.id === target) return { ...m, text };
+        return prev[i - 1]?.id === target ? { ...m, text: reply } : m;
       }),
     );
     setEditing(null);

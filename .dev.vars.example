@@ -1,5 +1,8 @@
 # Copy to .dev.vars (git-ignored) for local dev. Real values for staging/production are Worker secrets:
 #   vp exec wrangler secret put <NAME> --env staging
+# GEMINI_API_KEY is optional; without it, the CGPA coach uses its built-in reader.
 DEEPSEEK_API_KEY=
+GEMINI_API_KEY=
+GEMINI_MODEL=
 ADMIN_SEED_USERNAME=
 ADMIN_SEED_PASSWORD=

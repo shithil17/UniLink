@@ -9,7 +9,7 @@ import {
 } from "../../../shared/schemas/cgpa";
 import { coachAskSchema, coachIntentSchema } from "../../../shared/schemas/coach";
 import { STUDENT_ID_PATTERN, normalizeStudentId } from "../../../shared/studentId";
-import { workersAiCoachModel, type CoachModel } from "../../adapters/coachModel";
+import { askGemini, type GeminiClient } from "../../adapters/gemini";
 import { getDb, type Db } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUser } from "../../middleware/auth";
@@ -19,10 +19,31 @@ import { cgpaRepo } from "../../repos/cgpa";
 import { curriculaRepo } from "../../repos/curricula";
 import { studentCoursesRepo } from "../../repos/studentCourses";
 import { validateJson } from "../../validate";
-import { coachReply, readByRules, withGoal } from "./coach";
+import {
+  COACH_READER_PROMPT,
+  GEMINI_DEFAULT_MODEL,
+  coachReply,
+  normCode,
+  readByRules,
+  withCourses,
+  withGoal,
+} from "./coach";
 
 /** সাইন-ইন করা ইউজারের id (`requireUser` আগে চলায় ইউজার সবসময় থাকে)। */
 const currentUserId = (c: Context<AppEnv>) => c.get("user")!.id;
+
+function redactCoachPrivateInput(question: string, username: string): string {
+  const escapedUsername = username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const withoutUsername = question.replace(
+    new RegExp(`(?<![a-z0-9_])${escapedUsername}(?![a-z0-9_])`, "gi"),
+    "[redacted]",
+  );
+  return withoutUsername.replace(
+    /(?<!\d)\d{2}[\s-]*[123][\s-]*\d{4}[\s-]*[06][\s-]*\d{2}(?!\d)/g,
+    (studentId) =>
+      STUDENT_ID_PATTERN.test(normalizeStudentId(studentId)) ? "[redacted]" : studentId,
+  );
+}
 
 async function checkWriteLimit(c: Context<AppEnv>, db: Db) {
   const hit = await rateLimit(
@@ -44,23 +65,8 @@ async function checkTargetWriteLimit(c: Context<AppEnv>, db: Db) {
   return hit.allowed ? null : rateLimitedResponse(c, hit);
 }
 
-type CoachModelResolver = (ai: AppEnv["Bindings"]["AI"]) => CoachModel;
-
-function redactCoachPrivateInput(question: string, username: string): string {
-  const escapedUsername = username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const withoutUsername = question.replace(
-    new RegExp(`(?<![a-z0-9_])${escapedUsername}(?![a-z0-9_])`, "gi"),
-    "[redacted]",
-  );
-  return withoutUsername.replace(
-    /(?<!\d)\d{2}[\s-]*[123][\s-]*\d{4}[\s-]*[06][\s-]*\d{2}(?!\d)/g,
-    (studentId) =>
-      STUDENT_ID_PATTERN.test(normalizeStudentId(studentId)) ? "[redacted]" : studentId,
-  );
-}
-
 export function createCgpaRoutes(
-  resolveCoachModel: CoachModelResolver = (ai) => workersAiCoachModel(ai),
+  resolveGeminiClient: () => GeminiClient = () => ({ generate: askGemini }),
 ) {
   return new Hono<AppEnv>()
     .use(requireUser)
@@ -103,13 +109,24 @@ export function createCgpaRoutes(
 
       const { question, lang, term } = c.req.valid("json");
       const modelQuestion = redactCoachPrivateInput(question, c.get("user")!.username);
-      let ask = readByRules(modelQuestion);
-      try {
-        const read = await resolveCoachModel(c.env.AI).read(modelQuestion);
-        ask = coachIntentSchema.parse(read);
-      } catch (error) {
-        console.warn("coach model unavailable, using keyword rules", error);
+      let ask = readByRules(question);
+      const apiKey = c.env.GEMINI_API_KEY;
+      const model = c.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL;
+      if (apiKey) {
+        try {
+          const read = await resolveGeminiClient().generate({
+            apiKey,
+            model,
+            question: modelQuestion,
+            system: COACH_READER_PROMPT,
+            timeoutMs: limits.coach.timeoutMs,
+          });
+          ask = coachIntentSchema.parse(JSON.parse(read));
+        } catch (error) {
+          console.warn("Gemini could not read the question, using the built-in reader", error);
+        }
       }
+      ask = withGoal(ask, question);
 
       const repo = cgpaRepo(db, uid);
       const [attempts, enrolled, saved, target, profile] = await Promise.all([
@@ -119,13 +136,14 @@ export function createCgpaRoutes(
         repo.getTargetCgpa(),
         repo.getProfile(),
       ]);
+      const knownCodes = new Set([
+        ...attempts.map((attempt) => attempt.course_code.toUpperCase()),
+        ...enrolled.map((course) => course.code.toUpperCase()),
+      ]);
+      const studentCourses = await studentCoursesRepo(db, uid).listOwn();
+      for (const course of studentCourses) knownCodes.add(course.code.toUpperCase());
+      ask = withCourses(ask, question, [...knownCodes].map(normCode));
       if (ask.courses.length) {
-        const knownCodes = new Set([
-          ...attempts.map((attempt) => attempt.course_code.toUpperCase()),
-          ...enrolled.map((course) => course.code.toUpperCase()),
-        ]);
-        const studentCourses = await studentCoursesRepo(db, uid).listOwn();
-        for (const course of studentCourses) knownCodes.add(course.code.toUpperCase());
         const catalog = curriculaRepo(db);
         const known = await Promise.all(
           ask.courses.map(
@@ -136,8 +154,6 @@ export function createCgpaRoutes(
         );
         ask = { ...ask, courses: ask.courses.filter((_, index) => known[index]) };
       }
-      ask = withGoal(ask, question);
-
       const data = {
         priorCredits: profile.prior_credits,
         priorCgpa: profile.prior_cgpa,
