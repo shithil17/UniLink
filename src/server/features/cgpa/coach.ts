@@ -1,4 +1,4 @@
-import { gradePoints } from "../../../shared/grading";
+import { bestAttempt, canRetake, gradePoints } from "../../../shared/grading";
 import type { CoachIntent } from "../../../shared/schemas/coach";
 
 export interface CoachData {
@@ -171,23 +171,39 @@ export function readByRules(question: string): CoachIntent {
 
 export function coachReply(ask: CoachIntent, data: CoachData, bn: boolean): string {
   const say = (en: string, bangla: string) => (bn ? bangla : en);
-  const credits = data.priorCredits + data.attempts.reduce((s, a) => s + a.credits, 0);
+  const byCourse = new Map<string, CoachData["attempts"]>();
+  for (const attempt of data.attempts) {
+    const code = attempt.course_code.toUpperCase();
+    const history = byCourse.get(code) ?? [];
+    history.push(attempt);
+    byCourse.set(code, history);
+  }
+  // Best graded attempt per course, as the retake rule requires. I, W and waived attempts are ignored.
+  const best = new Map<string, CoachData["attempts"][number]>();
+  for (const [code, history] of byCourse) {
+    const graded = bestAttempt(history);
+    if (graded) best.set(code, graded);
+  }
+  const gradedAttempts = [...best.values()];
+  const credits =
+    data.priorCredits + gradedAttempts.reduce((sum, attempt) => sum + attempt.credits, 0);
   const points =
     data.priorCredits * data.priorCgpa +
-    data.attempts.reduce((s, a) => s + a.grade_point * a.credits, 0);
+    gradedAttempts.reduce(
+      (sum, attempt) => sum + (gradePoints(attempt.grade) ?? 0) * attempt.credits,
+      0,
+    );
   const now = credits ? points / credits : 0;
   const f = (n: number) => n.toFixed(2);
   const signed = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(3)}`;
 
-  // Best grade per course, as the retake rule requires.
-  const best = new Map<string, CoachData["attempts"][number]>();
-  for (const a of data.attempts) {
-    const code = a.course_code.toUpperCase();
-    if (a.grade_point >= (best.get(code)?.grade_point ?? -1)) best.set(code, a);
-  }
-  const retakes = [...best.values()]
-    .filter((a) => a.grade_point < 3.3)
-    .sort((a, b) => (4 - b.grade_point) * b.credits - (4 - a.grade_point) * a.credits);
+  const retakes = gradedAttempts
+    .filter((attempt) => canRetake(byCourse.get(attempt.course_code.toUpperCase()) ?? []))
+    .sort(
+      (a, b) =>
+        (4 - (gradePoints(b.grade) ?? 0)) * b.credits -
+        (4 - (gradePoints(a.grade) ?? 0)) * a.credits,
+    );
   const retakeGain = (cur: number, to: number, cr: number) =>
     credits ? ((to - cur) * cr) / credits : 0;
   const summary = say(
@@ -204,15 +220,30 @@ export function coachReply(ask: CoachIntent, data: CoachData, bn: boolean): stri
     const options = ask.courses.map((c) => {
       const code = c.code.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const past = best.get(code);
-      const current = past?.grade_point ?? (c.currentGrade ? gradePoints(c.currentGrade) : null);
+      const history = byCourse.get(code);
+      const current = past
+        ? gradePoints(past.grade)
+        : c.currentGrade
+          ? gradePoints(c.currentGrade)
+          : null;
       const grade =
         c.expectedGrade && gradePoints(c.expectedGrade) !== null ? c.expectedGrade : "A";
       const gp = gradePoints(grade) ?? 4;
       const cr =
         past?.credits ?? data.enrolled.find((e) => e.code.toUpperCase() === code)?.credits ?? 3;
-      if (current !== null) {
-        const allowed = current < 3.3;
-        const gain = allowed ? Math.max(0, retakeGain(current, gp, cr)) : 0;
+      if (history || c.currentGrade || past) {
+        const ruleHistory = history ?? (c.currentGrade ? [{ grade: c.currentGrade }] : []);
+        const allowed = canRetake(ruleHistory);
+        let gain = 0;
+        if (allowed) {
+          if (past && current !== null) {
+            gain = Math.max(0, retakeGain(current, gp, cr));
+          } else if (current !== null) {
+            gain = (points + gp * cr) / (credits + cr) - (points + current * cr) / (credits + cr);
+          } else if (credits + cr > 0) {
+            gain = (points + gp * cr) / (credits + cr) - now;
+          }
+        }
         const line = allowed
           ? say(
               `${code} retake with ${grade} (${cr} cr): ${signed(gain)}`,
@@ -241,7 +272,9 @@ export function coachReply(ask: CoachIntent, data: CoachData, bn: boolean): stri
         : second
           ? say("\nBoth have the same effect.", "\nদুটোর প্রভাব সমান।")
           : "";
-    const note = options.some((_, i) => !best.has(options[i].code) && !ask.courses[i].currentGrade)
+    const note = options.some(
+      (_, i) => !byCourse.has(options[i].code) && !ask.courses[i].currentGrade,
+    )
       ? say(
           "\nCourses not in your attempt history count as new. For a retake, tell me the old grade.",
           "\nAttempt history-তে না থাকা কোর্স নতুন ধরা হয়েছে। রিটেক হলে আগের গ্রেডটা বলুন।",
@@ -273,12 +306,12 @@ export function coachReply(ask: CoachIntent, data: CoachData, bn: boolean): stri
         cr += crd;
         return say(`${code} (new, ${crd} cr): ${grade}`, `${code} (নতুন, ${crd} ক্রেডিট): ${grade}`);
       }
-      if (past.grade_point >= 3.3)
+      if (!canRetake(byCourse.get(code) ?? []))
         return say(
           `${code}: cannot be retaken, so it is left out`,
           `${code}: রিটেক করা যায় না, তাই বাদ দিলাম`,
         );
-      p += Math.max(0, gp - past.grade_point) * crd;
+      p += Math.max(0, gp - (gradePoints(past.grade) ?? 0)) * crd;
       return say(
         `${code} (retake): ${past.grade} to ${grade}`,
         `${code} (রিটেক): ${past.grade} থেকে ${grade}`,
@@ -296,10 +329,10 @@ export function coachReply(ask: CoachIntent, data: CoachData, bn: boolean): stri
       );
     const list = retakes
       .slice(0, 3)
-      .map(
-        (a, i) =>
-          `${i + 1}. ${a.course_code} (${a.grade}): ${signed(retakeGain(a.grade_point, 4, a.credits))}`,
-      )
+      .map((a, i) => {
+        const current = gradePoints(a.grade) ?? 0;
+        return `${i + 1}. ${a.course_code} (${a.grade}): ${signed(retakeGain(current, 4, a.credits))}`;
+      })
       .join("\n");
     return say(`Best retakes if you get an A:\n${list}`, `A পেলে সবচেয়ে লাভজনক রিটেক:\n${list}`);
   }

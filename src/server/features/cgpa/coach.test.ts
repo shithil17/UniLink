@@ -27,6 +27,44 @@ describe("CGPA coach", () => {
     expect(coachReply(ask, { ...data, enrolled }, true)).toContain("সম্ভব না");
   });
 
+  it("uses the best graded attempt once, excluding I, W, and waived attempts", () => {
+    const history = {
+      ...data,
+      priorCredits: 10,
+      priorCgpa: 3,
+      attempts: [
+        { course_code: "CSE115", grade: "C", grade_point: 2, credits: 3 },
+        { course_code: "CSE115", grade: "A", grade_point: 1, credits: 3 },
+        { course_code: "ENG103", grade: "F", grade_point: 4, credits: 3 },
+        { course_code: "MTH101", grade: "I", grade_point: 4, credits: 3 },
+        { course_code: "EEE111", grade: "WV", grade_point: 4, credits: 3 },
+      ],
+    };
+
+    expect(coachReply(readByRules("what is my cgpa?"), history, false)).toContain(
+      "Your CGPA is 2.63 over 16 credits.",
+    );
+    const retakeReply = coachReply(readByRules("best retake"), history, false);
+    expect(retakeReply).toContain("ENG103 (F)");
+    expect(retakeReply).not.toContain("CSE115");
+  });
+
+  it("what-if counts a retaken course once, from its best graded attempt", () => {
+    const ask = {
+      intent: "whatif" as const,
+      bangla: false,
+      target: null,
+      courses: [{ code: "ENG103", expectedGrade: "A" }],
+    };
+    const attempts = [
+      { course_code: "ENG103", grade: "C", grade_point: 2, credits: 3 },
+      { course_code: "ENG103", grade: "C", grade_point: 2, credits: 3 },
+      { course_code: "CSE115", grade: "W", grade_point: 0, credits: 3 },
+    ];
+    const reply = coachReply(ask, { ...data, priorCredits: 10, priorCgpa: 3, attempts }, false);
+    expect(reply).toContain("CGPA 2.77 → 3.23");
+  });
+
   it("finds course codes spoken in Bangla", () => {
     const q = "আমি যদি সিএসসি ২১৫ এবং cse ফোর ফোর ফাইভ নেই তাহলে কম্পারিজন কর";
     const ask = withCourses(readByRules(q), q, []);
