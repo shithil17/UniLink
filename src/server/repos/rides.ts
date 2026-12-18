@@ -17,7 +17,16 @@ import {
   type RideType,
 } from "../../shared/schemas/rides";
 import { getDb } from "../db/client";
-import { rideBids, rideMessages, rideOffers, rideRequests, rideUsers, rides } from "../db/schema";
+import {
+  rideAutoPilotRules,
+  rideBids,
+  rideMessages,
+  rideOffers,
+  rideRequests,
+  rideUsers,
+  rides,
+} from "../db/schema";
+
 import { rideLimits } from "../limits";
 import type { SessionUser } from "../middleware/types";
 
@@ -1121,3 +1130,37 @@ export function createRidesRepo(d1: D1Database) {
 }
 
 export type RidesRepo = ReturnType<typeof createRidesRepo>;
+
+type RidesDb = ReturnType<typeof getDb>;
+
+export const autopilotRepo = {
+  findRuleById(db: RidesDb, ruleId: number) {
+    return db.select().from(rideAutoPilotRules).where(eq(rideAutoPilotRules.id, ruleId)).get();
+  },
+  listRulesByOwner(db: RidesDb, ownerId: number) {
+    return db
+      .select()
+      .from(rideAutoPilotRules)
+      .where(eq(rideAutoPilotRules.driverId, ownerId))
+      .orderBy(desc(rideAutoPilotRules.createdAt))
+      .all();
+  },
+  countActiveRulesByOwner(db: RidesDb, ownerId: number) {
+    return db
+      .select({ n: sql<number>`count(*)` })
+      .from(rideAutoPilotRules)
+      .where(and(eq(rideAutoPilotRules.driverId, ownerId), eq(rideAutoPilotRules.status, "active")))
+      .get();
+  },
+  insertRule(db: RidesDb, values: typeof rideAutoPilotRules.$inferInsert) {
+    return db.insert(rideAutoPilotRules).values(values).returning().get();
+  },
+  updateRule(db: RidesDb, ruleId: number, patch: Partial<typeof rideAutoPilotRules.$inferInsert>) {
+    return db
+      .update(rideAutoPilotRules)
+      .set(patch)
+      .where(eq(rideAutoPilotRules.id, ruleId))
+      .returning()
+      .get();
+  },
+};

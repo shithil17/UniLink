@@ -23,21 +23,21 @@ import type {
   AutoPilotStrategy,
 } from "../../../shared/schemas/autopilot";
 import { RIDE_FARE_MAX, RIDE_FARE_MIN, type RideType } from "../../../shared/schemas/rides";
-import { rideLimits } from "../../limits";
+import {
+  type AiEnv,
+  type GeminiContentAdapter,
+  createGeminiContentAdapter,
+} from "../../adapters/autopilotGemini";
 import { RideError } from "../../repos/rides";
 
-export interface AiEnv {
-  GEMINI_API_KEY?: string;
-  /** Optional override, e.g. when Google retires the default model. */
-  GEMINI_MODEL?: string;
-}
+export type { AiEnv };
+
 export interface DraftInput {
   role: AutoPilotRole;
   text?: string;
   audio?: { base64: string; mime: string };
 }
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const EXAMPLES =
   'Example: "kal sondha 6 tay Uttara 170+ bike auto accept" ba "ajke bikel 5 tay Mirpur jabo, car, sobcheye kom fare".';
 
@@ -114,7 +114,6 @@ const PERIODS: Array<[string, Period]> = [
 
 function periodOf(token: string): Period | null {
   for (const [word, period] of PERIODS) {
-    // eslint-disable-next-line no-control-regex
     if (/[^\x00-\x7F]/.test(word)) {
       if (token.includes(word)) return period;
     } else if (token === word || (word.length >= 5 && token.startsWith(word))) {
@@ -206,7 +205,6 @@ function parseRideType(text: string): RideType | null {
   const t = normalizeText(text).split(" ");
   // Bangla words take suffixes in speech ("বাইকে", "গাড়িতে"), so they match as a word prefix.
   const has = (...w: string[]) =>
-    // eslint-disable-next-line no-control-regex
     w.some((x) => (/[^\x00-\x7F]/.test(x) ? t.some((tok) => tok.startsWith(x)) : t.includes(x)));
   if (has("shared", "share", "sharing", "শেয়ার")) return "shared";
   if (has("car", "cab", "গাড়ি", "কার")) return "car";
@@ -285,61 +283,6 @@ function buildPrompt(role: AutoPilotRole, now: number): string {
     "- sosta / cheapest / kom fare -> lowest_fare. best rating -> best_rated. highest / beshi fare -> highest_fare.",
     "- Never invent anything that was not said. Use null or [] for missing values.",
   ].join("\n");
-}
-
-async function callGemini(env: AiEnv, system: string, parts: unknown[]): Promise<string> {
-  const key = env.GEMINI_API_KEY;
-  if (!key) {
-    throw new RideError(
-      "ai_not_configured",
-      400,
-      "GEMINI_API_KEY set kora nai. Local e .dev.vars file e GEMINI_API_KEY=... dao ar dev server restart koro (production e: wrangler secret put GEMINI_API_KEY).",
-    );
-  }
-  const model = (env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
-  let res: Response;
-  try {
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": key },
-        // No sampling parameters (temperature etc.): newer Gemini models ignore or reject them.
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts }],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-        signal: AbortSignal.timeout(rideLimits.aiTimeoutMs),
-      },
-    );
-  } catch (err) {
-    const timedOut =
-      err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    throw new RideError(
-      "ai_failed",
-      400,
-      timedOut
-        ? "AI onek deri korche. Ektu pore abar chesta koro."
-        : "AI service e connect kora gelo na.",
-    );
-  }
-  if (!res.ok) {
-    const detail = (await res.text().catch(() => "")).slice(0, 300);
-    console.error(`Auto-Pilot Gemini HTTP ${res.status}: ${detail}`);
-    const hint =
-      res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404
-        ? "GEMINI_API_KEY ba GEMINI_MODEL check koro."
-        : "Ektu pore abar chesta koro.";
-    throw new RideError("ai_failed", 400, `AI service error (HTTP ${res.status}). ${hint}`);
-  }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-  };
-  return (data.candidates?.[0]?.content?.parts ?? [])
-    .filter((p) => !p.thought && typeof p.text === "string")
-    .map((p) => p.text)
-    .join("");
 }
 
 function fromLlmJson(json: unknown): Extracted | null {
@@ -669,13 +612,14 @@ export async function buildDraft(
   env: AiEnv,
   input: DraftInput,
   now: number,
+  adapter: GeminiContentAdapter = createGeminiContentAdapter(),
 ): Promise<AutoPilotDraft> {
   const system = buildPrompt(input.role, now);
   let transcript = input.text?.trim() ?? "";
   let llm: Extracted | null = null;
 
   if (input.audio) {
-    const answer = await callGemini(env, system, [
+    const answer = await adapter.generateJson(env, system, [
       { inline_data: { mime_type: input.audio.mime, data: input.audio.base64 } },
       { text: "Transcribe this audio command and return the JSON." },
     ]);
@@ -692,7 +636,9 @@ export async function buildDraft(
     if (transcript.length < 2)
       throw new RideError("invalid", 400, "Command likho (kom pokkhe 2 ta okkhor).");
     try {
-      llm = fromLlmJson(extractJsonObject(await callGemini(env, system, [{ text: transcript }])));
+      llm = fromLlmJson(
+        extractJsonObject(await adapter.generateJson(env, system, [{ text: transcript }])),
+      );
     } catch (err) {
       console.warn(
         "Auto-Pilot: Gemini unavailable, using built-in parser:",
