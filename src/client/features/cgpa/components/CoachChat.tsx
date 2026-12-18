@@ -167,7 +167,7 @@ export default function CoachChat({ term }: { term: string }) {
     if (listening) stopVoice();
     const reply = await askServer(text);
     if (reply === null) return; // the question stays in the box for a retry
-    const id = String(Date.now());
+    const id = crypto.randomUUID();
     setMessages((prev) => [
       ...prev,
       { id: `u-${id}`, role: "user", text },
