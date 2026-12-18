@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { app } from "../../app";
 import { limits } from "../../limits";
 import { FakeGeminiClient } from "../../adapters/gemini";
@@ -137,16 +137,25 @@ describe("/api/cgpa", () => {
     const { user, token } = await signedIn();
     const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "untrusted" }));
     const question = `What is my CGPA? My username is ${user.username}, student ID 22-1-1234-0-42.`;
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const response = await askCoach(appWithCoach(model), token, question);
+    try {
+      const response = await askCoach(appWithCoach(model), token, question);
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
-    });
-    expect(model.requests.map((request) => request.question)).toEqual([
-      `What is my CGPA? My username is [redacted], student ID [redacted].`,
-    ]);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
+      });
+      expect(model.requests.map((request) => request.question)).toEqual([
+        `What is my CGPA? My username is [redacted], student ID [redacted].`,
+      ]);
+      expect(warning).toHaveBeenCalledWith(
+        "Gemini could not read the question, using the built-in reader",
+        expect.any(Error),
+      );
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it("parses a fenced Gemini intent with any label and surrounding whitespace", async () => {
