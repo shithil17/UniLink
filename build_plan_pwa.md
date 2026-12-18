@@ -1300,6 +1300,7 @@ Steps 1 to 4 are the core. Steps 5 and 6 follow if time allows. Steps 7 and 8 ar
 - [ ] **Step 2:** shared schemas and limits. Notification types `support_ticket` and `support_reply` with shared copy and inbox deep links (student → the ticket under Help, admin → `/mod/support/$id`).
 - [ ] **Step 3:** student API: create ticket, list my tickets, read one, follow up, close. Admin API: list by status (paginated), read, reply (with optional email), close (audited).
 - [ ] **Step 4:** cron job to purge closed tickets after `supportClosedPurgeDays`.
+- [x] Help screen on its own (2026-12-14): `/help` from Settings and the More sheet or rail, copy in `src/client/lib/helpContent.ts` with search and topic chips, ending in Contact admins. Until the ticket flow ships, that entry is a mailto from `GET /api/help/contact` (`ADMIN_CONTACT_EMAIL`, signed-in only), or a plain line when none is set.
 - [ ] **Step 5:** screens: Help (sections plus Contact admins entry), contact form, My tickets list and thread, and the admin Support tab with list, thread and reply form. Mobile-first, Pocket Planner.
 
 ### Checklist — Docs & QA (C, D)
@@ -1611,6 +1612,19 @@ Faculty research profiles and the AI supervisor finder were moved here on 2026-1
 | S1    | Probation tracker (CGPA below threshold warning per term)                                                                              | Dev A |
 | S2    | Retake improvement planner (which retakes raise CGPA the most)                                                                         | Dev A |
 | S3    | Web push (Android Chrome, and iOS only after Add to Home Screen). The inbox stays the source of truth. Moved into Phase 5 (2026-10-20) | Dev B |
+
+### S1 — Probation tracker (built 2026-12-14)
+
+> **Design decisions (locked in):**
+>
+> - Standing is computed from graded attempts with the same rules as CGPA (best grade per course, F as 0.0; I, W, waived, non-credit and excluded courses left out), in `academicStanding()` (`src/shared/probation.ts`), served by `GET /api/attempts/probation` (owner only).
+> - Status: `probation` below the line, `near` within the warning margin above it (exactly on the line is `near`), `clear` above that, `none` with no graded course. Line, margin and the recovery term's credits live in `limits.probation` (2.00, 0.25, 12).
+> - History: each dated term's GPA and the CGPA it ended with, oldest first, and how many terms in a row ended below the line. Attempts without a term count in today's CGPA but have no place in the history.
+> - Recovery (probation only): the average one term of new credits needs to reach the line, or "not enough on its own", and the credits of A grades it takes. New courses only; the panel points to the Planner for retakes.
+> - Shown as an Academic standing panel under the CGPA summary on Courses, and on Home the CGPA tile's caption says "Close to the line" or "On probation" in place of the graded credits, so the tile keeps its size. No notification.
+
+- [x] Shared logic and unit tests, endpoint and API tests, panel and Home tile, component tests.
+- [ ] D confirms the NSU probation line and wording against the current student handbook.
 
 ---
 

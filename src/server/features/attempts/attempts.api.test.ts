@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import type { Attempt, CgpaSummary } from "../../../shared/schemas/attempts";
+import type { AcademicStanding, Attempt, CgpaSummary } from "../../../shared/schemas/attempts";
 import { app } from "../../app";
 import { getDb } from "../../db/client";
 import { limits } from "../../limits";
@@ -335,5 +335,43 @@ describe("GET /api/attempts/summary", () => {
     const s = await summary(token);
     expect(s.cgpa).toBeCloseTo(4.0);
     expect(s.gradedCredits).toBe(3);
+  });
+});
+
+describe("GET /api/attempts/probation", () => {
+  const standing = async (token: string) => {
+    const res = await call("GET", "/api/attempts/probation", token);
+    expect(res.status).toBe(200);
+    return res.json<AcademicStanding>();
+  };
+
+  it("puts a CGPA below the line on probation, then clears it after a retake", async () => {
+    const { token } = await signedIn();
+    expect((await standing(token)).status).toBe("none");
+
+    await create(token, "CSE115", "D", { term: { year: 2025, season: "spring" } });
+    await create(token, "CSE173", "C", { term: { year: 2025, season: "fall" } });
+    const low = await standing(token);
+    expect(low).toMatchObject({ status: "probation", line: limits.probation.line, termsBelow: 2 });
+    expect(low.cgpa).toBeCloseTo(1.5);
+    expect(low.recovery?.average).toBeCloseTo((2 * 18 - 9) / 12);
+    expect(low.history.map((h) => h.term)).toEqual([
+      { year: 2025, season: "spring" },
+      { year: 2025, season: "fall" },
+    ]);
+
+    await create(token, "CSE115", "B", { term: { year: 2026, season: "spring" } });
+    expect(await standing(token)).toMatchObject({ status: "clear", termsBelow: 0, recovery: null });
+  });
+
+  it("reads only the caller's own attempts", async () => {
+    const low = await signedIn();
+    await create(low.token, "CSE115", "F");
+    const other = await signedIn();
+    expect((await standing(other.token)).status).toBe("none");
+  });
+
+  it("needs a signed-in user", async () => {
+    expect((await call("GET", "/api/attempts/probation", null)).status).toBe(401);
   });
 });

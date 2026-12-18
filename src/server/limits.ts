@@ -8,6 +8,11 @@ import {
 import { TARGET_CGPA_MAX, TARGET_CGPA_MIN } from "../shared/schemas/attempts.ts";
 import { CGPA_TARGET_DEFAULT, CGPA_TARGET_MAX, CGPA_TARGET_MIN } from "../shared/schemas/cgpa.ts";
 import {
+  PROBATION_CGPA,
+  PROBATION_NEAR_MARGIN,
+  PROBATION_TERM_CREDITS,
+} from "../shared/probation.ts";
+import {
   FACULTY_DESIGNATION_MAX_LENGTH,
   FACULTY_INITIALS_MAX_LENGTH,
   FACULTY_INITIALS_MIN_LENGTH,
@@ -147,6 +152,12 @@ export const limits = {
   targetCgpa: { min: TARGET_CGPA_MIN, max: TARGET_CGPA_MAX },
   // ceiling: the CGPA page's own goal, kept apart from the course map planner's target. The page's slider covers 2.00 to 4.00, a goal below 2.00 is not useful, and it opens at 3.50 until the student picks one. Defined in shared code for the client form. Revisit if NSU changes its scale or probation line.
   cgpaPageTarget: { min: CGPA_TARGET_MIN, max: CGPA_TARGET_MAX, default: CGPA_TARGET_DEFAULT },
+  // ceiling: NSU's probation line is a CGPA of 2.00; the warning starts 0.25 above it, about one C grade's pull on a light record; the recovery estimate assumes one 12-credit term, a normal full-time load. Defined in shared code. Revisit if NSU changes its probation rule or students find the warning too early or too late.
+  probation: {
+    line: PROBATION_CGPA,
+    nearMargin: PROBATION_NEAR_MARGIN,
+    termCredits: PROBATION_TERM_CREDITS,
+  },
   // ceiling: bounds D1 rows per user and term; a term is five or six courses, each a lecture and sometimes a lab. Revisit if students report hitting it.
   routineEntriesMax: 40,
   // ceiling: a term is entered in one sitting, a few dozen writes; this stops a loop from churning rows. Revisit if students report hitting it.
