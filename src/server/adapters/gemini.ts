@@ -29,6 +29,13 @@ export class FakeGeminiClient implements GeminiClient {
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
+export function parseGeminiResponse(text: string): unknown {
+  const response = text.trim();
+  const fenced = /^(`{3,})[^\r\n]*\r?\n([\s\S]*?)\r?\n(`{3,})[ \t]*$/u.exec(response);
+  const json = fenced && fenced[3].length >= fenced[1].length ? fenced[2] : response;
+  return JSON.parse(json.trim());
+}
+
 /** One Gemini call. Throws on any failure, and the caller falls back to the built-in answer. */
 export const askGemini: GeminiClient["generate"] = async (req) => {
   const doFetch = req.fetchFn ?? fetch;

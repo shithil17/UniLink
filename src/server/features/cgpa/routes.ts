@@ -9,7 +9,7 @@ import {
 } from "../../../shared/schemas/cgpa";
 import { coachAskSchema, coachIntentSchema } from "../../../shared/schemas/coach";
 import { STUDENT_ID_PATTERN, normalizeStudentId } from "../../../shared/studentId";
-import { askGemini, type GeminiClient } from "../../adapters/gemini";
+import { askGemini, parseGeminiResponse, type GeminiClient } from "../../adapters/gemini";
 import { getDb, type Db } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUser } from "../../middleware/auth";
@@ -121,7 +121,7 @@ export function createCgpaRoutes(
             system: COACH_READER_PROMPT,
             timeoutMs: limits.coach.timeoutMs,
           });
-          ask = coachIntentSchema.parse(JSON.parse(read));
+          ask = coachIntentSchema.parse(parseGeminiResponse(read));
         } catch (error) {
           console.warn("Gemini could not read the question, using the built-in reader", error);
         }

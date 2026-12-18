@@ -135,9 +135,7 @@ describe("/api/cgpa", () => {
 
   it("falls back to rules for invalid model output and redacts private identifiers", async () => {
     const { user, token } = await signedIn();
-    const model = new FakeGeminiClient(async () =>
-      JSON.stringify({ intent: "untrusted", reply: "free text" }),
-    );
+    const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "untrusted" }));
     const question = `What is my CGPA? My username is ${user.username}, student ID 22-1-1234-0-42.`;
 
     const response = await askCoach(appWithCoach(model), token, question);
@@ -149,6 +147,19 @@ describe("/api/cgpa", () => {
     expect(model.requests.map((request) => request.question)).toEqual([
       `What is my CGPA? My username is [redacted], student ID [redacted].`,
     ]);
+  });
+
+  it("parses a fenced Gemini intent with a reply label", async () => {
+    const { token } = await signedIn();
+    const model = new FakeGeminiClient(
+      async () => `\`\`\`reply\n${JSON.stringify({ intent: "rules" })}\n\`\`\``,
+    );
+
+    const response = await askCoach(appWithCoach(model), token, "How do retakes work?");
+    const body = (await response.json()) as { reply: string };
+
+    expect(response.status).toBe(200);
+    expect(body.reply).toContain("You can retake a course when your grade is B or lower.");
   });
 
   it("uses the built-in answer when no Gemini key is configured", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { askGemini } from "./gemini";
+import { askGemini, parseGeminiResponse } from "./gemini";
 
 const base = {
   apiKey: "k",
@@ -10,6 +10,19 @@ const base = {
 };
 const ok = (text: string) =>
   new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }));
+
+describe("parseGeminiResponse", () => {
+  it("parses raw JSON and fenced JSON regardless of the fence label", () => {
+    const json = '{"intent":"overview"}';
+    expect(parseGeminiResponse(json)).toEqual({ intent: "overview" });
+
+    for (const label of ["json", "reply"]) {
+      expect(parseGeminiResponse(`\`\`\`${label}\r\n${json}\r\n\`\`\``)).toEqual({
+        intent: "overview",
+      });
+    }
+  });
+});
 
 describe("askGemini", () => {
   it("sends the key in a header and returns the text", async () => {
