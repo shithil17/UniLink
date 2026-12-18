@@ -176,7 +176,6 @@ describe("/api/cgpa", () => {
     const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "overview" }));
     const response = await askCoach(appWithCoach(model), token, "What is my CGPA?", "");
 
-
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
