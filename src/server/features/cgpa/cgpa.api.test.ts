@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { app } from "../../app";
 import { limits } from "../../limits";
-import { FakeCoachModel } from "../../adapters/coachModel";
+import { FakeGeminiClient } from "../../adapters/gemini";
 import { getDb } from "../../db/client";
 import { SESSION_COOKIE, sessionLoader } from "../../middleware/session";
 import type { AppEnv } from "../../middleware/types";
@@ -28,7 +28,7 @@ async function signedIn() {
   return { user, token: await createTestSession(db(), user.id) };
 }
 
-const appWithCoach = (model: FakeCoachModel) =>
+const appWithCoach = (model: FakeGeminiClient) =>
   new Hono<AppEnv>()
     .basePath("/api")
     .use(sessionLoader)
@@ -37,7 +37,7 @@ const appWithCoach = (model: FakeCoachModel) =>
       createCgpaRoutes(() => model),
     );
 
-async function askCoach(api: Hono<AppEnv>, token: string, question: string) {
+async function askCoach(api: Hono<AppEnv>, token: string, question: string, apiKey = "test-key") {
   return api.request(
     "/api/cgpa/coach",
     {
@@ -48,7 +48,7 @@ async function askCoach(api: Hono<AppEnv>, token: string, question: string) {
       },
       body: JSON.stringify({ question, lang: "en-US", term: "Fall 2026" }),
     },
-    env,
+    { ...env, GEMINI_API_KEY: apiKey },
   );
 }
 
@@ -135,33 +135,77 @@ describe("/api/cgpa", () => {
 
   it("falls back to rules for invalid model output and redacts private identifiers", async () => {
     const { user, token } = await signedIn();
-    const model = new FakeCoachModel(async () => ({ intent: "untrusted", reply: "free text" }));
+    const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "untrusted" }));
     const question = `What is my CGPA? My username is ${user.username}, student ID 22-1-1234-0-42.`;
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const response = await askCoach(appWithCoach(model), token, question);
-    expect(spy).toHaveBeenCalledWith(
-      "coach model unavailable, using keyword rules",
-      expect.anything(),
+    try {
+      const response = await askCoach(appWithCoach(model), token, question);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
+      });
+      expect(model.requests.map((request) => request.question)).toEqual([
+        `What is my CGPA? My username is [redacted], student ID [redacted].`,
+      ]);
+      expect(warning).toHaveBeenCalledWith(
+        "Gemini could not read the question, using the built-in reader",
+        expect.any(Error),
+      );
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it("parses a fenced Gemini intent with any label and surrounding whitespace", async () => {
+    const { token } = await signedIn();
+    const model = new FakeGeminiClient(
+      async () => ` \`\`\` UNKNOWN \t\r\n${JSON.stringify({ intent: "rules" })}\r\n \t\`\`\` `,
     );
-    spy.mockRestore();
+
+    const response = await askCoach(appWithCoach(model), token, "How do retakes work?");
+    const body = (await response.json()) as { reply: string };
+
+    expect(response.status).toBe(200);
+    expect(body.reply).toContain("You can retake a course when your grade is B or lower.");
+  });
+
+  it("uses the built-in answer when no Gemini key is configured", async () => {
+    const { token } = await signedIn();
+    const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "overview" }));
+    const response = await askCoach(appWithCoach(model), token, "What is my CGPA?", "");
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       reply: "Your CGPA is 0.00 over 0 credits. Target: 3.50",
     });
-    expect(model.questions).toEqual([
-      `What is my CGPA? My username is [redacted], student ID [redacted].`,
-    ]);
+    expect(model.requests).toEqual([]);
+  });
+
+  it("builds the displayed answer from the validated intent, not model prose", async () => {
+    const { token } = await signedIn();
+    const model = new FakeGeminiClient(async () =>
+      JSON.stringify({ intent: "overview", reply: "untrusted model answer" }),
+    );
+
+    const response = await askCoach(appWithCoach(model), token, "What is my CGPA?");
+    const body = (await response.json()) as { reply: string };
+
+    expect(response.status).toBe(200);
+    expect(body.reply).toBe("Your CGPA is 0.00 over 0 credits. Target: 3.50");
+    expect(body.reply).not.toContain("untrusted model answer");
   });
 
   it("uses only model course codes found in the user's records", async () => {
     const { token } = await signedIn();
     await call("POST", "/api/cgpa/attempt", token, attempt);
-    const model = new FakeCoachModel(async () => ({
-      intent: "compare",
-      courses: [{ code: "CSE115" }, { code: "BAD123" }],
-    }));
+    const model = new FakeGeminiClient(async () =>
+      JSON.stringify({
+        intent: "compare",
+        courses: [{ code: "CSE115" }, { code: "BAD123" }],
+      }),
+    );
 
     const response = await askCoach(appWithCoach(model), token, "Compare CSE115 and BAD123");
     const body = (await response.json()) as { reply: string };
@@ -178,10 +222,10 @@ describe("/api/cgpa", () => {
     await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)")
       .bind(`cgpa-coach:user:${user.id}`, windowStart, limit)
       .run();
-    const model = new FakeCoachModel(async () => ({ intent: "overview" }));
+    const model = new FakeGeminiClient(async () => JSON.stringify({ intent: "overview" }));
 
     expect((await askCoach(appWithCoach(model), token, "What is my CGPA?")).status).toBe(429);
-    expect(model.questions).toEqual([]);
+    expect(model.requests).toEqual([]);
   });
 
   it("never shows one user's target, profile or attempts to another, and never lets them delete", async () => {
