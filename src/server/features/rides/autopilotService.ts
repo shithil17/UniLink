@@ -21,8 +21,6 @@
  * needs NO database migration. See `RuleExtras`. Rules from the old version (no JSON) are expired.
  * `driver_id` on a rule is the OWNER of the rule, whether that person is acting as driver or passenger.
  */
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { AREA_BY_ID, placeMatchesAreas, type RideArea } from "../../../shared/rideAreas";
 import { findLandmark, roadKm, suggestFare, type Place } from "../../../shared/rideGeo";
 import type {
@@ -34,14 +32,13 @@ import type {
 } from "../../../shared/schemas/autopilot";
 import { RIDE_FARE_MAX, type CreateRequestInput } from "../../../shared/schemas/rides";
 import { webPushSender, type PushEnv } from "../../adapters/push";
-import { getDb } from "../../db/client";
-import { rideAutoPilotRules, rideBids, rideRequests, rideUsers, rides } from "../../db/schema";
+import { getDb, type Db } from "../../db/client";
+import type { rideAutoPilotRules, rideRequests, rideUsers, rides } from "../../db/schema";
 import { rideLimits } from "../../limits";
 import { pushSubscriptionsRepo } from "../../repos/pushSubscriptions";
-import { createRidesRepo, RideError, servedTypes } from "../../repos/rides";
+import { autopilotRepo, createRidesRepo, RideError, servedTypes } from "../../repos/rides";
 
 type AutoEnv = Env & PushEnv;
-type Db = ReturnType<typeof drizzle>;
 type RuleRow = typeof rideAutoPilotRules.$inferSelect;
 type RequestRow = typeof rideRequests.$inferSelect;
 type UserRow = typeof rideUsers.$inferSelect;
@@ -138,10 +135,7 @@ function toView(row: RuleRow): AutoPilotRule {
 }
 
 async function saveExtras(db: Db, id: number, ex: RuleExtras, now: number) {
-  await db
-    .update(rideAutoPilotRules)
-    .set({ pickupKeywordsJson: JSON.stringify(ex), updatedAt: now })
-    .where(eq(rideAutoPilotRules.id, id));
+  await autopilotRepo.saveExtras(db, id, JSON.stringify(ex), now);
 }
 
 async function setNote(db: Db, l: Loaded, note: string | null, now: number) {
@@ -159,37 +153,22 @@ async function finish(
   opts: { rideId?: number | null; note?: string | null } = {},
 ) {
   l.ex.note = opts.note ?? null;
-  await db
-    .update(rideAutoPilotRules)
-    .set({
-      status,
-      updatedAt: now,
-      pickupKeywordsJson: JSON.stringify(l.ex),
-      ...(opts.rideId !== undefined ? { matchedRideId: opts.rideId } : {}),
-    })
-    .where(and(eq(rideAutoPilotRules.id, l.row.id), eq(rideAutoPilotRules.status, "active")));
+  await autopilotRepo.finishActiveRule(
+    db,
+    l.row.id,
+    { status, extrasJson: JSON.stringify(l.ex), matchedRideId: opts.rideId },
+    now,
+  );
 }
 
 async function loadRules(db: Db, now: number, ruleId?: number): Promise<Loaded[]> {
-  const where =
-    ruleId !== undefined
-      ? and(eq(rideAutoPilotRules.id, ruleId), eq(rideAutoPilotRules.status, "active"))
-      : eq(rideAutoPilotRules.status, "active");
-  const rows = await db
-    .select()
-    .from(rideAutoPilotRules)
-    .where(where)
-    .orderBy(rideAutoPilotRules.createdAt)
-    .limit(300);
+  const rows = await autopilotRepo.loadActiveRules(db, 300, ruleId);
   const out: Loaded[] = [];
   for (const row of rows) {
     const ex = parseExtras(row);
     if (!ex) {
       // Old-version rule (its time/keyword parsing was unreliable): retire it instead of guessing.
-      await db
-        .update(rideAutoPilotRules)
-        .set({ status: "expired", updatedAt: now })
-        .where(and(eq(rideAutoPilotRules.id, row.id), eq(rideAutoPilotRules.status, "active")));
+      await autopilotRepo.expireActiveRule(db, row.id, now);
       continue;
     }
     out.push({ row, ex });
@@ -210,11 +189,7 @@ async function notifyRideUser(
   try {
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_SUBJECT) return;
     const db = getDb(env.DB);
-    const user = await db
-      .select({ studentId: rideUsers.studentId })
-      .from(rideUsers)
-      .where(eq(rideUsers.id, rideUserId))
-      .get();
+    const user = await autopilotRepo.findRideUserStudentId(db, rideUserId);
     // studentId is "UL-<authUserId>" (see identity.ts)
     const match = user?.studentId.match(/^UL-(\d+)$/);
     if (!match) return;
@@ -305,7 +280,7 @@ export async function runDriverRules(
 ): Promise<{ rideId?: number }> {
   let firstRide: number | undefined;
   try {
-    const db = drizzle(env.DB);
+    const db = getDb(env.DB);
     const repo = createRidesRepo(env.DB);
 
     const loaded = (await loadRules(db, now, opts.ruleId)).filter((l) => l.ex.role === "driver");
@@ -321,27 +296,15 @@ export async function runDriverRules(
 
     const owners = [...new Set(live.map((l) => l.row.driverId))];
     const drivers = new Map(
-      (await db.select().from(rideUsers).where(inArray(rideUsers.id, owners))).map((u) => [
-        u.id,
-        u,
-      ]),
+      (await autopilotRepo.listRideUsersByIds(db, owners)).map((u) => [u.id, u]),
     );
 
-    const pendingWhere =
-      opts.requestId !== undefined
-        ? and(
-            eq(rideRequests.id, opts.requestId),
-            eq(rideRequests.status, "pending"),
-            gte(rideRequests.expiresAt, now),
-          )
-        : and(eq(rideRequests.status, "pending"), gte(rideRequests.expiresAt, now));
-    const pending = await db
-      .select({ req: rideRequests, passenger: rideUsers })
-      .from(rideRequests)
-      .innerJoin(rideUsers, eq(rideUsers.id, rideRequests.passengerId))
-      .where(pendingWhere)
-      .orderBy(desc(rideRequests.createdAt))
-      .limit(200);
+    const pending = await autopilotRepo.listPendingRequestsWithPassenger(
+      db,
+      now,
+      200,
+      opts.requestId,
+    );
 
     for (const l of live) {
       try {
@@ -352,17 +315,7 @@ export async function runDriverRules(
         //    both phones with the confirm timer, see routes.ts.) Then forget bids that can no longer win.
         const bidIds = l.ex.bidRequestIds ?? [];
         if (l.row.actionMode === "auto_bid" && bidIds.length > 0) {
-          const [won] = await db
-            .select({ id: rides.id, requestId: rides.requestId })
-            .from(rides)
-            .where(
-              and(
-                eq(rides.driverId, driver.id),
-                inArray(rides.requestId, bidIds),
-                inArray(rides.status, ["matched", "driver_arriving", "in_progress"]),
-              ),
-            )
-            .limit(1);
+          const won = await autopilotRepo.findActiveTripForBids(db, driver.id, bidIds);
           if (won) {
             await finish(db, l, "triggered", now, {
               rideId: won.id,
@@ -370,18 +323,7 @@ export async function runDriverRules(
             });
             continue;
           }
-          const live = await db
-            .select({ requestId: rideBids.requestId })
-            .from(rideBids)
-            .innerJoin(rideRequests, eq(rideRequests.id, rideBids.requestId))
-            .where(
-              and(
-                eq(rideBids.driverId, driver.id),
-                inArray(rideBids.requestId, bidIds),
-                eq(rideBids.status, "pending"),
-                eq(rideRequests.status, "pending"),
-              ),
-            );
+          const live = await autopilotRepo.listLivePendingBids(db, driver.id, bidIds);
           const keep = live.map((b) => b.requestId);
           if (keep.length !== bidIds.length) {
             // Remember the dead ones too (so they are never bid on again), but only count live ones.
@@ -495,7 +437,7 @@ export async function runPassengerRules(
   opts: { ruleId?: number; requestId?: number } = {},
 ): Promise<void> {
   try {
-    const db = drizzle(env.DB);
+    const db = getDb(env.DB);
     const repo = createRidesRepo(env.DB);
     const rules = (await loadRules(db, now, opts.ruleId)).filter(
       (l) =>
@@ -507,21 +449,13 @@ export async function runPassengerRules(
       try {
         const ownerId = l.row.driverId;
         const requestId = l.ex.requestId as number;
-        const [req] = await db
-          .select()
-          .from(rideRequests)
-          .where(eq(rideRequests.id, requestId))
-          .limit(1);
+        const req = await autopilotRepo.findRequest(db, requestId);
         if (!req || req.status === "cancelled") {
           await finish(db, l, "cancelled", now, { note: "Request cancel hoyeche." });
           continue;
         }
         if (req.status === "matched") {
-          const [ride] = await db
-            .select({ id: rides.id })
-            .from(rides)
-            .where(eq(rides.requestId, requestId))
-            .limit(1);
+          const ride = await autopilotRepo.findTripIdByRequest(db, requestId);
           await finish(db, l, "triggered", now, {
             rideId: ride?.id ?? null,
             note: "Ride confirm hoyeche.",
@@ -543,11 +477,7 @@ export async function runPassengerRules(
         }
         if (now < (l.ex.decideAt ?? 0)) continue; // still collecting bids
 
-        const bids = await db
-          .select({ bid: rideBids, driver: rideUsers })
-          .from(rideBids)
-          .innerJoin(rideUsers, eq(rideUsers.id, rideBids.driverId))
-          .where(and(eq(rideBids.requestId, requestId), eq(rideBids.status, "pending")));
+        const bids = await autopilotRepo.listPendingBidsWithDriver(db, requestId);
         const cap = l.ex.maxFareBdt ?? null;
         const eligible = bids
           .filter((b) => cap === null || b.bid.counterFareBdt <= cap)
@@ -608,23 +538,12 @@ export async function runPassengerRules(
 /** Re-arms a rule after its match fell through because the OTHER person did not go ahead. */
 async function rearm(db: Db, row: RuleRow, ex: RuleExtras, now: number, note: string) {
   ex.note = note;
-  await db
-    .update(rideAutoPilotRules)
-    .set({
-      status: "active",
-      matchedRideId: null,
-      pickupKeywordsJson: JSON.stringify(ex),
-      updatedAt: now,
-    })
-    .where(and(eq(rideAutoPilotRules.id, row.id), eq(rideAutoPilotRules.status, "triggered")));
+  await autopilotRepo.rearmTriggeredRule(db, row.id, JSON.stringify(ex), now);
 }
 
 async function retire(db: Db, row: RuleRow, ex: RuleExtras, now: number, note: string) {
   ex.note = note;
-  await db
-    .update(rideAutoPilotRules)
-    .set({ status: "expired", pickupKeywordsJson: JSON.stringify(ex), updatedAt: now })
-    .where(and(eq(rideAutoPilotRules.id, row.id), eq(rideAutoPilotRules.status, "triggered")));
+  await autopilotRepo.retireTriggeredRule(db, row.id, JSON.stringify(ex), now);
 }
 
 /**
@@ -640,7 +559,7 @@ export async function afterAutoMatchFailed(
   now: number,
   outcome: { passengerOk: boolean; driverOk: boolean; reason: "timeout" | "declined" },
 ): Promise<void> {
-  const db = drizzle(env.DB);
+  const db = getDb(env.DB);
   const repo = createRidesRepo(env.DB);
   const { passengerOk, driverOk } = outcome;
   const declined = outcome.reason === "declined";
@@ -671,12 +590,7 @@ export async function afterAutoMatchFailed(
     null,
   );
 
-  const linked = await db
-    .select()
-    .from(rideAutoPilotRules)
-    .where(
-      and(eq(rideAutoPilotRules.matchedRideId, t.id), eq(rideAutoPilotRules.status, "triggered")),
-    );
+  const linked = await autopilotRepo.listTriggeredRulesForRide(db, t.id);
   const gone = declined
     ? "Tumi decline korecho, tai rule bondho holo."
     : "1 minute e confirm koro nai, tai ride cancel hoyeche.";
@@ -758,13 +672,7 @@ export async function listAutoPilotRules(
   d1: D1Database,
   ownerId: number,
 ): Promise<AutoPilotRule[]> {
-  const db = drizzle(d1);
-  const rows = await db
-    .select()
-    .from(rideAutoPilotRules)
-    .where(eq(rideAutoPilotRules.driverId, ownerId))
-    .orderBy(desc(rideAutoPilotRules.createdAt))
-    .limit(20);
+  const rows = await autopilotRepo.listRulesByOwner(getDb(d1), ownerId, 20);
   return rows.map(toView);
 }
 
@@ -775,36 +683,17 @@ export async function updateAutoPilotRuleStatus(
   status: "active" | "paused" | "cancelled",
   now: number,
 ): Promise<AutoPilotRule | null> {
-  const db = drizzle(d1);
+  const db = getDb(d1);
   if (status === "active") {
-    const [{ n }] = await db
-      .select({ n: sql<number>`count(*)` })
-      .from(rideAutoPilotRules)
-      .where(
-        and(
-          eq(rideAutoPilotRules.driverId, ownerId),
-          eq(rideAutoPilotRules.status, "active"),
-          sql`${rideAutoPilotRules.id} <> ${ruleId}`,
-        ),
-      );
-    if (n >= rideLimits.autoMaxActiveRules)
+    const active = await autopilotRepo.countActiveRulesByOwner(db, ownerId, ruleId);
+    if ((active?.n ?? 0) >= rideLimits.autoMaxActiveRules)
       throw new RideError(
         "too_many_rules",
         409,
         `Maximum ${rideLimits.autoMaxActiveRules} ta active Auto-Pilot rule rakha jay. Ager gulo pause ba cancel koro.`,
       );
   }
-  const [row] = await db
-    .update(rideAutoPilotRules)
-    .set({ status, updatedAt: now })
-    .where(
-      and(
-        eq(rideAutoPilotRules.id, ruleId),
-        eq(rideAutoPilotRules.driverId, ownerId),
-        inArray(rideAutoPilotRules.status, ["active", "paused"]),
-      ),
-    )
-    .returning();
+  const row = await autopilotRepo.setOwnedRuleStatus(db, ruleId, ownerId, status, now);
   if (!row) return null;
   // A passenger rule created its request: cancelling the rule takes the request down with it.
   const ex = parseExtras(row);
@@ -843,14 +732,11 @@ export async function createRuleFromDraft(
   draft: AutoPilotDraft,
   now: number,
 ): Promise<AutoPilotRule> {
-  const db = drizzle(env.DB);
+  const db = getDb(env.DB);
   const repo = createRidesRepo(env.DB);
 
-  const open = await db
-    .select({ id: rideAutoPilotRules.id })
-    .from(rideAutoPilotRules)
-    .where(and(eq(rideAutoPilotRules.driverId, ownerId), eq(rideAutoPilotRules.status, "active")));
-  if (open.length >= rideLimits.autoMaxActiveRules) {
+  const open = await autopilotRepo.countActiveRulesByOwner(db, ownerId);
+  if ((open?.n ?? 0) >= rideLimits.autoMaxActiveRules) {
     throw new RideError(
       "too_many_rules",
       409,
@@ -906,24 +792,21 @@ export async function createRuleFromDraft(
     ex.requestId = requestId;
     ex.note = "Request create hoyeche. Driver der bid er jonno wait kora hocche.";
 
-    const [row] = await db
-      .insert(rideAutoPilotRules)
-      .values({
-        driverId: ownerId,
-        rawTranscript: draft.transcript,
-        summary: draft.summary,
-        destinationKeywordsJson: names,
-        pickupKeywordsJson: JSON.stringify(ex),
-        minFareBdt: offered,
-        rideType: kind,
-        windowStartEpoch: null,
-        windowEndEpoch: null,
-        actionMode: "auto_accept",
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const row = await autopilotRepo.insertRule(db, {
+      driverId: ownerId,
+      rawTranscript: draft.transcript,
+      summary: draft.summary,
+      destinationKeywordsJson: names,
+      pickupKeywordsJson: JSON.stringify(ex),
+      minFareBdt: offered,
+      rideType: kind,
+      windowStartEpoch: null,
+      windowEndEpoch: null,
+      actionMode: "auto_accept",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
 
     // A driver's rule may take it right away; the passenger is in the app right now, so their side counts
     // as confirmed and only the driver has the 1-minute confirm.
@@ -931,11 +814,7 @@ export async function createRuleFromDraft(
     if (instant.rideId !== undefined)
       await repo.confirmTrip(instant.rideId, ownerId, now).catch(() => undefined);
     await runPassengerRules(env, now, { ruleId: row.id });
-    const [fresh] = await db
-      .select()
-      .from(rideAutoPilotRules)
-      .where(eq(rideAutoPilotRules.id, row.id))
-      .limit(1);
+    const fresh = await autopilotRepo.findRuleById(db, row.id);
     return toView(fresh ?? row);
   }
 
@@ -966,30 +845,23 @@ export async function createRuleFromDraft(
   }
   ex.note = "Rule chalu. Match korle auto kaj korbe.";
 
-  const [row] = await db
-    .insert(rideAutoPilotRules)
-    .values({
-      driverId: ownerId,
-      rawTranscript: draft.transcript,
-      summary: draft.summary,
-      destinationKeywordsJson: names,
-      pickupKeywordsJson: JSON.stringify(ex),
-      minFareBdt: draft.fareBdt,
-      rideType: draft.rideType,
-      windowStartEpoch: draft.windowStartEpoch,
-      windowEndEpoch: draft.windowEndEpoch,
-      actionMode: draft.actionMode,
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
+  const row = await autopilotRepo.insertRule(db, {
+    driverId: ownerId,
+    rawTranscript: draft.transcript,
+    summary: draft.summary,
+    destinationKeywordsJson: names,
+    pickupKeywordsJson: JSON.stringify(ex),
+    minFareBdt: draft.fareBdt,
+    rideType: draft.rideType,
+    windowStartEpoch: draft.windowStartEpoch,
+    windowEndEpoch: draft.windowEndEpoch,
+    actionMode: draft.actionMode,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
 
   await runDriverRules(env, now, { ruleId: row.id }); // also checks requests that already exist
-  const [fresh] = await db
-    .select()
-    .from(rideAutoPilotRules)
-    .where(eq(rideAutoPilotRules.id, row.id))
-    .limit(1);
+  const fresh = await autopilotRepo.findRuleById(db, row.id);
   return toView(fresh ?? row);
 }

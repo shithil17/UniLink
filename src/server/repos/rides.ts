@@ -1137,19 +1137,26 @@ export const autopilotRepo = {
   findRuleById(db: RidesDb, ruleId: number) {
     return db.select().from(rideAutoPilotRules).where(eq(rideAutoPilotRules.id, ruleId)).get();
   },
-  listRulesByOwner(db: RidesDb, ownerId: number) {
+  listRulesByOwner(db: RidesDb, ownerId: number, limit: number) {
     return db
       .select()
       .from(rideAutoPilotRules)
       .where(eq(rideAutoPilotRules.driverId, ownerId))
       .orderBy(desc(rideAutoPilotRules.createdAt))
+      .limit(limit)
       .all();
   },
-  countActiveRulesByOwner(db: RidesDb, ownerId: number) {
+  countActiveRulesByOwner(db: RidesDb, ownerId: number, exceptRuleId?: number) {
     return db
       .select({ n: sql<number>`count(*)` })
       .from(rideAutoPilotRules)
-      .where(and(eq(rideAutoPilotRules.driverId, ownerId), eq(rideAutoPilotRules.status, "active")))
+      .where(
+        and(
+          eq(rideAutoPilotRules.driverId, ownerId),
+          eq(rideAutoPilotRules.status, "active"),
+          ...(exceptRuleId !== undefined ? [sql`${rideAutoPilotRules.id} <> ${exceptRuleId}`] : []),
+        ),
+      )
       .get();
   },
   insertRule(db: RidesDb, values: typeof rideAutoPilotRules.$inferInsert) {
@@ -1162,5 +1169,177 @@ export const autopilotRepo = {
       .where(eq(rideAutoPilotRules.id, ruleId))
       .returning()
       .get();
+  },
+  async saveExtras(db: RidesDb, id: number, extrasJson: string, now: number) {
+    await db
+      .update(rideAutoPilotRules)
+      .set({ pickupKeywordsJson: extrasJson, updatedAt: now })
+      .where(eq(rideAutoPilotRules.id, id));
+  },
+  /** Moves an ACTIVE rule to a final state (never overwrites a rule the person paused or cancelled). */
+  async finishActiveRule(
+    db: RidesDb,
+    id: number,
+    patch: {
+      status: "triggered" | "expired" | "cancelled";
+      extrasJson: string;
+      matchedRideId?: number | null;
+    },
+    now: number,
+  ) {
+    await db
+      .update(rideAutoPilotRules)
+      .set({
+        status: patch.status,
+        updatedAt: now,
+        pickupKeywordsJson: patch.extrasJson,
+        ...(patch.matchedRideId !== undefined ? { matchedRideId: patch.matchedRideId } : {}),
+      })
+      .where(and(eq(rideAutoPilotRules.id, id), eq(rideAutoPilotRules.status, "active")));
+  },
+  expireActiveRule(db: RidesDb, id: number, now: number) {
+    return db
+      .update(rideAutoPilotRules)
+      .set({ status: "expired", updatedAt: now })
+      .where(and(eq(rideAutoPilotRules.id, id), eq(rideAutoPilotRules.status, "active")));
+  },
+  loadActiveRules(db: RidesDb, limit: number, ruleId?: number) {
+    const where =
+      ruleId !== undefined
+        ? and(eq(rideAutoPilotRules.id, ruleId), eq(rideAutoPilotRules.status, "active"))
+        : eq(rideAutoPilotRules.status, "active");
+    return db
+      .select()
+      .from(rideAutoPilotRules)
+      .where(where)
+      .orderBy(rideAutoPilotRules.createdAt)
+      .limit(limit);
+  },
+  async rearmTriggeredRule(db: RidesDb, id: number, extrasJson: string, now: number) {
+    await db
+      .update(rideAutoPilotRules)
+      .set({
+        status: "active",
+        matchedRideId: null,
+        pickupKeywordsJson: extrasJson,
+        updatedAt: now,
+      })
+      .where(and(eq(rideAutoPilotRules.id, id), eq(rideAutoPilotRules.status, "triggered")));
+  },
+  async retireTriggeredRule(db: RidesDb, id: number, extrasJson: string, now: number) {
+    await db
+      .update(rideAutoPilotRules)
+      .set({ status: "expired", pickupKeywordsJson: extrasJson, updatedAt: now })
+      .where(and(eq(rideAutoPilotRules.id, id), eq(rideAutoPilotRules.status, "triggered")));
+  },
+  listTriggeredRulesForRide(db: RidesDb, rideId: number) {
+    return db
+      .select()
+      .from(rideAutoPilotRules)
+      .where(
+        and(
+          eq(rideAutoPilotRules.matchedRideId, rideId),
+          eq(rideAutoPilotRules.status, "triggered"),
+        ),
+      );
+  },
+  /** Owner-scoped status change; only an active or paused rule can change. */
+  async setOwnedRuleStatus(
+    db: RidesDb,
+    ruleId: number,
+    ownerId: number,
+    status: "active" | "paused" | "cancelled",
+    now: number,
+  ) {
+    const [row] = await db
+      .update(rideAutoPilotRules)
+      .set({ status, updatedAt: now })
+      .where(
+        and(
+          eq(rideAutoPilotRules.id, ruleId),
+          eq(rideAutoPilotRules.driverId, ownerId),
+          inArray(rideAutoPilotRules.status, ["active", "paused"]),
+        ),
+      )
+      .returning();
+    return row;
+  },
+  findRideUserStudentId(db: RidesDb, rideUserId: number) {
+    return db
+      .select({ studentId: rideUsers.studentId })
+      .from(rideUsers)
+      .where(eq(rideUsers.id, rideUserId))
+      .get();
+  },
+  listRideUsersByIds(db: RidesDb, ids: number[]) {
+    return db.select().from(rideUsers).where(inArray(rideUsers.id, ids));
+  },
+  listPendingRequestsWithPassenger(db: RidesDb, now: number, limit: number, requestId?: number) {
+    const where =
+      requestId !== undefined
+        ? and(
+            eq(rideRequests.id, requestId),
+            eq(rideRequests.status, "pending"),
+            gte(rideRequests.expiresAt, now),
+          )
+        : and(eq(rideRequests.status, "pending"), gte(rideRequests.expiresAt, now));
+    return db
+      .select({ req: rideRequests, passenger: rideUsers })
+      .from(rideRequests)
+      .innerJoin(rideUsers, eq(rideUsers.id, rideRequests.passengerId))
+      .where(where)
+      .orderBy(desc(rideRequests.createdAt))
+      .limit(limit);
+  },
+  async findActiveTripForBids(db: RidesDb, driverId: number, requestIds: number[]) {
+    const [won] = await db
+      .select({ id: rides.id, requestId: rides.requestId })
+      .from(rides)
+      .where(
+        and(
+          eq(rides.driverId, driverId),
+          inArray(rides.requestId, requestIds),
+          inArray(rides.status, ["matched", "driver_arriving", "in_progress"]),
+        ),
+      )
+      .limit(1);
+    return won;
+  },
+  listLivePendingBids(db: RidesDb, driverId: number, requestIds: number[]) {
+    return db
+      .select({ requestId: rideBids.requestId })
+      .from(rideBids)
+      .innerJoin(rideRequests, eq(rideRequests.id, rideBids.requestId))
+      .where(
+        and(
+          eq(rideBids.driverId, driverId),
+          inArray(rideBids.requestId, requestIds),
+          eq(rideBids.status, "pending"),
+          eq(rideRequests.status, "pending"),
+        ),
+      );
+  },
+  async findRequest(db: RidesDb, requestId: number) {
+    const [req] = await db
+      .select()
+      .from(rideRequests)
+      .where(eq(rideRequests.id, requestId))
+      .limit(1);
+    return req;
+  },
+  async findTripIdByRequest(db: RidesDb, requestId: number) {
+    const [ride] = await db
+      .select({ id: rides.id })
+      .from(rides)
+      .where(eq(rides.requestId, requestId))
+      .limit(1);
+    return ride;
+  },
+  listPendingBidsWithDriver(db: RidesDb, requestId: number) {
+    return db
+      .select({ bid: rideBids, driver: rideUsers })
+      .from(rideBids)
+      .innerJoin(rideUsers, eq(rideUsers.id, rideBids.driverId))
+      .where(and(eq(rideBids.requestId, requestId), eq(rideBids.status, "pending")));
   },
 };

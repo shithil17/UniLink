@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { findAreaIds } from "../../../shared/rideAreas";
 import { formatDhaka } from "../../../shared/rideGeo";
-import { parseWithBuiltIn } from "./autopilotAi";
+import { createFakeGeminiContentAdapter } from "../../adapters/autopilotGemini";
+import { buildDraft, parseWithBuiltIn } from "./autopilotAi";
 
 // Sun 13 Dec 2026, 11:21 PM in Dhaka (17:21 UTC).
 const NOW = Date.UTC(2026, 11, 13, 17, 21);
@@ -64,5 +65,16 @@ describe("Auto-Pilot built-in parser", () => {
 
   it("refuses a command it cannot understand", () => {
     expect(() => parseWithBuiltIn("driver", "hello there", NOW)).toThrow();
+  });
+
+  it("builds a draft from the Gemini adapter's JSON without touching the network", async () => {
+    const d = await buildDraft(
+      { GEMINI_API_KEY: "test-key" },
+      { role: "driver", text: "kal sondha 6 tay uttara" },
+      NOW,
+      createFakeGeminiContentAdapter(),
+    );
+    expect(d.destinationAreaIds).toEqual(["uttara"]);
+    expect(d.rideType).toBe("bike");
   });
 });
