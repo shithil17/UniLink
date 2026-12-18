@@ -1,10 +1,11 @@
-﻿/**
+/**
  * FRONTEND / DRIVER: publish a Ride Offer (seat sharing) and manage the ones already published.
  * Passengers see open offers on their screen and can book a seat at the per-seat fare.
  */
 import { Minus, Plus, Share2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { TimeField } from "@/components/ui/time-field";
 import {
   dhakaDate,
   dhakaToEpoch,
@@ -60,8 +61,16 @@ export function DriverOffers({ user }: { user: Profile }) {
       toast.error("Choose where you start and where you are going.");
       return;
     }
+    if (!Number.isInteger(perSeat) || perSeat < RIDE_FARE_MIN || perSeat > RIDE_FARE_MAX) {
+      toast.error(`Fare per seat must be between ৳${RIDE_FARE_MIN} and ৳${RIDE_FARE_MAX}.`);
+      return;
+    }
     let departureAt = Date.now() + LEAVE_SOON_MS;
     if (!leaveNow) {
+      if (!/^\d{2}:\d{2}$/.test(time)) {
+        toast.error("Pick a departure time.");
+        return;
+      }
       const [h, m] = time.split(":").map(Number);
       const d = dhakaDate(Date.now(), day);
       departureAt = dhakaToEpoch(d.year, d.month, d.day, h, m);
@@ -161,14 +170,7 @@ export function DriverOffers({ user }: { user: Profile }) {
                   </button>
                 ))}
               </div>
-              <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                aria-label="Departure time"
-                className={inputClass + " w-28"}
-                required
-              />
+              <TimeField value={time} onChange={setTime} label="Departure time" className="w-32" />
             </div>
           )}
 
@@ -207,7 +209,10 @@ export function DriverOffers({ user }: { user: Profile }) {
                 min={RIDE_FARE_MIN}
                 max={RIDE_FARE_MAX}
                 value={perSeat}
-                onChange={(e) => setFare(Math.round(Number(e.target.value)))}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setFare(Number.isFinite(n) ? Math.round(n) : 0);
+                }}
                 className={inputClass + " font-bold"}
               />
             </div>
@@ -223,7 +228,7 @@ export function DriverOffers({ user }: { user: Profile }) {
             onChange={(e) => setNote(e.target.value)}
             maxLength={RIDE_NOTE_MAX}
             placeholder="Optional note (e.g. leaving from Gate 2)"
-            className={inputClass + " text-xs"}
+            className={inputClass + " sm:text-xs"}
           />
           <button
             type="submit"

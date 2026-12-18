@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { LANDMARKS } from "../../../shared/rideGeo";
 import { app } from "../../app";
 import { getDb } from "../../db/client";
+import { runConfirmTimeouts } from "./autopilotService";
 import { SESSION_COOKIE } from "../../middleware/session";
 import { createTestSession, createTestUser } from "../../test/factories";
 
@@ -71,7 +72,14 @@ async function openRequest(passenger: Actor, over: Record<string, unknown> = {})
 }
 
 beforeEach(async () => {
-  for (const t of ["ride_messages", "rides", "ride_bids", "ride_offers", "ride_requests"])
+  for (const t of [
+    "ride_auto_pilot_rules",
+    "ride_messages",
+    "rides",
+    "ride_bids",
+    "ride_offers",
+    "ride_requests",
+  ])
     await env.DB.prepare(`DELETE FROM ${t}`).run();
 
   TANVIR = await createActor("01700000001");
@@ -380,5 +388,104 @@ describe("rides API: offers and seat booking", () => {
     expect(res.json.vehicleType).toBe("bike");
     const requestId = await openRequest(SADIA);
     expect((await call("POST", `/requests/${requestId}/accept`, TANVIR)).status).toBe(200);
+  });
+});
+
+describe("rides API: phone, ratings and double booking", () => {
+  it("saves a Bangladeshi mobile number in one canonical form and rejects junk", async () => {
+    const ok = await call("PATCH", "/me/phone", TANVIR, { phone: "+880 1712-345678" });
+    expect(ok.status).toBe(200);
+    expect(ok.json.phone).toBe("01712345678");
+    expect((await call("GET", "/me", TANVIR)).json.phone).toBe("01712345678");
+    expect((await call("PATCH", "/me/phone", TANVIR, { phone: "12345" })).status).toBe(400);
+  });
+
+  it("lets each side rate a completed trip exactly once", async () => {
+    const requestId = await openRequest(TANVIR);
+    const { rideId } = (await call("POST", `/requests/${requestId}/accept`, ABRAR)).json;
+    for (const status of ["driver_arriving", "in_progress", "completed"])
+      expect((await call("POST", `/trips/${rideId}/status`, ABRAR, { status })).status).toBe(200);
+
+    expect((await call("POST", `/trips/${rideId}/rate`, TANVIR, { rating: 1 })).status).toBe(200);
+    const again = await call("POST", `/trips/${rideId}/rate`, TANVIR, { rating: 1 });
+    expect(again.json.error).toBe("already_rated");
+    // 5.0 -> (5*4 + 1) / 5 = 4.2, applied once only.
+    expect((await call("GET", `/trips/${rideId}`, ABRAR)).json.driver.rating).toBe(4.2);
+    expect((await call("GET", `/trips/${rideId}`, TANVIR)).json.myRating).toBe(1);
+  });
+
+  it("does not let a passenger with an open request also book a seat", async () => {
+    await openRequest(TANVIR);
+    const offer = await call("POST", "/offers", RAFIUL, {
+      origin: gate,
+      destination: uttara,
+      vehicleType: "car",
+      seatsTotal: 2,
+      departureAt: Date.now() + 60 * 60 * 1000,
+      perSeatFareBdt: 80,
+    });
+    expect((await call("POST", `/offers/${offer.json.id}/book`, TANVIR)).json.error).toBe(
+      "request_exists",
+    );
+  });
+});
+
+describe("rides API: Auto-Pilot 1-minute confirmation", () => {
+  // A reviewed draft as the client sends it after /autopilot/preview (no AI call needed in tests).
+  const driverDraft = {
+    role: "driver",
+    transcript: "uttara 80+ bike",
+    summary: "Auto-accept: bike ride to Uttara",
+    destinationAreaIds: ["uttara"],
+    pickupAreaIds: [],
+    sectors: [],
+    rideType: "bike",
+    fareMode: "min",
+    fareBdt: 80,
+    actionMode: "auto_accept",
+    strategy: "best_value",
+    scheduledAt: null,
+    isNow: false,
+    windowStartEpoch: null,
+    windowEndEpoch: null,
+    warnings: [],
+  };
+
+  it("an instant match needs the driver to confirm before the trip can move on", async () => {
+    expect((await call("POST", "/autopilot", ABRAR, { draft: driverDraft })).status).toBe(201);
+    const created = await call("POST", "/requests", TANVIR, requestBody());
+    const rideId = created.json.autoMatchedRideId as number;
+    expect(rideId).toBeGreaterThan(0);
+
+    const asDriver = (await call("GET", `/trips/${rideId}`, ABRAR)).json;
+    expect(asDriver.confirmDeadline).toBeGreaterThan(Date.now());
+    expect(asDriver).toMatchObject({ myConfirmed: false, partnerConfirmed: true });
+    const blocked = await call("POST", `/trips/${rideId}/status`, ABRAR, {
+      status: "driver_arriving",
+    });
+    expect(blocked.json.error).toBe("awaiting_confirm");
+
+    expect((await call("POST", `/trips/${rideId}/confirm`, ABRAR)).status).toBe(200);
+    expect(
+      (await call("POST", `/trips/${rideId}/status`, ABRAR, { status: "driver_arriving" })).status,
+    ).toBe(200);
+  });
+
+  it("cancels an unconfirmed match after a minute and puts the passenger back in the queue", async () => {
+    await call("POST", "/autopilot", ABRAR, { draft: driverDraft });
+    const rideId = (await call("POST", "/requests", TANVIR, requestBody())).json
+      .autoMatchedRideId as number;
+
+    await runConfirmTimeouts(env, Date.now() + 61_000);
+
+    const trip = (await call("GET", `/trips/${rideId}`, TANVIR)).json;
+    expect(trip).toMatchObject({ status: "cancelled", cancelReason: "no_response" });
+    // The passenger did confirm (they had just asked), so a fresh copy of the request is open again.
+    const again = (await call("GET", "/requests/mine", TANVIR)).json;
+    expect(again).not.toBeNull();
+    expect(again.destination.label).toBe(uttara.label);
+    // The driver who never confirmed has their rule retired, not re-armed.
+    const rules = (await call("GET", "/autopilot", ABRAR)).json;
+    expect(rules[0].status).toBe("expired");
   });
 });

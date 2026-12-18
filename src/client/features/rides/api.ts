@@ -18,6 +18,7 @@ import {
   sendMessageInput,
   tripStatusInput,
   tripView,
+  updatePhoneInput,
   updateVehicleInput,
   type RideType,
 } from "../../../shared/schemas/rides";
@@ -55,6 +56,9 @@ export const ridesApi = {
   me: () => call("GET", "/me", profileView),
   updateVehicle: (input: z.infer<typeof updateVehicleInput>) =>
     call("PATCH", "/me/vehicle", profileView, input),
+  updatePhone: (input: z.input<typeof updatePhoneInput>) =>
+    call("PATCH", "/me/phone", profileView, input),
+  // (AI Auto-Pilot calls live in autopilotApi.ts.)
 
   // passenger
   createRequest: (input: z.input<typeof createRequestInput>) =>
@@ -83,6 +87,7 @@ export const ridesApi = {
   currentTrips: () => call("GET", "/trips/current", z.array(tripView)),
   setTripStatus: (id: number, status: z.infer<typeof tripStatusInput>["status"]) =>
     call("POST", `/trips/${id}/status`, okView, { status }),
+  confirmTrip: (id: number) => call("POST", `/trips/${id}/confirm`, tripView),
   rateTrip: (id: number, rating: number) => call("POST", `/trips/${id}/rate`, okView, { rating }),
   messages: (tripId: number, after: number) =>
     call("GET", `/trips/${tripId}/messages?after=${after}`, z.array(messageView)),

@@ -1,4 +1,4 @@
-﻿/** FRONTEND: tiny shared building blocks for the Rides screens. */
+/** FRONTEND: tiny shared building blocks for the Rides screens. */
 import type { ReactNode } from "react";
 import { initials } from "../format";
 
@@ -75,4 +75,5 @@ export const primaryBtn =
 export const outlineBtn =
   "flex w-full items-center justify-center gap-1.5 rounded-xl border border-ride-coral/30 bg-ride-card py-2.5 text-xs font-bold text-ride-coral transition-all hover:bg-ride-coral/5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
 export const inputClass =
-  "w-full rounded-xl border border-ride-line bg-ride-bg px-3.5 py-2.5 text-sm font-medium text-ride-ink focus:border-ride-ink focus:outline-none";
+  // 16px on phones so iOS Safari does not zoom in on focus; 14px from the sm breakpoint.
+  "w-full rounded-xl border border-ride-line bg-ride-bg px-3.5 py-2.5 text-base font-medium text-ride-ink focus:border-ride-ink focus:outline-none sm:text-sm";

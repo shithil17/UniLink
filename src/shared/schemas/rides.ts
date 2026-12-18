@@ -11,6 +11,9 @@ export const RIDE_FARE_MIN = 10;
 export const RIDE_FARE_MAX = 5000;
 export const RIDE_NOTE_MAX = 120;
 export const RIDE_MESSAGE_MAX = 500;
+export const RIDE_VOICE_PREFIX = "__voice__:";
+export const RIDE_VOICE_MAX = 320_000;
+export const RIDE_VOICE_MAX_SEC = 20;
 export const RIDE_OFFER_MAX_SEATS = { bike: 1, car: 4 } as const;
 /** How far ahead a ride can be scheduled. */
 export const RIDE_SCHEDULE_MAX_DAYS = 7;
@@ -29,6 +32,8 @@ export const tripStatus = z.enum([
   "completed",
   "cancelled",
 ]);
+export const autoPilotActionMode = z.enum(["auto_accept", "auto_bid"]);
+export const autoPilotStatus = z.enum(["active", "paused", "triggered", "expired", "cancelled"]);
 
 export type RideType = z.infer<typeof rideType>;
 export type VehicleKind = z.infer<typeof vehicleKind>;
@@ -78,14 +83,47 @@ export const updateVehicleInput = z.object({
   plateNumber: z.string().trim().min(4).max(30),
 });
 
+/**
+ * Bangladeshi mobile number. Spaces, dashes and a +88 / 88 prefix are accepted and stripped, so the
+ * stored value is always 11 digits starting 01 (e.g. 01712345678).
+ */
+export const RIDE_PHONE_RE = /^01[3-9]\d{8}$/;
+export const updatePhoneInput = z.object({
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, "").replace(/^\+?88(?=01)/, ""))
+    .refine((v) => RIDE_PHONE_RE.test(v), {
+      message: "Enter a valid Bangladeshi mobile number, e.g. 01712345678.",
+    }),
+});
+
 export const tripStatusInput = z.object({
   status: z.enum(["driver_arriving", "in_progress", "completed", "cancelled"]),
 });
 export const rateTripInput = z.object({
   rating: z.number().int().min(1).max(5),
 });
+
+const VOICE_BODY_RE =
+  /^__voice__:\d{1,2}:data:audio\/[a-z0-9.+-]+(?:;\s*[a-z0-9.=+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
+
 export const sendMessageInput = z.object({
-  body: z.string().trim().min(1).max(RIDE_MESSAGE_MAX),
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (v) =>
+        v.startsWith(RIDE_VOICE_PREFIX)
+          ? v.length <= RIDE_VOICE_MAX && VOICE_BODY_RE.test(v)
+          : v.length <= RIDE_MESSAGE_MAX,
+      { message: "Message is too long or invalid audio format." },
+    ),
+});
+
+export const updateAutoPilotStatusInput = z.object({
+  status: z.enum(["active", "paused", "cancelled"]),
 });
 
 // ---------- Views (server -> client) ----------
@@ -169,6 +207,14 @@ export const tripView = z.object({
   agreedFareBdt: z.number(),
   status: tripStatus,
   cancelledBy: z.number().nullable(),
+  /** "no_response": an Auto-Pilot match that was not confirmed in time. */
+  cancelReason: z.enum(["no_response"]).nullable(),
+  /** Auto-Pilot matches only: both people must confirm before this instant. Null = nothing to confirm. */
+  confirmDeadline: epoch.nullable(),
+  myConfirmed: z.boolean(),
+  partnerConfirmed: z.boolean(),
+  /** The rating the viewer already gave this trip (null = not rated yet). */
+  myRating: z.number().int().min(1).max(5).nullable(),
   passenger: contactView.pick({ id: true, name: true, rating: true, phone: true }),
   driver: contactView,
   createdAt: epoch,

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * FRONTEND / MAP: interactive route map (Leaflet + OpenStreetMap, no API key).
  * interactive=true : tap the map (or a grey landmark dot) to set Pickup / Drop-off.
  * interactive=false: read-only view of a route (open request, active trip).
@@ -32,13 +32,25 @@ interface RideMapProps {
   routeLoading?: boolean;
 }
 
-const pin = (kind: "pickup" | "drop") =>
-  L.divIcon({
+/** A theme colour for Leaflet (which needs real colour strings, not Tailwind classes). */
+function themeColor(cssVar: string, fallback: string) {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim() || fallback;
+}
+
+/** Pickup = teal dot, drop-off = coral dot, both with a white ring so they read on any map tile. */
+const pin = (kind: "pickup" | "drop") => {
+  const fill =
+    kind === "pickup"
+      ? themeColor("--ride-accent", "#155e63")
+      : themeColor("--color-brand", "#f2643c");
+  return L.divIcon({
     className: "",
-    html: `<div class="ride-pin ride-pin-${kind}"></div>`,
+    html: `<div style="width:22px;height:22px;border-radius:9999px;background:${fill};border:4px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)"></div>`,
     iconSize: [22, 22],
     iconAnchor: [11, 11],
   });
+};
 
 export function RideMap({
   pickup,
@@ -62,7 +74,8 @@ export function RideMap({
 
   useEffect(() => {
     if (!el.current) return;
-    const m = L.map(el.current, { zoomControl: true }).setView(
+    // Zoom buttons bottom-right: top-left holds the pickup/drop-off switch, top-right the Maps link.
+    const m = L.map(el.current, { zoomControl: false }).setView(
       [MAP_CENTER.lat, MAP_CENTER.lng],
       12,
     );
@@ -70,6 +83,7 @@ export function RideMap({
       maxZoom: 19,
       attribution: "&copy; OpenStreetMap",
     }).addTo(m);
+    L.control.zoom({ position: "bottomright" }).addTo(m);
 
     // Landmark dots: one tap picks the exact named place.
     for (const p of LANDMARKS) {
@@ -125,7 +139,7 @@ export function RideMap({
     if (pickup && destination) {
       const road = route && !route.isFallback ? route.coords : null;
       const line = L.polyline(road ?? points, {
-        color: "#0f2a24",
+        color: themeColor("--ride-accent", "#155e63"),
         weight: road ? 5 : 4,
         opacity: 0.85,
         dashArray: road ? undefined : "8 8",
@@ -151,7 +165,9 @@ export function RideMap({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border border-ride-line ${fill ? "h-full" : "mb-4 h-[240px]"}`}
+      // `isolate` keeps Leaflet's high z-indexes (400-1000) inside the map, so sheets and dialogs
+      // (Auto-Pilot, chat) always cover it.
+      className={`relative isolate overflow-hidden rounded-2xl border border-ride-line ${fill ? "h-full" : "mb-4 h-[240px]"}`}
     >
       <div ref={el} className="h-full w-full" aria-label="Route map" />
 

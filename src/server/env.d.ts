@@ -16,7 +16,12 @@ interface Env {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   SCREEN_FORCE_REVIEW?: string;
+  // GEMINI_API_KEY (secret) / GEMINI_MODEL (optional var) power Rides AI Auto-Pilot command parsing.
+  // Without a key, typed commands still work through the built-in parser; voice commands need the key.
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
 }
+
 declare namespace Cloudflare {
   interface Env {
     ADMIN_CONTACT_EMAIL?: string;
@@ -26,5 +31,7 @@ declare namespace Cloudflare {
     GEMINI_API_KEY?: string;
     GEMINI_MODEL?: string;
     SCREEN_FORCE_REVIEW?: string;
+    GEMINI_API_KEY?: string;
+    GEMINI_MODEL?: string;
   }
 }

@@ -10,14 +10,15 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 /**
- * DATABASE: Rides & Bus module (6 tables).
+ * DATABASE: Rides & Bus module (7 tables). Migrations: 0020_rides_module, 0021_rides_confirm_ratings, 0026_ride_autopilot_rules.
  *
- *   ride_users      ride profile per signed-in student (passenger and/or driver)
- *   ride_requests   passenger demand ("I need a ride, I offer ৳X")
- *   ride_bids       driver counter-fares on a request
- *   ride_offers     proactive driver supply (seat sharing)
- *   rides           confirmed trips (from a request OR a seat booked on an offer)
- *   ride_messages   in-trip chat
+ *   ride_users            ride profile per signed-in student (passenger and/or driver)
+ *   ride_requests         passenger demand ("I need a ride, I offer ৳X")
+ *   ride_bids             driver counter-fares on a request
+ *   ride_offers           proactive driver supply (seat sharing)
+ *   rides                 confirmed trips (from a request OR a seat booked on an offer)
+ *   ride_messages         in-trip chat
+ *   ride_auto_pilot_rules AI Auto-Pilot driver rules
  *
  * Times are UTC epoch ms. Money is whole BDT (integer). Coordinates are WGS84 degrees.
  * `ride_users` is separate from the auth `users` table on purpose: a profile is created on first
@@ -85,6 +86,8 @@ export const rideBids = sqliteTable(
     status: text("status", { enum: ["pending", "accepted", "declined"] })
       .notNull()
       .default("pending"),
+    // 1 = placed by the driver's Auto-Pilot rule, so winning it needs the driver to confirm.
+    isAuto: integer("is_auto", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -161,6 +164,16 @@ export const rides = sqliteTable(
       .notNull()
       .default("matched"),
     cancelledBy: integer("cancelled_by").references(() => rideUsers.id),
+    // "no_response": an Auto-Pilot match nobody confirmed in time (system cancel, cancelledBy null).
+    cancelReason: text("cancel_reason", { enum: ["no_response"] }),
+    // One rating per side per trip (null = not rated yet).
+    passengerRating: integer("passenger_rating"),
+    driverRating: integer("driver_rating"),
+    // Auto-Pilot matches must be confirmed by both people before this instant, else they auto-cancel.
+    // Null = a manual match, nothing to confirm.
+    confirmDeadline: integer("confirm_deadline"),
+    passengerConfirmedAt: integer("passenger_confirmed_at"),
+    driverConfirmedAt: integer("driver_confirmed_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -169,6 +182,7 @@ export const rides = sqliteTable(
     uniqueIndex("rides_request_uq").on(t.requestId),
     index("rides_passenger_idx").on(t.passengerId, t.status),
     index("rides_driver_idx").on(t.driverId, t.status),
+    index("rides_confirm_idx").on(t.status, t.confirmDeadline),
     check("rides_source_chk", sql`(${t.requestId} IS NULL) <> (${t.offerId} IS NULL)`),
   ],
 );
@@ -187,4 +201,39 @@ export const rideMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("ride_messages_ride_idx").on(t.rideId, t.id)],
+);
+
+export const rideAutoPilotRules = sqliteTable(
+  "ride_auto_pilot_rules",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    driverId: integer("driver_id")
+      .notNull()
+      .references(() => rideUsers.id, { onDelete: "cascade" }),
+    rawTranscript: text("raw_transcript").notNull(),
+    summary: text("summary").notNull(),
+    destinationKeywordsJson: text("destination_keywords_json").notNull().default("[]"),
+    pickupKeywordsJson: text("pickup_keywords_json"),
+    minFareBdt: integer("min_fare_bdt"),
+    rideType: text("ride_type", { enum: ["bike", "car", "shared"] }),
+    windowStartEpoch: integer("window_start_epoch"),
+    windowEndEpoch: integer("window_end_epoch"),
+    actionMode: text("action_mode", { enum: ["auto_accept", "auto_bid"] })
+      .notNull()
+      .default("auto_accept"),
+    status: text("status", {
+      enum: ["active", "paused", "triggered", "expired", "cancelled"],
+    })
+      .notNull()
+      .default("active"),
+    matchedRideId: integer("matched_ride_id").references(() => rides.id, {
+      onDelete: "set null",
+    }),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("ride_autopilot_driver_status_idx").on(t.driverId, t.status),
+    index("ride_autopilot_status_window_idx").on(t.status, t.windowStartEpoch, t.windowEndEpoch),
+  ],
 );
