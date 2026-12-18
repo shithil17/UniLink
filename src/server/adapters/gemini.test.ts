@@ -16,8 +16,8 @@ describe("parseGeminiResponse", () => {
     const json = '{"intent":"overview"}';
     expect(parseGeminiResponse(json)).toEqual({ intent: "overview" });
 
-    for (const label of ["json", "reply"]) {
-      expect(parseGeminiResponse(`\`\`\`${label}\r\n${json}\r\n\`\`\``)).toEqual({
+    for (const label of ["json", "reply", "unknown", "UNKNOWN label"]) {
+      expect(parseGeminiResponse(` \`\`\` ${label} \t\r\n${json}\r\n \t\`\`\` `)).toEqual({
         intent: "overview",
       });
     }

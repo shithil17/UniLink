@@ -149,10 +149,10 @@ describe("/api/cgpa", () => {
     ]);
   });
 
-  it("parses a fenced Gemini intent with a reply label", async () => {
+  it("parses a fenced Gemini intent with any label and surrounding whitespace", async () => {
     const { token } = await signedIn();
     const model = new FakeGeminiClient(
-      async () => `\`\`\`reply\n${JSON.stringify({ intent: "rules" })}\n\`\`\``,
+      async () => ` \`\`\` UNKNOWN \t\r\n${JSON.stringify({ intent: "rules" })}\r\n \t\`\`\` `,
     );
 
     const response = await askCoach(appWithCoach(model), token, "How do retakes work?");

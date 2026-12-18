@@ -29,11 +29,17 @@ export class FakeGeminiClient implements GeminiClient {
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
-export function parseGeminiResponse(text: string): unknown {
+function stripGeminiCodeFence(text: string): string {
   const response = text.trim();
-  const fenced = /^(`{3,})[^\r\n]*\r?\n([\s\S]*?)\r?\n(`{3,})[ \t]*$/u.exec(response);
-  const json = fenced && fenced[3].length >= fenced[1].length ? fenced[2] : response;
-  return JSON.parse(json.trim());
+  const lines = response.split(/\r?\n/);
+  const opening = /^(`{3,})[^\r\n]*$/.exec(lines[0] ?? "");
+  const closing = /^[ \t]*(`{3,})[ \t]*$/.exec(lines.at(-1) ?? "");
+  if (!opening || !closing || closing[1].length < opening[1].length) return response;
+  return lines.slice(1, -1).join("\n").trim();
+}
+
+export function parseGeminiResponse(text: string): unknown {
+  return JSON.parse(stripGeminiCodeFence(text));
 }
 
 /** One Gemini call. Throws on any failure, and the caller falls back to the built-in answer. */
