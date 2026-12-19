@@ -272,6 +272,9 @@ An ordinary screen on a phone (wordmark, floating tab bar, scrolls like the othe
 - **7 days notice.** In a course room the top of the history, and the empty state, say that messages and files disappear after 7 days and to save what you need.
 - **Muted.** In place of the composer, a tinted note of the same height: "You're muted in chat" and "Muted until 21 Oct 2026, 3:07 pm. <reason>" or "Muted until a moderator lifts it. <reason>". You can still read, scroll, report and delete your own messages. Tapping a reaction toasts "You're muted in chat, so you can't react right now." The note goes by itself when the end time passes.
 - **Loading.** Six placeholder bubbles on both sides, and a placeholder where the program name goes. **Error:** "The chat didn't load" / "Check your connection and try again." with Retry. **Empty:** "Nobody has written yet" / "Be the first. Say hi to your program." (a course room: "Say hi to your class."). **Not open to you** (a course room that is not in your routine this term, or that left it while you were in it; the server answers 404 and closes the socket): "This chat isn't open to you" / "It opens when the course is in your routine this term." with "Open your routine", no composer, no reconnecting. **No room:** a student sees "Pick a program" / "You aren't in a program yet. Pick one to open its chat."; a mod or admin without a program sees "You aren't in a program, so pick a room to open its chat." above the list of rooms.
+- **Notifications switch (course rooms).** A 44px bell button at the right of the room header, labelled "Notifications for CSE327", pressed (bell) while notifications are on and unpressed (bell with a slash) while off. It only appears for a person whose own routine has the course (a mod browsing the room has none), never in a program room. It flips at once; the toast says what happened: "Notifications off for CSE327. You'll still see the unread dot." or "Notifications on for CSE327."; a failure puts it back with the server's reason as a toast. The word "mute" is never used (it means a moderator's chat mute). The title keeps its space down to 320px.
+- **Opening at a message.** A mention or reply notification opens `/chat/course/<code>?message=<id>`. Once the room has loaded, the message is scrolled into view (no animation with reduced motion), marked for a moment with the same outline as a jump to a quoted original, and given focus so a screen reader reads it. If it is not on the first page, older pages are loaded until it is found, until the loaded messages are older than it, or for at most 10 pages. When it is gone (deleted, hidden or expired) the room opens at the bottom with the toast "That message is gone. Here is the room." The parameter is then removed from the address, so a refresh does nothing more and a second link to the same room works again. A room from a finished term, or one the person left, shows "This chat isn't open to you".
+- **Mentions read on opening.** Opening a course room that has an unread mention or reply row marks that row read (one small call, made only when the unread answer lists the room), so a stale unread row never silences later mentions there. A mention that arrives while the room is open and shown is read the same way a few seconds later.
 - **Held.** A message held for a moderator (only after reports, or while testing) toasts "A moderator will look at your message before it shows up." and does not appear in the room for anyone, you included. If a moderator approves it, you get an inbox row "A moderator approved your chat message"; it shows in the room again only while it is under 24 hours old.
 - **Reconnecting.** When the connection drops, the screen stays readable and the status line says "Reconnecting…" only if it stays down for 2 seconds. It catches up by itself, so messages, deletions and reaction counts missed meanwhile appear when it is back.
 
@@ -316,13 +319,14 @@ A bottom sheet titled "Choose a room" with "Programs, and courses with a recent 
 
 ### Notifications
 
-Chat creates no inbox row and no push for ordinary activity: a mention, a reply or a reaction does not notify anyone. Only the shared moderation notices reach an author:
+Program chat creates no inbox row and no push for ordinary activity: a mention, a reply or a reaction there does not notify anyone. Course rooms notify for mentions and replies only. The shared moderation notices reach an author in both:
 
-| Inbox row                                       | Opens |
-| ----------------------------------------------- | ----- |
-| "A moderator approved your chat message"        | Chat  |
-| "Your post is hidden for now" (after 3 reports) | Chat  |
-| "A moderator removed your chat message"         | Chat  |
+| Inbox row                                                                                                   | Opens                     |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------- |
+| "A moderator approved your chat message"                                                                    | Chat                      |
+| "Your post is hidden for now" (after 3 reports)                                                             | Chat                      |
+| "A moderator removed your chat message"                                                                     | Chat                      |
+| "Someone mentioned you in CSE327" or "Someone replied to you in CSE327" (label "Course chat"; never a name) | That room, at the message |
 
 ## Grade planner (Phase 9b)
 

@@ -74,3 +74,33 @@ describe("InboxRow", () => {
     expect(screen.queryByText("Resource sharing")).toBeNull();
   });
 });
+
+describe("InboxRow for a course chat mention", () => {
+  it("reads 'Someone replied to you in CSE327' and stays openable once read", () => {
+    render(
+      <InboxRow
+        n={make({
+          type: "chat_mentioned",
+          payload: { roomKey: "course:2026-fall:CSE327", messageId: 3, reason: "reply" },
+          readAt: NOW,
+        })}
+        now={NOW}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByText("Someone replied to you in CSE327")).toBeTruthy();
+    expect(screen.getByText("Course chat")).toBeTruthy();
+    expect(screen.getByRole("button")).toBeTruthy();
+  });
+
+  it("shows a row with an unknown payload without crashing, as plain words", () => {
+    render(
+      <InboxRow
+        n={make({ type: "chat_mentioned", payload: { junk: 1 } })}
+        now={NOW}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByText("Someone wrote to you in a course chat")).toBeTruthy();
+  });
+});

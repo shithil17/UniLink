@@ -39,6 +39,8 @@ import {
   type ReactionSummary,
 } from "../../repos/chat";
 import { chatFilesRepo, type ChatFileRow } from "../../repos/chatFiles";
+import { chatRoomNotificationsRepo } from "../../repos/chatRoomNotifications";
+import { notificationsRepo } from "../../repos/notifications";
 import { routineRepo } from "../../repos/routine";
 import { sessionsRepo } from "../../repos/sessions";
 import { usersRepo } from "../../repos/users";
@@ -185,6 +187,82 @@ export async function toViews(
   });
 }
 
+/** Whether the user's routine has this course room this term: the only people with a notifications switch. */
+const hasCourse = async (db: Db, userId: number, room: Pick<Room, "kind" | "code">, now: number) =>
+  room.kind === "course" &&
+  (await routineRepo(db, userId).roomCodes(currentTerm(now))).has(room.code);
+
+/** The switch state a room page reports: undefined for a program room or someone not in the course. */
+async function notificationsOffOf(
+  db: Db,
+  userId: number,
+  room: Room,
+  now: number,
+): Promise<boolean | undefined> {
+  if (!(await hasCourse(db, userId, room, now))) return undefined;
+  return chatRoomNotificationsRepo(db).isOff(userId, room.key);
+}
+
+export type NotificationsOutcome =
+  | { kind: "rate_limited"; result: RateLimitResult }
+  | { kind: "not_found" }
+  | { kind: "done"; on: boolean };
+
+/**
+ * Turns mention and reply notifications on or off for one course room, as the caller. Idempotent. Only
+ * someone whose routine has the course has a switch; anyone else (a mod browsing the room, a past
+ * taker) gets `not_found`, the same as a room that does not exist.
+ */
+export async function setRoomNotifications(
+  db: Db,
+  user: Pick<SessionUser, "id">,
+  room: Room,
+  on: boolean,
+  now: number = Date.now(),
+): Promise<NotificationsOutcome> {
+  if (!(await hasCourse(db, user.id, room, now))) return { kind: "not_found" };
+  const hit = await rateLimit(
+    db,
+    `chat:notify-switch:${user.id}`,
+    limits.chat.mentions.switchRate.limit,
+    limits.chat.mentions.switchRate.windowMs,
+    now,
+  );
+  if (!hit.allowed) return { kind: "rate_limited", result: hit };
+  await chatRoomNotificationsRepo(db).setOff(user.id, room.key, !on, now);
+  return { kind: "done", on };
+}
+
+/**
+ * Reads the caller's unread mention and reply rows for a course room they are in, so opening the
+ * room (and seeing the message) lets the next mention there notify again. `not_found` for anyone
+ * without the course. Rate limited.
+ */
+export async function readRoomMentions(
+  db: Db,
+  user: Pick<SessionUser, "id">,
+  room: Room,
+  now: number = Date.now(),
+): Promise<
+  | { kind: "rate_limited"; result: RateLimitResult }
+  | { kind: "not_found" }
+  | { kind: "done"; updated: number }
+> {
+  if (!(await hasCourse(db, user.id, room, now))) return { kind: "not_found" };
+  const hit = await rateLimit(
+    db,
+    `chat:mentions-read:${user.id}`,
+    limits.chat.mentions.readRate.limit,
+    limits.chat.mentions.readRate.windowMs,
+    now,
+  );
+  if (!hit.allowed) return { kind: "rate_limited", result: hit };
+  return {
+    kind: "done",
+    updated: await notificationsRepo(db).markChatRoomRead(user.id, room.key, now),
+  };
+}
+
 /** One page of a room, newest first, or null when the cursor is not valid. */
 export async function listRoom(
   db: Db,
@@ -198,12 +276,19 @@ export async function listRoom(
   const repo = chatRepo(db);
   const rows = await repo.recentPage(room.key, params.size + 1, params.cursor, now);
   const page = toPage(rows, params.size);
-  const [items, mute] = await Promise.all([
+  const [items, mute, notificationsOff] = await Promise.all([
     toViews(db, page.items, user.id, room.key, now),
     repo.activeMute(user.id, now),
+    // Only the first page carries the switch: it is what a room reads when it opens or resyncs.
+    params.cursor === null ? notificationsOffOf(db, user.id, room, now) : undefined,
   ]);
   return {
-    room: { kind: room.kind, code: room.code, name: room.name },
+    room: {
+      kind: room.kind,
+      code: room.code,
+      name: room.name,
+      ...(notificationsOff === undefined ? {} : { notificationsOff }),
+    },
     muted: mute ? { until: mute.expiresAt, reason: mute.reason } : null,
     items,
     nextCursor: page.nextCursor,
@@ -734,12 +819,22 @@ export async function chatUnread(
   const term = currentTerm(now);
   const codes = [...(await routineRepo(db, user.id).roomCodes(term))].sort();
   const programKey = user.programCode ? programRoomKey(user.programCode) : null;
-  const latest = await chatRepo(db).latestInRooms(
-    [...(programKey ? [programKey] : []), ...codes.map((c) => courseRoomKey(term, c))],
-    now,
-    user.id,
-  );
+  const [latest, mentionKeys] = await Promise.all([
+    chatRepo(db).latestInRooms(
+      [...(programKey ? [programKey] : []), ...codes.map((c) => courseRoomKey(term, c))],
+      now,
+      user.id,
+    ),
+    notificationsRepo(db).unreadChatRoomKeys(user.id),
+  ]);
+  const roomCodes = new Set(codes);
   return {
+    mentionRooms: mentionKeys.flatMap((k) => {
+      const room = parseRoomKey(k);
+      return room?.kind === "course" && isTermRoom(room, term) && roomCodes.has(room.code)
+        ? [room.code]
+        : [];
+    }),
     chatLatestId: programKey ? (latest.get(programKey)?.id ?? null) : null,
     courseChats: codes.flatMap((code) => {
       const m = latest.get(courseRoomKey(term, code));

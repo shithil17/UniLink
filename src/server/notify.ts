@@ -38,6 +38,7 @@ async function pushToTargets(db: Db, push: PushSender, userIds: number[], type: 
  * The single entry point for in-app notifications (Observer). Writes one row per distinct user,
  * batched, then (optionally) pushes to their devices. A payload must never name another user.
  * An empty list does nothing. The inbox rows are the source of truth: a push error never throws.
+ * A user whose row was skipped (a second unread course chat mention in one room) gets no push.
  */
 export async function notify(
   db: Db,
@@ -50,12 +51,13 @@ export async function notify(
   const targets = [...new Set(userIds)];
   if (targets.length === 0) return;
   const now = opts.now ?? Date.now();
-  await notificationsRepo(db).insertMany(
+  // Only users who got a row are pushed: a row the unread-per-room rule skipped sends nothing either.
+  const inserted = await notificationsRepo(db).insertMany(
     targets.map((userId) => ({ userId, type: valid, payload, createdAt: now })),
   );
-  if (!opts.push) return;
+  if (!opts.push || inserted.length === 0) return;
   try {
-    await pushToTargets(db, opts.push, targets, valid);
+    await pushToTargets(db, opts.push, inserted, valid);
   } catch (err) {
     console.error("push failed", err instanceof Error ? err.name : "unknown");
   }

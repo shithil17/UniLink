@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { parseRoomKey } from "../../shared/chatRooms";
 import {
+  chatMentionPayload,
   removedContentKind,
   type NotificationType,
   type RemovedContentKind,
@@ -49,6 +51,7 @@ export const NOTIFICATION_HUE: Record<NotificationType, Hue> = {
   resource_received: "mint",
   lost_found_possible_match: "butter",
   content_removed: "rose",
+  chat_mentioned: "lilac",
   push_test: "sky",
 };
 
@@ -89,7 +92,8 @@ export type NotificationTarget =
   | { to: "/resources/shares/$shareId"; params: { shareId: string } }
   | { to: "/lostfound/mine" }
   | { to: "/lostfound/$postId"; params: { postId: string } }
-  | { to: "/chat" };
+  | { to: "/chat" }
+  | { to: "/chat/course/$code"; params: { code: string }; search: { message: number } };
 
 const lostFoundPost = (postId: number): NotificationTarget => ({
   to: "/lostfound/$postId",
@@ -119,6 +123,20 @@ export function notificationTarget(
   payload: Record<string, unknown> | undefined,
 ): NotificationTarget | null {
   if (type === "resource_submitted") return { to: "/resources" };
+  // A mention or reply opens its room at that message. A room of a finished term, or one the person
+  // left, shows its normal "not open to you" state there.
+  if (type === "chat_mentioned") {
+    const parsed = chatMentionPayload.safeParse(payload);
+    const room = parsed.success ? parseRoomKey(parsed.data.roomKey) : null;
+    if (parsed.success && room?.kind === "course") {
+      return {
+        to: "/chat/course/$code",
+        params: { code: room.code },
+        search: { message: parsed.data.messageId },
+      };
+    }
+    return null;
+  }
   // Removed content is gone for its author too, so this opens the Materials screen, not the item.
   if (type === "content_removed") {
     const kind = removedContentKind.safeParse(payload?.kind);

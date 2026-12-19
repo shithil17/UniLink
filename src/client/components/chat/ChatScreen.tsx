@@ -1,14 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronLeftIcon, MessagesSquareIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BellIcon,
+  BellOffIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  MessagesSquareIcon,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Composer, type ComposerApi } from "@/components/chat/Composer";
 import { MessageActionsSheet } from "@/components/chat/MessageActions";
 import { RemoveMessageSheet } from "@/components/chat/RemoveMessageSheet";
 import { RoomList, RoomPickerSheet } from "@/components/chat/RoomPicker";
 import { MuteSheet, type MuteTarget } from "@/components/mod/MuteSheet";
 import { ReportSheet } from "@/components/post/ReportSheet";
-import { MessageList } from "@/components/chat/MessageList";
+import { MessageList, type MessageListApi } from "@/components/chat/MessageList";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -30,6 +36,9 @@ import { meQuery } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { excerpt, voiceGoLine } from "@/lib/modConfirm";
 import { useChatRoom } from "@/lib/useChatRoom";
+import { useMessageDeepLink } from "@/lib/useMessageDeepLink";
+import { useRoomMentionsRead } from "@/lib/useRoomMentionsRead";
+import { useRoomNotifications } from "@/lib/useRoomNotifications";
 import { useChatViewport } from "@/lib/useChatViewport";
 import { useConfirm } from "@/lib/useConfirm";
 import { useNow } from "@/lib/useNow";
@@ -70,7 +79,14 @@ function MessagesSkeleton() {
  * it), so only the message list scrolls. The room's messages, socket and sending live in
  * `useChatRoom`; this lays them out.
  */
-export function ChatScreen({ room }: { room: ChatRoomSel }) {
+export function ChatScreen({
+  room,
+  focusMessage,
+}: {
+  room: ChatRoomSel;
+  /** A course room only: the message to open at (`?message=`, from a notification). It is taken off the address once used. */
+  focusMessage?: number;
+}) {
   const me = useQuery(meQuery).data ?? null;
   const username = me?.username ?? null;
   const router = useRouter();
@@ -100,6 +116,7 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
     },
   });
   useChatViewport(composerBox);
+  const listApi = useRef<MessageListApi | null>(null);
 
   const { items, pending } = chat.state;
   const rows = useMemo(
@@ -138,6 +155,40 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
   // Landing in a room puts focus on its name, so a screen reader hears where it is.
   const heading = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  // A linked message: found, scrolled to and marked, or gone. The parameter then leaves the address
+  // (a replace, so history and the voice note blocker, which only look at the path, are untouched).
+  const courseCode = room.kind === "course" ? room.code : null;
+  const reveal = useCallback((id: number) => listApi.current?.reveal(id) ?? false, []);
+  const linkDone = useCallback(() => {
+    if (courseCode === null) return;
+    void navigate({
+      to: "/chat/course/$code",
+      params: { code: courseCode },
+      search: {},
+      replace: true,
+    });
+  }, [navigate, courseCode]);
+  useMessageDeepLink({
+    messageId: courseCode === null ? undefined : focusMessage,
+    ready: chat.status === "ready",
+    items,
+    hasOlder: chat.hasOlder,
+    loadingOlder: chat.loadingOlder,
+    loadOlder: () => void chat.loadOlder(),
+    reveal,
+    done: linkDone,
+  });
+
+  // Opening the room reads its unread mention row, so the next mention there can notify.
+  useRoomMentionsRead({
+    code: courseCode,
+    ready: chat.status === "ready",
+    visible,
+    username,
+    newest,
+  });
+  const notifications = useRoomNotifications(courseCode ?? "", chat.meta?.notificationsOff);
 
   // Another room (staff): replace the entry, so Back does not walk back through rooms.
   // Your own program drops the parameter.
@@ -265,6 +316,18 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
                   : statusText}
             </p>
           </div>
+          {courseCode !== null && notifications.off !== undefined ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Notifications for ${courseCode}`}
+              aria-pressed={!notifications.off}
+              onClick={() => void notifications.toggle()}
+              className="shrink-0 text-ink"
+            >
+              {notifications.off ? <BellOffIcon /> : <BellIcon />}
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -325,6 +388,7 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
       ) : (
         <MessageList
           rows={rows}
+          apiRef={listApi}
           topNote={
             course
               ? "Messages and files here disappear after 7 days. Save what you need."

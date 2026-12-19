@@ -298,6 +298,19 @@ export const limits = {
     resyncMaxPages: CHAT_RESYNC_MAX_PAGES,
     // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
     connect: { limit: 60, windowMs: MINUTE },
+    /** Notifications for mentions and replies in course rooms. */
+    mentions: {
+      // ceiling: at most this many distinct @names of a message are looked up, in text order, so a message full of names costs one small indexed read, not a search of everyone. A name past it is just not notified. Revisit if students mention more than this many people in one line.
+      lookupMax: 10,
+      // ceiling: one message can notify at most this many people (the replied-to author first, then names in text order), after names that are not in the room, the sender and banned accounts are dropped, so a message cannot ring a whole class. There is no @everyone. Revisit if students need to reach more of a group at once.
+      notifyMax: 5,
+      // ceiling: a "Notifications off" row is kept for a year, far past the end of its term (about four months), then purged, so the table holds a person's switches for the rooms of recent terms only. Revisit if terms ever run longer than a year.
+      switchKeepMs: 365 * DAY,
+      // ceiling: a person flips a room's switch a few times at most; this only stops a loop. Revisit if students report hitting it.
+      switchRate: { limit: 30, windowMs: HOUR },
+      // ceiling: opening a room with an unread mention row makes one call to read it; this only stops a loop. Revisit if students report hitting it.
+      readRate: { limit: 60, windowMs: HOUR },
+    },
     /** Files, photos and voice notes in course rooms (private R2 bucket `RESOURCE_FILES`, keys under `chat/`). */
     files: {
       // ceiling: a handful of notes or photos with one message; more is an album, which a link serves better. Defined in shared code for the composer. Revisit if students hit it.

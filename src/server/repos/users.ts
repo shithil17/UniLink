@@ -188,6 +188,29 @@ export function usersRepo(db: Db) {
     async setTargetCgpa(id: number, hundredths: number): Promise<void> {
       await db.update(users).set({ targetCgpa: hundredths }).where(eq(users.id, id));
     },
+    /**
+     * The accounts with these usernames that are not banned, as `{ id, username }`. `usernames` must
+     * be lowercase, as stored: it is an equality match on the unique username index, so it reads
+     * one row per name and never scans. Callers keep the list short.
+     */
+    async activeByUsernames(usernames: string[]): Promise<{ id: number; username: string }[]> {
+      if (usernames.length === 0) return [];
+      return db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .where(and(inArray(users.username, usernames), isNull(users.bannedAt)))
+        .all();
+    },
+    /** Which of these ids are accounts that exist and are not banned. A primary key read; callers keep the list short. */
+    async activeAmong(ids: number[]): Promise<Set<number>> {
+      if (ids.length === 0) return new Set();
+      const rows = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(inArray(users.id, ids), isNull(users.bannedAt)))
+        .all();
+      return new Set(rows.map((r) => r.id));
+    },
     /** Public handles for ids, for labels. Ids that no longer exist are missing from the map. */
     async usernamesByIds(ids: number[]): Promise<Map<number, string>> {
       const found = new Map<number, string>();

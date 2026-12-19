@@ -67,6 +67,10 @@ export const chatReactionCounts = z.array(
   z.object({ reaction: chatReactionKey, count: z.number().int().positive() }),
 );
 
+/** `PUT /rooms/notifications?course=`: the desired state, so a retry or a double tap cannot flip it back. */
+export const chatNotificationsInput = z.object({ on: z.boolean() });
+export const chatNotificationsResult = z.object({ on: z.boolean() });
+
 /** `PUT /messages/:id/reaction`: the reaction the person wants on the message, or null for none. The desired state, so a retry cannot flip it. */
 export const chatReactInput = z.object({ reaction: chatReactionKey.nullable() });
 export type ChatReactInput = z.infer<typeof chatReactInput>;
@@ -185,7 +189,17 @@ export type ChatMuteState = z.infer<typeof chatMuteState>;
 export const chatRoomKind = z.enum(["program", "course"]);
 
 /** The room a page belongs to: `name` is the program's name, or the course code. */
-export const chatRoomRef = z.object({ kind: chatRoomKind, code: z.string(), name: z.string() });
+export const chatRoomRef = z.object({
+  kind: chatRoomKind,
+  code: z.string(),
+  name: z.string(),
+  /**
+   * Course rooms, on the first page, for a person whose routine has the course: whether they turned
+   * mention and reply notifications off here. Absent for a program room, for an older page, and for a
+   * mod or admin who is not in the course (they have nothing to switch).
+   */
+  notificationsOff: z.boolean().optional(),
+});
 export type ChatRoomRef = z.infer<typeof chatRoomRef>;
 
 export const chatPage = z.object({

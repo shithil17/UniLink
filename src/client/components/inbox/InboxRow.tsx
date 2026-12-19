@@ -1,7 +1,9 @@
 import {
+  AtSignIcon,
   BellIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CornerUpLeftIcon,
   EyeOffIcon,
   HandHelpingIcon,
   LinkIcon,
@@ -34,6 +36,7 @@ const ICON: Record<NotificationType, LucideIcon> = {
   resource_received: PackageCheckIcon,
   lost_found_possible_match: SearchIcon,
   content_removed: CircleAlertIcon,
+  chat_mentioned: AtSignIcon,
   push_test: BellIcon,
 };
 
@@ -51,7 +54,8 @@ const rowBase = "flex w-full items-start gap-3 px-4 py-3.5 text-left";
 export function InboxRow({ n, now, onOpen }: { n: Notification; now: number; onOpen: () => void }) {
   const { title, detail } = notificationCopy(n.type, n.payload);
   const unread = n.readAt === null;
-  const Icon = ICON[n.type];
+  const Icon =
+    n.type === "chat_mentioned" && n.payload.reason === "reply" ? CornerUpLeftIcon : ICON[n.type];
   // Category is derived from the event type and its validated target kind, not from user-written text.
   const category = notificationCategory(n.type, n.payload);
 

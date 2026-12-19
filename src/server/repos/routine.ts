@@ -1,4 +1,4 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { courseRoomCode } from "../../shared/chatRooms";
 import type { Term } from "../../shared/terms";
 import type { Db } from "../db/client";
@@ -90,4 +90,36 @@ export function routineRepo(db: Db, ownerId: number) {
       return rows.length;
     },
   };
+}
+
+/**
+ * Which of these users have this course room in their routine for the term: the answer to "may a
+ * mention or reply notification reach them", from the same entries that decide who is in the room
+ * (CSE225 and CSE225L are one room). It names only the users it is given and returns nothing about
+ * a section, faculty or time. Callers keep the list short (`limits.chat.mentions`). One read on the
+ * user and term index.
+ */
+export async function routineMembersAmong(
+  db: Db,
+  term: Term,
+  roomCode: string,
+  userIds: number[],
+): Promise<Set<number>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ userId: routineEntries.userId, courseCode: routineEntries.courseCode })
+    .from(routineEntries)
+    .where(
+      and(
+        inArray(routineEntries.userId, userIds),
+        eq(routineEntries.termYear, term.year),
+        eq(routineEntries.termSeason, term.season),
+        // The theory code or its lab, which is what `courseRoomCode` folds into one room.
+        inArray(routineEntries.courseCode, [roomCode, `${roomCode}L`]),
+      ),
+    )
+    .all();
+  return new Set(
+    rows.filter((r) => courseRoomCode(r.courseCode) === roomCode).map((r) => r.userId),
+  );
 }

@@ -8,6 +8,7 @@ import { limits } from "./limits";
 import { purgeDueWithPhotos } from "./photos/purge";
 import { chatRepo } from "./repos/chat";
 import { chatFilesRepo } from "./repos/chatFiles";
+import { chatRoomNotificationsRepo } from "./repos/chatRoomNotifications";
 import { lostFoundPurgeWindow } from "./repos/lostFound";
 import { resourceFilesRepo } from "./repos/resourceFiles";
 import { resourceRequestsRepo } from "./repos/resources";
@@ -151,6 +152,14 @@ export const purgeChatMutes: CronJob = {
   run: (db, now) => chatRepo(db).purgeExpiredMutes(now),
 };
 
+/** "Notifications off" switches of rooms from long-finished terms (`limits.chat.mentions.switchKeepMs`). */
+export const purgeChatRoomSwitches: CronJob = {
+  name: "chat_room_notifications_off:old",
+  targetType: "chat_room_switch",
+  run: (db, now) =>
+    chatRoomNotificationsRepo(db).purgeBefore(now - limits.chat.mentions.switchKeepMs),
+};
+
 export const cronJobs: readonly CronJob[] = [
   purgeExpiredResourceRequests,
   purgeFulfilledResourceRequests,
@@ -160,6 +169,7 @@ export const cronJobs: readonly CronJob[] = [
   purgeChatFiles,
   purgeChatMessages,
   purgeChatMutes,
+  purgeChatRoomSwitches,
 ];
 
 /**

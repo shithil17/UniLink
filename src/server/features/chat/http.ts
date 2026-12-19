@@ -45,3 +45,15 @@ export const cooldownResponse = (c: Context, retryAfterMs: number) => {
     429,
   );
 };
+
+/**
+ * Runs best-effort work after the response when the Worker allows it (`waitUntil`), so the sender
+ * never waits for it. Without an execution context (tests) it is awaited. The work must not throw.
+ */
+export async function afterResponse(c: Context<AppEnv>, work: Promise<unknown>): Promise<void> {
+  try {
+    c.executionCtx.waitUntil(work);
+  } catch {
+    await work;
+  }
+}

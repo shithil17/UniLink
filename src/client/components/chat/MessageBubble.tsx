@@ -135,7 +135,9 @@ export function MessageBubble({
       data-row-key={row.key}
       data-mine={row.mine ? "" : undefined}
       data-message-id={message?.id}
-      className={`chat-row group flex items-end gap-0.5 ${row.mine ? "flex-row-reverse" : ""} ${row.continues ? "mt-0.5" : "mt-3"}`}
+      // Focusable by script only, so a linked message can be read out where it lands.
+      tabIndex={message ? -1 : undefined}
+      className={`chat-row group outline-none flex items-end gap-0.5 ${row.mine ? "flex-row-reverse" : ""} ${row.continues ? "mt-0.5" : "mt-3"}`}
     >
       <div
         className={`flex max-w-[calc(100%-3rem)] min-w-0 flex-col ${row.mine ? "items-end" : "items-start"}`}

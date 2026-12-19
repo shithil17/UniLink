@@ -1520,7 +1520,7 @@ Each step leaves a working app, so the phase can stop after any of them.
 - [x] **Step 3 — Chat list and rooms:** the new routes, the list and split layout, per-room unread dots, the extended inbox poll, the course room search for mods, and the privacy lines. Text course chat is complete here.
 - [x] **Step 4 — Files and photos:** `chat_files`, upload set-up and `PUT`, attaching on send, the serving route, caps, file cleanup, the composer row, photo bubbles with the full-screen view, file cards, and attachments in the mod queue and reports.
 - [x] **Step 5 — Voice notes:** the recorder with review, format choice, permission handling, the player, and playback for mods.
-- [ ] **Step 6 — Mention and reply notifications:** the `chat_mentioned` type, inbox row and deep link, one unread row per room, and the per-room switch.
+- [x] **Step 6 — Mention and reply notifications:** the `chat_mentioned` type, inbox row and deep link, one unread row per room, and the per-room switch.
 
 ### Checklist — Docs & QA (C, D)
 
@@ -1534,7 +1534,7 @@ Each step leaves a working app, so the phase can stop after any of them.
 - [x] `src/server/features/chat/courseChat.api.test.ts`: two sections and a lab share a room, another program's student taking the course gets in, a non-member and a past-term entry get 404 on every route, removing the last entry ends access and closes the socket but keeps the messages, no section or member data in any response (mods included), 7-day and 24-hour expiry side by side, and a message in one room never shows in another.
 - [x] `src/server/features/chat/chatFiles.api.test.ts` (local R2): wrong type, wrong first bytes, oversize, a sixth file, the per-student and app-wide daily caps, a non-WebP image, someone else's file id, a file set up for another room, an ID in a file name, a retried send posts once, access refused after leaving, hiding or removal but allowed for a mod, a brand-new account can upload, a muted or banned one cannot, and the purge deletes objects before rows and keeps reported ones.
 - [x] Same file, voice: a note over 2 minutes or 2 MB, one combined with text or files, and a wrong audio type are refused.
-- [ ] `src/server/features/chat/chatMentions.api.test.ts`: a member is notified, a non-member, the sender and a banned user are not, a mention and a reply in one message notify once, an unread row stops another, the switch stops both, a held message sends nothing, and the payload holds no name or text.
+- [x] `src/server/features/chat/chatMentions.api.test.ts`: a member is notified, a non-member, the sender and a banned user are not, a mention and a reply in one message notify once, an unread row stops another, the switch stops both, a held message sends nothing, and the payload holds no name or text.
 - [x] Component tests: recorder states with a fake `MediaRecorder` (denied, unsupported, time limit, review, discard), and the composer's progress, retry and remove.
 - [ ] Run: `vp test chat courseChat resourceUrl routine`
 

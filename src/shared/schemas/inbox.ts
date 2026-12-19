@@ -20,11 +20,23 @@ export const notificationType = z.enum([
   "lost_found_possible_match",
   // A moderator removed something the user posted. The payload is `{ kind, reason }` only.
   "content_removed",
+  // Someone mentioned the user, or replied to them, in a course chat room. The payload is
+  // `{ roomKey, messageId, reason }` only (`chatMentionPayload`): never a name or the message text.
+  "chat_mentioned",
   // An admin checking that web push reaches their own devices.
   "push_test",
 ]);
 
 export type NotificationType = z.infer<typeof notificationType>;
+
+/** What a `chat_mentioned` row holds, exactly. */
+export const chatMentionReason = z.enum(["mention", "reply"]);
+export const chatMentionPayload = z.object({
+  roomKey: z.string(),
+  messageId: z.number().int().positive(),
+  reason: chatMentionReason,
+});
+export type ChatMentionPayload = z.infer<typeof chatMentionPayload>;
 
 /**
  * The content a moderator can remove, by the audit target type `softDelete()` writes. A test keeps
@@ -58,6 +70,8 @@ export const unreadChatFields = z.object({
   chatLatestId: z.number().int().positive().nullable(),
   /** The same for each of the user's current-term course rooms; rooms with no such message are left out. */
   courseChats: z.array(z.object({ code: z.string(), latestId: z.number().int().positive() })),
+  /** Current-term course rooms where the user has an unread mention or reply row, so opening one can read it. Absent from an older answer. */
+  mentionRooms: z.array(z.string()).optional(),
 });
 
 export const unreadCount = unreadChatFields.extend({

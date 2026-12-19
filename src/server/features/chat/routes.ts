@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  chatNotificationsInput,
   chatReactInput,
   chatRoomQuery,
   chatSendInput,
   type chatGone,
+  type chatNotificationsResult,
   type chatRefused,
   type chatReactResult,
   type chatRoomList,
@@ -12,6 +14,7 @@ import {
   type chatSendResult,
 } from "../../../shared/schemas/chat";
 import { pageQuery } from "../../../shared/schemas/common";
+import { pushSenderFromEnv } from "../../adapters/push";
 import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { CHAT_USER_HEADER } from "../../chat/ChatRoom";
 import { getDb } from "../../db/client";
@@ -23,7 +26,8 @@ import { validateJson, validateQuery } from "../../validate";
 import { authorDeleteHandlers } from "../postKit/routes";
 import { softDeleteTargets } from "../../softDelete";
 import { chatFileRoutes } from "./files";
-import { cooldownResponse, mutedResponse, roomNotFound, roomOf, user } from "./http";
+import { afterResponse, cooldownResponse, mutedResponse, roomNotFound, roomOf, user } from "./http";
+import { notifyChatMentions } from "./mentions";
 import {
   announceChatMessage,
   announceNewMessage,
@@ -33,8 +37,10 @@ import {
   listOwnRooms,
   listRoom,
   reactToMessage,
+  readRoomMentions,
   recheckSocketSession,
   sendMessage,
+  setRoomNotifications,
 } from "./service";
 
 /**
@@ -123,6 +129,36 @@ export const chatRoutes = new Hono<AppEnv>()
     c.json((await browseRooms(getDb(c.env.DB))) satisfies z.infer<typeof chatRoomsBrowse>),
   )
 
+  // Mention and reply notifications for one course room: the person's own switch, as a desired state.
+  .put(
+    "/rooms/notifications",
+    validateQuery(chatRoomQuery),
+    validateJson(chatNotificationsInput),
+    async (c) => {
+      const room = await roomOf(c, c.req.valid("query"));
+      if (room instanceof Response) return room;
+      const result = await setRoomNotifications(
+        getDb(c.env.DB),
+        user(c),
+        room,
+        c.req.valid("json").on,
+      );
+      if (result.kind === "rate_limited") return rateLimitedResponse(c, result.result);
+      if (result.kind === "not_found") return roomNotFound(c);
+      return c.json({ on: result.on } satisfies z.infer<typeof chatNotificationsResult>);
+    },
+  )
+
+  // Opening a course room reads the person's unread mention and reply row for it.
+  .post("/rooms/read", validateQuery(chatRoomQuery), async (c) => {
+    const room = await roomOf(c, c.req.valid("query"));
+    if (room instanceof Response) return room;
+    const result = await readRoomMentions(getDb(c.env.DB), user(c), room);
+    if (result.kind === "rate_limited") return rateLimitedResponse(c, result.result);
+    if (result.kind === "not_found") return roomNotFound(c);
+    return c.json({ updated: result.updated });
+  })
+
   // The latest page, newest first; older ones by cursor.
   .get("/messages", validateQuery(pageQuery.extend(chatRoomQuery.shape)), async (c) => {
     const { cursor, limit, program, course } = c.req.valid("query");
@@ -177,6 +213,15 @@ export const chatRoutes = new Hono<AppEnv>()
         // Only a new message is announced: a retry of a saved client id was announced the first time.
         if (result.created) {
           await announceNewMessage(chatBroadcasterFromEnv(c.env), room.key, result.message);
+          // Mentions and replies in a course room notify, after the response and never failing it.
+          await afterResponse(
+            c,
+            notifyChatMentions(getDb(c.env.DB), pushSenderFromEnv(c.env), room, user(c).id, {
+              id: result.message.id,
+              body: result.message.body,
+              replyToId: result.message.replyTo?.id ?? null,
+            }),
+          );
         }
         return c.json(
           { status: "published", message: result.message } satisfies z.infer<typeof chatSendResult>,

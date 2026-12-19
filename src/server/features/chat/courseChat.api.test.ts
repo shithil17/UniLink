@@ -203,7 +203,12 @@ describe("who is in a course room", () => {
     for (const p of [ann, bob, carol]) {
       const { page } = await list(p, "CSE225L");
       expect(bodies(page!.items)).toEqual(["hello class"]);
-      expect(page!.room).toEqual({ kind: "course", code: "CSE225", name: "CSE225" });
+      expect(page!.room).toEqual({
+        kind: "course",
+        code: "CSE225",
+        name: "CSE225",
+        notificationsOff: false,
+      });
     }
   });
 

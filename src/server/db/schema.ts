@@ -368,6 +368,12 @@ export const notifications = sqliteTable(
     index("notifications_user_read_idx").on(t.userId, t.readAt),
     // The newest-first feed pages by id within one user.
     index("notifications_user_id_idx").on(t.userId, t.id),
+    // One unread course chat mention or reply per person per room, so a busy thread cannot flood
+    // an inbox or a phone. A second insert is skipped (`insertMany` ignores a conflict), and reading
+    // the row lets the next one through.
+    uniqueIndex("notifications_chat_unread_uq")
+      .on(t.userId, sql`json_extract(${t.payload}, '$.roomKey')`)
+      .where(sql`${t.type} = 'chat_mentioned' and ${t.readAt} is null`),
   ],
 );
 
@@ -607,6 +613,24 @@ export const chatMessages = sqliteTable(
     index("chat_messages_room_key_idx").on(t.roomKey, t.id),
     // The nightly purge.
     index("chat_messages_expires_idx").on(t.expiresAt),
+  ],
+);
+
+// A person's "Notifications off" for a course room. Only the off rows are stored, so a room with no
+// row is on. Past terms' rooms are purged by age.
+export const chatRoomNotificationsOff = sqliteTable(
+  "chat_room_notifications_off",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roomKey: text("room_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.roomKey] }),
+    // The nightly purge.
+    index("chat_room_notifications_off_created_idx").on(t.createdAt),
   ],
 );
 

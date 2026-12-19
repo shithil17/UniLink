@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type RefObject,
 } from "react";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,12 @@ const HIGHLIGHT_MS = 1600;
 // ceiling: the log announces new messages only once it has been quiet this long after the first
 // load or an older page, so history is never read out. Revisit if screen reader users miss the first message.
 const QUIET_MS = 600;
+
+/** What the screen can ask of the list. */
+export type MessageListApi = {
+  /** Scrolls a loaded message into view, marks it for a moment and gives it focus. False when it is not on screen. */
+  reveal: (id: number) => boolean;
+};
 
 /**
  * The scrolling list of rows (the only thing on the chat screen that scrolls). It opens at the
@@ -41,8 +48,10 @@ export function MessageList({
   onLoadOlder,
   topNote,
   bubble,
+  apiRef,
 }: {
   rows: ChatRow[];
+  apiRef?: RefObject<MessageListApi | null>;
   /** Said once, above the oldest message, when there is nothing older to load. */
   topNote?: string;
   hasOlder: boolean;
@@ -155,6 +164,26 @@ export function MessageList({
     target.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
     setHighlight(id);
   }, []);
+
+  // A linked message (a notification's deep link): the same scroll and mark as jumping to a quoted
+  // original, but the list stops following the bottom first, so the pinned logic cannot pull it back.
+  // Focus goes to the message so a screen reader reads it; nothing moves for that.
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      reveal: (id) => {
+        const target = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+        if (!target) return false;
+        pinned.current = false;
+        jump(id);
+        target.focus({ preventScroll: true });
+        return true;
+      },
+    };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef, jump]);
 
   const showNew = !atBottom && latestOther !== null && latestOther !== seenKey;
 
