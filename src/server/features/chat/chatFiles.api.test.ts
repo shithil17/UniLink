@@ -587,6 +587,50 @@ describe("sending with files", () => {
     expect(((await res.json()) as { error: string }).error).toBe("message_refused");
   });
 
+  it("keeps the files free when the rules refuse the message, so the fix reuses them", async () => {
+    const file = await stored(ann, "CSE225");
+    const clientId = crypto.randomUUID();
+    const refused = await call("POST", `/api/chat/messages${course("CSE225")}`, ann.token, {
+      body: "see http://example.com",
+      clientId,
+      fileIds: [file],
+    });
+    expect(refused.status).toBe(422);
+    expect(
+      (await env.DB.prepare("SELECT message_id FROM chat_files WHERE id = ?")
+        .bind(file)
+        .first<{ message_id: number | null }>())!.message_id,
+    ).toBeNull();
+    // The same client id says the same thing again, and the files stay free.
+    const again = await call("POST", `/api/chat/messages${course("CSE225")}`, ann.token, {
+      body: "see http://example.com",
+      clientId,
+      fileIds: [file],
+    });
+    expect(again.status).toBe(422);
+    expect(((await again.json()) as { message: string }).message).not.toBe("");
+    // The fixed text goes with a new client id and the very same file.
+    const fixed = await sendJson(await send(ann, "CSE225", "see the notes", [file]));
+    expect(fixed.message.attachments.map((a) => a.id)).toEqual([file]);
+  });
+
+  it("repeats a refusal caused by a file name without the file", async () => {
+    const file = await stored(ann, "CSE225");
+    await env.DB.prepare("UPDATE chat_files SET name = 'see http://example.com.pdf' WHERE id = ?")
+      .bind(file)
+      .run();
+    const clientId = crypto.randomUUID();
+    const body = { body: "", clientId, fileIds: [file] };
+    const first = await call("POST", `/api/chat/messages${course("CSE225")}`, ann.token, body);
+    const again = await call("POST", `/api/chat/messages${course("CSE225")}`, ann.token, body);
+    expect([first.status, again.status]).toEqual([422, 422]);
+    const b = (await again.json()) as { error: string; message: string };
+    // The name is not kept with the refused message, so the wording falls back to the category's.
+    expect(b.error).toBe("message_refused");
+    expect(b.message).toContain("message");
+    expect(await first.json()).toMatchObject({ error: "message_refused" });
+  });
+
   it("names a message with no text by its files, in a quote, the room list and the report label", async () => {
     const photo = await stored(ann, "CSE225", { kind: "image", bytes: webp(8, 8) });
     const voice = await stored(ann, "CSE225", { kind: "voice", bytes: M4A });

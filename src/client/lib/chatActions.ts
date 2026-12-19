@@ -57,8 +57,16 @@ export function buildMessageActions(
 ): MessageAction[] {
   const actions: MessageAction[] = [
     { id: "reply", label: "Reply", icon: CornerUpLeftIcon, run: () => options.onReply(message) },
-    { id: "copy", label: "Copy text", icon: CopyIcon, run: () => options.onCopy(message) },
   ];
+  // A message with only files has no text to copy.
+  if (message.body.trim() !== "") {
+    actions.push({
+      id: "copy",
+      label: "Copy text",
+      icon: CopyIcon,
+      run: () => options.onCopy(message),
+    });
+  }
   if (options.mine) {
     actions.push({
       id: "delete",

@@ -96,3 +96,23 @@ describe("message actions by role", () => {
     expect(muteRow("admin", "admin")?.disabled).toBe(true);
   });
 });
+
+describe("a message with no text", () => {
+  it("has no Copy action, and keeps the rest", () => {
+    const actions = buildMessageActions(
+      { ...message, body: "" },
+      {
+        mine: true,
+        viewerRole: "student",
+        onReply: vi.fn(),
+        onCopy: vi.fn(),
+        onDelete: vi.fn(),
+        onReport: vi.fn(),
+        onRemove: vi.fn(),
+        onMute: vi.fn(),
+        onUnmute: vi.fn(),
+      },
+    );
+    expect(actions.map((a) => a.id)).toEqual(["reply", "delete"]);
+  });
+});

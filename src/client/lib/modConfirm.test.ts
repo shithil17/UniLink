@@ -233,6 +233,15 @@ describe("removeChatMessageConfirm", () => {
     expect(c.effects.join(" ")).toMatch(/sees your reason/);
     expect(c.effects.join(" ")).not.toMatch(/stays in the audit log/);
   });
+
+  it("names a message with no text by its attachment, and says they go too", () => {
+    const c = removeChatMessageConfirm(
+      { username: "sam_1", body: "", attachments: [{ kind: "image", name: "a.webp" }] },
+      "spam",
+    );
+    expect(c.facts).toContainEqual({ label: "Message", value: "Photo" });
+    expect(c.effects.join(" ")).toMatch(/photos and files/);
+  });
 });
 
 describe("removeReportedConfirm", () => {

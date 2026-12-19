@@ -171,6 +171,7 @@ describe("buildRows", () => {
           body: "x",
           replyToId: null,
           replyTo: null,
+          attachments: [],
           createdAt: NOW,
           status: "sending",
         },

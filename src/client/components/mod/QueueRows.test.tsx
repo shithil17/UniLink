@@ -282,3 +282,71 @@ describe("ReportRow", () => {
     });
   });
 });
+
+describe("attachments of a chat message", () => {
+  const photo = {
+    id: 21,
+    kind: "image" as const,
+    name: "p.webp",
+    size: 900,
+    contentType: "image/webp",
+    width: 800,
+    height: 600,
+    durationMs: null,
+  };
+  const file = {
+    id: 22,
+    kind: "file" as const,
+    name: "answers.pdf",
+    size: 4096,
+    contentType: "application/pdf",
+    width: null,
+    height: null,
+    durationMs: null,
+  };
+  const voice = { ...file, id: 23, kind: "voice" as const, name: "Voice note.m4a" };
+
+  it("shows a held message's photo, file and voice note, with no empty text block", () => {
+    const held: ModQueuePost = {
+      ...post,
+      targetType: "chat_message",
+      text: [],
+      attachments: [photo, file, voice],
+    };
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostRow post={held} onReject={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("img", { name: "Photo from rafi_2" })).toBeTruthy();
+    expect(screen.getByText("answers.pdf")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Download Voice note.m4a" })).toBeTruthy();
+    expect(container.querySelector(".whitespace-pre-wrap")).toBeNull();
+  });
+
+  it("shows a reported message's attachments under the reason", async () => {
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <ReportRow
+            report={{
+              ...report,
+              targetType: "chat_message",
+              targetLabel: "Photo",
+              attachments: [photo],
+            }}
+            now={1000}
+          />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(report.reason);
+    expect(screen.getByRole("img", { name: "Photo from sam_1" })).toBeTruthy();
+  });
+});

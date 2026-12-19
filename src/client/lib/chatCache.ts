@@ -1,5 +1,6 @@
 import {
   CHAT_REACTION_KEYS,
+  type ChatAttachment,
   type ChatEvent,
   type ChatMessage,
   type ChatReactionKey,
@@ -19,6 +20,8 @@ export type PendingMessage = {
   replyToId: number | null;
   /** The quote shown while it waits, copied from the loaded original. */
   replyTo: ChatMessage["replyTo"];
+  /** The uploaded files it carries. A retry sends their ids again, so it never needs the files twice. */
+  attachments: ChatAttachment[];
   createdAt: number;
   status: "sending" | "failed";
 };

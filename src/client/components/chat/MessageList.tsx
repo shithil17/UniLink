@@ -39,9 +39,12 @@ export function MessageList({
   hasOlder,
   loadingOlder,
   onLoadOlder,
+  topNote,
   bubble,
 }: {
   rows: ChatRow[];
+  /** Said once, above the oldest message, when there is nothing older to load. */
+  topNote?: string;
   hasOlder: boolean;
   loadingOlder: boolean;
   onLoadOlder: () => void;
@@ -169,6 +172,9 @@ export function MessageList({
         className={`h-full overflow-y-auto overscroll-contain [overflow-anchor:none] ${focusRing} focus-visible:-outline-offset-3`}
       >
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end px-4 pt-3 pb-3">
+          {topNote && !hasOlder ? (
+            <p className="mt-1 mb-2 text-center text-[13px] leading-[1.3] text-faint">{topNote}</p>
+          ) : null}
           {rows.map((row) =>
             row.kind === "day" ? (
               <div

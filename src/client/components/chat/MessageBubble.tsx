@@ -1,4 +1,5 @@
 import { AtSignIcon, EllipsisIcon, TriangleAlertIcon } from "lucide-react";
+import { MessageAttachments } from "@/components/chat/Attachments";
 import { Button } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
 import { pressIcon } from "@/components/ui/press";
@@ -123,6 +124,7 @@ export function MessageBubble({
   const pending = row.kind === "pending" ? row.pending : null;
   const message = row.kind === "message" ? row.message : null;
   const body = message?.body ?? pending?.body ?? "";
+  const attachments = message?.attachments ?? pending?.attachments ?? [];
   const replyTo = message?.replyTo ?? pending?.replyTo ?? null;
   const name = message?.username ?? me ?? "";
   const mentioned = !row.mine && mentionsUser(body, me);
@@ -155,7 +157,16 @@ export function MessageBubble({
           {replyTo ? (
             <Quote replyTo={replyTo} canJump={canJump(replyTo.id)} onJump={onJump} />
           ) : null}
-          <Body body={body} me={me} />
+          {attachments.length > 0 ? (
+            <div className={body === "" ? undefined : "mb-1.5"}>
+              <MessageAttachments
+                attachments={attachments}
+                author={name}
+                canDownload={message !== null}
+              />
+            </div>
+          ) : null}
+          {body === "" ? null : <Body body={body} me={me} />}
           {message && message.reactions.length > 0 ? (
             <ul aria-label="Reactions" className="mt-1.5 flex flex-wrap gap-1">
               {message.reactions.map((r) => {

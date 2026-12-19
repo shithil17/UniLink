@@ -8,13 +8,14 @@ import {
   chatSendResult,
   CHAT_PAGE_MAX_SIZE,
   CHAT_RESYNC_MAX_PAGES,
-  cutQuote,
+  messagePreview,
+  type ChatAttachment,
   type ChatEvent,
   type ChatMuteState,
   type ChatRoomRef,
   type ChatReactionKey,
 } from "../../shared/schemas/chat";
-import { ApiError, apiDelete, apiGet, apiPost, apiPut, queryString } from "./api";
+import { ApiError, apiDelete, apiGet, apiPost, apiPut, errorMessage, queryString } from "./api";
 import {
   chatReducer,
   createFetchOrder,
@@ -23,6 +24,7 @@ import {
   walkResync,
   type ChatState,
 } from "./chatCache";
+import { releasePreviews } from "./chatFiles";
 import { createReactions } from "./chatReact";
 import { roomId, type ChatRoomSel } from "./chatRoute";
 import { classifySendFailure, newClientId } from "./chatSend";
@@ -61,8 +63,8 @@ export function useChatRoom({
 }: {
   /** The room to open. A program room's `program` is a mod or admin's chosen room; a student's always comes from the server. */
   room: ChatRoomSel;
-  /** Gives a refused message's text back to the composer. */
-  restore: (body: string, replyToId: number | null) => void;
+  /** Gives a refused message back to the composer: its text, its reply, and the uploads it carried (they are still stored). */
+  restore: (body: string, replyToId: number | null, attachments: ChatAttachment[]) => void;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -74,6 +76,9 @@ export function useChatRoom({
     stateRef.current = state;
     restoreRef.current = restore;
   });
+
+  // The local copies of photos sent from this room are freed when it closes.
+  useEffect(() => releasePreviews, []);
 
   const [status, setStatus] = useState<ChatRoomStatus>("loading");
   const [meta, setMeta] = useState<Meta>(null);
@@ -281,12 +286,22 @@ export function useChatRoom({
   }, [listPath, handleFetchError]);
 
   const post = useCallback(
-    async (clientId: string, body: string, replyToId: number | null) => {
+    async (
+      clientId: string,
+      body: string,
+      replyToId: number | null,
+      attachments: ChatAttachment[],
+    ) => {
       try {
         const result = await apiPost(
           `/api/chat/messages${queryString(roomParams(roomRef.current))}`,
           chatSendResult,
-          { body, clientId, ...(replyToId ? { replyToId } : {}) },
+          {
+            body,
+            clientId,
+            ...(replyToId ? { replyToId } : {}),
+            ...(attachments.length > 0 ? { fileIds: attachments.map((a) => a.id) } : {}),
+          },
         );
         if (result.status === "published") {
           dispatch({ type: "sent", message: result.message });
@@ -311,6 +326,12 @@ export function useChatRoom({
           return;
         }
         dispatch({ type: "pendingRemove", clientId });
+        if (err instanceof ApiError && err.code === "files_unavailable") {
+          // A file is missing, used or expired: the text comes back, the files do not.
+          toast.error(errorMessage(err));
+          restoreRef.current(body, replyToId, []);
+          return;
+        }
         if (failure.kind === "session") {
           void lostSession();
           return;
@@ -322,15 +343,16 @@ export function useChatRoom({
         }
         if (failure.kind === "muted") setMute(failure.mute);
         toast.error(failure.message);
-        // The text goes back to the composer to be fixed; the fixed message gets a new client id.
-        restoreRef.current(body, replyToId);
+        // The message goes back to the composer to be fixed (the uploads were not used up); the fixed
+        // message gets a new client id.
+        restoreRef.current(body, replyToId, attachments);
       }
     },
     [lostSession],
   );
 
   const send = useCallback(
-    (body: string, replyToId: number | null) => {
+    (body: string, replyToId: number | null, attachments: ChatAttachment[] = []) => {
       const clientId = newClientId();
       const original = replyToId
         ? stateRef.current.items.find((m) => m.id === replyToId)
@@ -347,18 +369,19 @@ export function useChatRoom({
                 message: original
                   ? {
                       username: original.username,
-                      body: cutQuote(original.body),
+                      body: messagePreview(original.body, original.attachments),
                       createdAt: original.createdAt,
                       expiresAt: original.expiresAt,
                     }
                   : null,
               }
             : null,
+          attachments,
           createdAt: Date.now(),
           status: "sending",
         },
       });
-      return post(clientId, body, replyToId);
+      return post(clientId, body, replyToId, attachments);
     },
     [post],
   );
@@ -369,7 +392,7 @@ export function useChatRoom({
       const pending = stateRef.current.pending.find((p) => p.clientId === clientId);
       if (!pending || pending.status === "sending") return;
       dispatch({ type: "pendingStatus", clientId, status: "sending" });
-      return post(clientId, pending.body, pending.replyToId);
+      return post(clientId, pending.body, pending.replyToId, pending.attachments);
     },
     [post],
   );

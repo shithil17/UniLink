@@ -33,7 +33,7 @@ import { useChatRoom } from "@/lib/useChatRoom";
 import { useChatViewport } from "@/lib/useChatViewport";
 import { useConfirm } from "@/lib/useConfirm";
 import { useNow } from "@/lib/useNow";
-import type { ChatMessage } from "../../../shared/schemas/chat";
+import { messagePreview, type ChatMessage } from "../../../shared/schemas/chat";
 
 /** The loading state in the shape of the messages: names, bubbles of different widths, both sides. */
 function MessagesSkeleton() {
@@ -94,9 +94,9 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
 
   const chat = useChatRoom({
     room,
-    restore: (body, replyToId) => {
-      // A refused message goes back into an empty field, with its reply, so it can be fixed.
-      if (composerApi.current?.restore(body) && replyToId) setReplyId(replyToId);
+    restore: (body, replyToId, attachments) => {
+      // A refused message goes back into an empty field, with its reply and its uploads, so it can be fixed.
+      if (composerApi.current?.restore(body, attachments) && replyToId) setReplyId(replyToId);
     },
   });
   useChatViewport(composerBox);
@@ -188,8 +188,13 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
             confirmLabel: "Delete",
             destructive: true,
             lead: "This removes your message for everyone in the chat.",
-            facts: [{ label: "Message", value: excerpt(m.body) }],
-            effects: ["Replies to it will show “Message unavailable”."],
+            facts: [{ label: "Message", value: excerpt(messagePreview(m.body, m.attachments)) }],
+            effects: [
+              "Replies to it will show “Message unavailable”.",
+              ...(m.attachments.length > 0
+                ? [`Its ${m.attachments.length === 1 ? "file goes" : "files go"} too.`]
+                : []),
+            ],
             run: () => chat.remove(m.id),
           }),
       })
@@ -199,7 +204,7 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
   const statusText = chat.reconnecting
     ? "Reconnecting…"
     : course
-      ? "Messages disappear after 7 days"
+      ? "Messages and files disappear after 7 days"
       : "Messages disappear after 24 hours";
   const empty = chat.status === "ready" && rows.length === 0;
 
@@ -309,7 +314,7 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
             title="Nobody has written yet"
             description={
               course
-                ? "Be the first. Say hi to your class."
+                ? "Be the first. Say hi to your class. Messages and files disappear after 7 days, so save what you need."
                 : "Be the first. Say hi to your program."
             }
           />
@@ -317,6 +322,11 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
       ) : (
         <MessageList
           rows={rows}
+          topNote={
+            course
+              ? "Messages and files here disappear after 7 days. Save what you need."
+              : undefined
+          }
           hasOlder={chat.hasOlder}
           loadingOlder={chat.loadingOlder}
           onLoadOlder={() => void chat.loadOlder()}
@@ -341,7 +351,8 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
           muted={chat.mute}
           replyTo={replyTo}
           onCancelReply={() => setReplyId(null)}
-          onSend={(body, replyToId) => void chat.send(body, replyToId)}
+          attachTo={room.kind === "course" ? room.code : null}
+          onSend={(body, replyToId, attachments) => void chat.send(body, replyToId, attachments)}
           apiRef={composerApi}
           composerRef={composerBox}
         />

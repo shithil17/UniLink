@@ -5,7 +5,7 @@ import type { z } from "zod";
 import {
   chatRoomList,
   chatRoomListItem,
-  cutQuote,
+  messagePreview,
   type ChatMessage,
 } from "../../shared/schemas/chat";
 import { apiGet } from "./api";
@@ -63,7 +63,7 @@ export function patchLatest(
     latest: {
       id: message.id,
       username: message.username,
-      preview: cutQuote(message.body),
+      preview: messagePreview(message.body, message.attachments),
       createdAt: message.createdAt,
       expiresAt: message.expiresAt,
     },

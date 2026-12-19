@@ -388,6 +388,7 @@ const pending = (n: number, over: Partial<PendingMessage> = {}): PendingMessage 
   body: "hello",
   replyToId: null,
   replyTo: null,
+  attachments: [],
   createdAt: NOW,
   status: "sending",
   ...over,

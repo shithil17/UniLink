@@ -386,7 +386,7 @@ describe("ChatScreen course rooms", () => {
     items = [msg(1, "alice", "hi class")];
     await renderChat(ME, { kind: "course", code: "CSE225" });
     await screen.findByText("hi class");
-    expect(screen.getByText("Messages disappear after 7 days")).toBeTruthy();
+    expect(screen.getByText("Messages and files disappear after 7 days")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "CSE225" })).toBeTruthy();
     const urls = vi.mocked(fetch).mock.calls.map((c) => c[0] as string);
     expect(urls.some((u) => u.startsWith("/api/chat/messages?course=CSE225"))).toBe(true);

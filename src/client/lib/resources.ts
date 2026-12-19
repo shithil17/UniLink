@@ -238,19 +238,26 @@ export function startUpload(file: File, target: UploadTarget): Promise<UploadInt
 }
 
 /**
- * Sends the bytes for an upload, reporting progress (0 to 1). Uses XMLHttpRequest because fetch
- * cannot report upload progress; it goes to the same origin, so the session cookie goes with it like
- * any API call. Resolves once the server has stored and checked the file.
+ * `PUT`s bytes and validates the JSON answer with `schema`, reporting progress (0 to 1). Uses
+ * XMLHttpRequest because fetch cannot report upload progress; it goes to the same origin, so the
+ * session cookie goes with it like any API call. Aborting the signal rejects with an `AbortError`.
+ * Shared by Materials and chat uploads.
  */
-export function sendUpload(
-  intent: UploadIntent,
-  file: File,
+export function putWithProgress<T extends z.ZodType>(
+  url: string,
+  body: Blob,
+  schema: T,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
-): Promise<{ id: number }> {
+): Promise<z.infer<T>> {
   return new Promise((resolve, reject) => {
+    const cancelled = () => new DOMException("Upload cancelled", "AbortError");
+    if (signal?.aborted) {
+      reject(cancelled());
+      return;
+    }
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", intent.uploadUrl);
+    xhr.open("PUT", url);
     xhr.setRequestHeader("accept", "application/json");
     xhr.setRequestHeader("content-type", "application/octet-stream");
     xhr.upload.onprogress = (e) => {
@@ -264,18 +271,30 @@ export function sendUpload(
         json = null;
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        const parsed = uploadedFile.safeParse(json);
-        if (parsed.success) resolve({ id: parsed.data.id });
+        const parsed = schema.safeParse(json);
+        if (parsed.success) resolve(parsed.data);
         else reject(new ApiError(xhr.status, json));
       } else {
         reject(new ApiError(xhr.status, json));
       }
     };
     xhr.onerror = () => reject(new OfflineError());
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onabort = () => reject(cancelled());
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(file);
+    xhr.send(body);
   });
+}
+
+/** Sends the bytes for a Materials upload. Resolves once the server has stored and checked the file. */
+export function sendUpload(
+  intent: UploadIntent,
+  file: File,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<{ id: number }> {
+  return putWithProgress(intent.uploadUrl, file, uploadedFile, onProgress, signal).then((r) => ({
+    id: r.id,
+  }));
 }
 
 // ---- Queries -------------------------------------------------------------------------------------

@@ -225,9 +225,16 @@ export type SendOutcome =
   | { kind: "refused"; message: string };
 
 /** The refusal text for a body and its file names, built from the rules' verdict. Pure: no counting, no audit row. */
-async function refusalMessage(texts: string[], env: ScreenEnv) {
+async function refusalMessage(
+  texts: string[],
+  env: ScreenEnv,
+  stored: ChatRow["moderationCategory"],
+) {
   const outcome = await screen({ texts }, { forceReview: forceReviewFromEnv(env) });
-  return chatRefusalMessage(outcome.category, outcome.flags.find((f) => f.rule === "url")?.link);
+  // A refused message keeps none of its files, so a file name that caused the refusal is no longer
+  // here to screen again: the category saved with the message still says why.
+  const category = outcome.verdict === "reject" ? outcome.category : (stored ?? outcome.category);
+  return chatRefusalMessage(category, outcome.flags.find((f) => f.rule === "url")?.link);
 }
 
 /** What a stored message means for its sender, for a retry that finds it already saved. */
@@ -255,6 +262,7 @@ async function outcomeOfRow(
     message: await refusalMessage(
       [row.body, ...names.map((a) => a.name)].filter((t) => t !== ""),
       env,
+      row.moderationCategory,
     ),
   };
 }
@@ -347,8 +355,10 @@ export async function sendMessage(
     replyToId: input.replyToId ?? null,
     clientId: input.clientId,
   };
+  // A refused message keeps no files: they stay free, so fixing the text means sending again, not
+  // uploading again. Held and published messages take theirs.
   const saved =
-    files.length === 0
+    files.length === 0 || outcome.verdict === "reject"
       ? await repo.insert(values, moderationValues(outcome), now)
       : await chatFilesRepo(db).insertWithFiles(
           values,

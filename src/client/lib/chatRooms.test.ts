@@ -87,7 +87,8 @@ describe("patchLatest", () => {
     body: "new  text",
     createdAt: NOW,
     expiresAt: NOW + 1,
-  } as ChatMessage;
+    attachments: [],
+  } as unknown as ChatMessage;
 
   it("moves the preview to the new message and the course room to the top of the courses", () => {
     const data = {
@@ -100,6 +101,20 @@ describe("patchLatest", () => {
     const next = patchLatest(data, { kind: "course", code: "CSE225" }, message)!;
     expect(next.rooms.map((r) => r.code)).toEqual(["42", "CSE225", "MAT120"]);
     expect(next.rooms[1].latest).toMatchObject({ id: 50, username: "bob", preview: "new text" });
+  });
+
+  it("previews a message with no text by its attachment", () => {
+    const data = { rooms: [room("course", "CSE225", last(10, "y", "old"))] };
+    const photo = {
+      ...message,
+      body: "",
+      attachments: [{ kind: "image", name: "a.webp" }],
+    } as unknown as ChatMessage;
+    expect(
+      patchLatest(data, { kind: "course", code: "CSE225" }, photo)!.rooms[0].latest,
+    ).toMatchObject({
+      preview: "Photo",
+    });
   });
 
   it("changes nothing for a room not in the list or a message that is not newer", () => {
