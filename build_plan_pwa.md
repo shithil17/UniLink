@@ -1515,7 +1515,7 @@ Steps 1 to 4 are the demo. Steps 5 and 6 are wanted for it, and are the first to
 
 Each step leaves a working app, so the phase can stop after any of them.
 
-- [ ] **Step 1 — Links:** the link finder moved to shared code, bare addresses clickable in both chats.
+- [x] **Step 1 — Links:** the link finder moved to shared code, bare addresses clickable in both chats.
 - [ ] **Step 2 — Rooms and API:** the migration and backfill, `courseRoomCode()`, membership from the routine in the repo layer, room keys through the list, send, react, delete, report and socket routes, `ChatBroadcaster` keyed by room, sockets closed when a routine change removes a course, per-room expiry in the purge, and the room list endpoint. Contracts in `docs/api-contracts.md`.
 - [ ] **Step 3 — Chat list and rooms:** the new routes, the list and split layout, per-room unread dots, the extended inbox poll, the course room search for mods, and the privacy lines. Text course chat is complete here.
 - [ ] **Step 4 — Files and photos:** `chat_files`, upload set-up and `PUT`, attaching on send, the serving route, caps, file cleanup, the composer row, photo bubbles with the full-screen view, file cards, and attachments in the mod queue and reports.
@@ -1530,7 +1530,7 @@ Each step leaves a working app, so the phase can stop after any of them.
 ### Checklist — Test Scripts & Smoke Tests
 
 - [ ] `src/shared/chatRooms.test.ts`: case and spaces, a lab joins its theory room, a code ending in another letter (CSE498R) is untouched, elective placeholders have no room, two terms give two keys.
-- [ ] Shared link finder tests: `https`, `www.` and bare addresses link, `main.py`, emails and `http` do not, trailing punctuation stays outside, and everything the chat links is something the rules step checked.
+- [x] Shared link finder tests: `https`, `www.` and bare addresses link, `main.py`, emails and `http` do not, trailing punctuation stays outside, and everything the chat links is something the rules step checked.
 - [ ] `src/server/features/chat/courseChat.api.test.ts`: two sections and a lab share a room, another program's student taking the course gets in, a non-member and a past-term entry get 404 on every route, removing the last entry ends access and closes the socket but keeps the messages, no section or member data in any response (mods included), 7-day and 24-hour expiry side by side, and a message in one room never shows in another.
 - [ ] `src/server/features/chat/chatFiles.api.test.ts` (local R2): wrong type, wrong first bytes, oversize, a sixth file, the per-student and app-wide daily caps, a non-WebP image, someone else's file id, a file set up for another room, an ID in a file name, a retried send posts once, access refused after leaving, hiding or removal but allowed for a mod, a brand-new account can upload, a muted or banned one cannot, and the purge deletes objects before rows and keeps reported ones.
 - [ ] Same file, voice: a note over 2 minutes or 2 MB, one combined with text or files, and a wrong audio type are refused.

@@ -6,30 +6,6 @@ type Category = z.infer<typeof reasonCategory>;
 // Starting values for the deterministic rules. Mods and the calibration set will grow both lists;
 // a change here is a data change, not a logic change.
 
-/** Top-level domains that make a bare "example.xyz" count as a link when the text has no scheme. */
-export const LINK_TLDS: readonly string[] = [
-  "com",
-  "net",
-  "org",
-  "edu",
-  "io",
-  "me",
-  "co",
-  "ly",
-  "xyz",
-  "info",
-  "biz",
-  "app",
-  "link",
-  "site",
-  "online",
-  "shop",
-  "top",
-  "bd",
-  "gle",
-  "gl",
-];
-
 export type BannedWord = { term: string; category: Category };
 
 /**

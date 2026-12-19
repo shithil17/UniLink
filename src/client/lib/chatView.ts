@@ -1,5 +1,5 @@
 import { addDays, dhakaToday } from "../../shared/calendar";
-import { parseResourceUrl } from "../../shared/resourceUrl";
+import { clickableLinks } from "../../shared/links";
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH } from "../../shared/schemas/auth";
 import { CHAT_MESSAGE_MAX_LENGTH, type ChatMessage } from "../../shared/schemas/chat";
 import type { PendingMessage } from "./chatCache";
@@ -21,26 +21,6 @@ export type BodySegment =
 const NAME = `[a-z0-9_]{${USERNAME_MIN_LENGTH},${USERNAME_MAX_LENGTH}}`;
 /** `@name` at the start or after something that is not part of a word, so `a@b.com` is not a mention. */
 const MENTION = new RegExp(`(^|[^a-z0-9_])@(${NAME})(?![a-z0-9_])`, "gi");
-const LINK = /https:\/\/[^\s<>]+/gi;
-const TRAILING = /[.,;:!?'"”’…]/;
-
-/** A link candidate without the punctuation that ends a sentence (and an unmatched closing bracket). */
-function trimLink(raw: string): string {
-  let end = raw.length;
-  while (end > 0) {
-    const ch = raw[end - 1];
-    if (TRAILING.test(ch)) end -= 1;
-    else if (ch === ")" || ch === "]" || ch === "}") {
-      const open = ch === ")" ? "(" : ch === "]" ? "[" : "{";
-      const body = raw.slice(0, end);
-      const opens = body.split(open).length - 1;
-      const closes = body.split(ch).length - 1;
-      if (closes > opens) end -= 1;
-      else break;
-    } else break;
-  }
-  return raw.slice(0, end);
-}
 
 function splitMentions(text: string, me: string | null, out: BodySegment[]) {
   let last = 0;
@@ -55,21 +35,18 @@ function splitMentions(text: string, me: string | null, out: BodySegment[]) {
 }
 
 /**
- * A body as segments. Only explicit `https` links that pass the shared link rule become links; any
- * other URL-looking text stays text. Mentions are found outside links. `me` is compared lowercase,
- * the way usernames are stored.
+ * A body as segments. Links come from the shared finder, the same one that screens the message: the
+ * text stays as typed and only links that pass the link rule (and are not email addresses) are
+ * clickable. Mentions are found outside links. `me` is compared lowercase, the way usernames are stored.
  */
 export function tokenizeBody(body: string, me: string | null): BodySegment[] {
   const mine = me ? me.toLowerCase() : null;
   const out: BodySegment[] = [];
   let last = 0;
-  for (const match of body.matchAll(LINK)) {
-    const text = trimLink(match[0]);
-    const url = parseResourceUrl(text);
-    if (!url) continue;
-    if (match.index > last) splitMentions(body.slice(last, match.index), mine, out);
-    out.push({ kind: "link", text, href: url.href });
-    last = match.index + text.length;
+  for (const link of clickableLinks(body)) {
+    if (link.start > last) splitMentions(body.slice(last, link.start), mine, out);
+    out.push({ kind: "link", text: body.slice(link.start, link.end), href: link.href! });
+    last = link.end;
   }
   if (last < body.length) splitMentions(body.slice(last), mine, out);
   return out;
