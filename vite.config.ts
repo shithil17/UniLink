@@ -86,6 +86,42 @@ export default defineConfig({
         // because happy-dom computes no layout and cannot see a page scrolling sideways.
         extends: true,
         plugins: [react(), tailwindcss()],
+        // Pre-bundle every bare dependency the screens under test pull in. Otherwise Vite finds them
+        // mid-run on a cold cache, re-optimizes and reloads, and iframes holding the old `?v=` chunks
+        // fail to import or never become ready.
+        optimizeDeps: {
+          include: [
+            "react",
+            "react/jsx-dev-runtime",
+            "react-dom/client",
+            "@testing-library/react",
+            "@tanstack/react-query",
+            "@tanstack/react-router",
+            "react-hook-form",
+            "@hookform/resolvers/zod",
+            "zod",
+            "sonner",
+            "lucide-react",
+            "class-variance-authority",
+            "embla-carousel-react",
+            "leaflet",
+            "@xyflow/react",
+            "@jsquash/webp",
+            "@base-ui/react/button",
+            "@base-ui/react/checkbox",
+            "@base-ui/react/dialog",
+            "@base-ui/react/input",
+            "@base-ui/react/merge-props",
+            "@base-ui/react/popover",
+            "@base-ui/react/radio",
+            "@base-ui/react/radio-group",
+            "@base-ui/react/select",
+            "@base-ui/react/separator",
+            "@base-ui/react/switch",
+            "@base-ui/react/tabs",
+            "@base-ui/react/use-render",
+          ],
+        },
         test: {
           name: "layout",
           include: ["src/**/*.layout.test.tsx"],
