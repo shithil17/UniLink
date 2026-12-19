@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ChatScreen } from "@/components/chat/ChatScreen";
 import { releasePreviews } from "@/lib/chatFiles";
-import { installFakeMedia, removeFakeMedia } from "@/test/fakeMedia";
+import { installFakeAudio, installFakeMedia, removeFakeMedia } from "@/test/fakeMedia";
 import { onPhone, PHONES, sidewaysOverflow } from "@/test/layout";
 import type { Me } from "../../shared/schemas/auth";
 import type { ChatAttachment, ChatMessage } from "../../shared/schemas/chat";
@@ -30,7 +30,8 @@ const me = {
 } as Me;
 
 const NOW = Date.now();
-const voice = (id: number, durationMs: number): ChatAttachment => ({
+const PEAKS = "0123456789abcdefghijklmnopqrstuvutsrqponmlkjihgf";
+const voice = (id: number, durationMs: number, peaks: string | null): ChatAttachment => ({
   id,
   kind: "voice",
   name: "Voice note.m4a",
@@ -39,6 +40,7 @@ const voice = (id: number, durationMs: number): ChatAttachment => ({
   width: null,
   height: null,
   durationMs,
+  peaks,
 });
 const message = (
   id: number,
@@ -62,8 +64,8 @@ const items: ChatMessage[] = [
   ...Array.from({ length: 6 }, (_, i) =>
     message(i + 1, i % 2 ? me.username : "another_student_with_a_long_name", `Message ${i}`, []),
   ),
-  message(20, "another_student_with_a_long_name", "", [voice(1, 125_000)]),
-  message(21, me.username, "", [voice(2, 4000)]),
+  message(20, "another_student_with_a_long_name", "", [voice(1, 125_000, PEAKS)]),
+  message(21, me.username, "", [voice(2, 4000, null)]),
 ];
 
 class IdleSocket {
@@ -78,6 +80,7 @@ let skew = 0;
 beforeEach(() => {
   skew = 0;
   installFakeMedia({ supported: ["audio/mp4"] });
+  installFakeAudio();
   const real = performance.now.bind(performance);
   vi.spyOn(performance, "now").mockImplementation(() => real() + skew);
   vi.stubGlobal("WebSocket", IdleSocket);
@@ -152,7 +155,7 @@ const rect = (el: Element) => {
   return { top: r.top, right: r.right, bottom: r.bottom, left: r.left, h: r.height, w: r.width };
 };
 
-describe.each(PHONES.filter((p) => [320, 360].includes(p.width)))(
+describe.each(PHONES.filter((p) => [320, 360, 390].includes(p.width)))(
   "Voice notes on $name ($width px)",
   (phone) => {
     it("keeps the composer's exact height, and its end buttons in place, from idle to recording to review", async () => {
@@ -168,6 +171,20 @@ describe.each(PHONES.filter((p) => [320, 360].includes(p.width)))(
       expect(rect(composerBox()).h).toBe(idleBox.h);
       expect(rect(composerBox()).top).toBe(idleBox.top);
       expect(rect(stop)).toEqual(idleTrailing);
+      // The live waveform has room, stays inside the field, and has drawn bars (the dots of silence at least).
+      const live = document.querySelector("canvas")!;
+      const field = live.parentElement!.getBoundingClientRect();
+      expect(live.getBoundingClientRect().width).toBeGreaterThan(60);
+      expect(live.getBoundingClientRect().right).toBeLessThanOrEqual(field.right);
+      await new Promise((r) => setTimeout(r, 300));
+      const pixels = live
+        .getContext("2d")!
+        .getImageData(0, 0, live.width, live.height)
+        .data.some((v, i) => i % 4 === 3 && v > 0);
+      expect(pixels).toBe(true);
+      const clock = live.nextElementSibling as HTMLElement;
+      expect(clock.textContent).toMatch(/^0:0\d/);
+      expect(clock.scrollWidth).toBeLessThanOrEqual(clock.clientWidth);
       expect(rect(screen.getByRole("button", { name: "Cancel recording" }))).toEqual(idleLeading);
       expect(sidewaysOverflow()).toEqual([]);
 
@@ -184,11 +201,30 @@ describe.each(PHONES.filter((p) => [320, 360].includes(p.width)))(
       expect(box.left).toBeGreaterThanOrEqual(idleLeading.right);
       expect(box.right).toBeLessThanOrEqual(idleTrailing.left);
       expect(rect(within(player).getByRole("slider")).w).toBeGreaterThan(60);
+      // Seeking moves the fill and the thumb, never the box.
+      fireEvent.change(within(player).getByRole("slider"), { target: { value: "2000" } });
+      expect(rect(player)).toEqual(box);
       expect(sidewaysOverflow()).toEqual([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Delete voice note" }));
       await screen.findByLabelText("Message");
       expect(rect(composerBox()).h).toBe(idleBox.h);
+    });
+
+    it("turns the clock red for the last 10 seconds without moving or resizing anything", async () => {
+      await onPhone(phone);
+      await renderCourse();
+      fireEvent.click(screen.getByRole("button", { name: "Record a voice note" }));
+      await screen.findByRole("button", { name: "Stop recording" });
+      const live = document.querySelector("canvas")!;
+      const clock = live.nextElementSibling as HTMLElement;
+      const before = { clock: rect(clock), canvas: rect(live), box: rect(composerBox()) };
+      expect(clock.className).not.toContain("text-danger");
+      skew += 112_000;
+      await waitFor(() => expect(clock.textContent).toMatch(/^1:5/));
+      expect(clock.className).toContain("text-danger");
+      expect({ clock: rect(clock), canvas: rect(live), box: rect(composerBox()) }).toEqual(before);
+      expect(sidewaysOverflow()).toEqual([]);
     });
 
     it("keeps a voice bubble inside the screen and its player the same size while it loads", async () => {
@@ -201,6 +237,11 @@ describe.each(PHONES.filter((p) => [320, 360].includes(p.width)))(
       fireEvent.click(screen.getAllByRole("button", { name: "Play voice note" })[0]!);
       await new Promise((r) => setTimeout(r, 100));
       expect(players.map((p) => rect(p))).toEqual(before);
+      // The waveform has room beside the button and the time, in a bubble too.
+      for (const p of players) {
+        expect(rect(within(p).getByRole("slider")).w).toBeGreaterThan(100);
+        expect(p.querySelectorAll("div.justify-between > span").length).toBeGreaterThan(10);
+      }
       // 125 s of recording still fits its time: "2:05" is as wide as the box it sits in.
       const time = screen.getByText("2:05");
       expect(time.scrollWidth).toBeLessThanOrEqual(time.clientWidth);

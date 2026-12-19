@@ -5,6 +5,7 @@ import {
   CHAT_FILES_PER_MESSAGE,
   type ChatFileKind,
 } from "../chatFiles";
+import { voicePeaks } from "../voicePeaks";
 import { id, instant } from "./common";
 
 // Shared by the composer, the room and the server, so the numbers live here and `limits.ts`
@@ -94,6 +95,11 @@ export const chatAttachment = z.object({
   height: z.number().int().positive().nullable(),
   /** A voice note's length as the recorder reported it. Null for other kinds. */
   durationMs: z.number().int().positive().nullable(),
+  /**
+   * A voice note's waveform (see `voicePeaks`), drawn before the sound is played. Display only. Null
+   * for other kinds and for notes sent without one; absent from older servers.
+   */
+  peaks: voicePeaks.nullable().optional(),
 });
 export type ChatAttachment = z.infer<typeof chatAttachment>;
 
@@ -123,12 +129,16 @@ export const chatSendInput = z
   });
 export type ChatSendInput = z.infer<typeof chatSendInput>;
 
-/** `POST /api/chat/uploads?course=`: sets up one upload. A voice note also carries its length. */
+/**
+ * `POST /api/chat/uploads?course=`: sets up one upload. A voice note also carries its length and
+ * waveform. Both are display only; the server drops them for any other kind.
+ */
 export const chatUploadInit = z.object({
   kind: z.enum(CHAT_FILE_KINDS),
   name: z.string().min(1).max(255),
   size: z.number().int().positive(),
   durationMs: z.number().int().positive().optional(),
+  peaks: voicePeaks.optional(),
 });
 export type ChatUploadInit = z.infer<typeof chatUploadInit>;
 

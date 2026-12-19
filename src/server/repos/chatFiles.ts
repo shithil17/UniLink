@@ -32,6 +32,7 @@ export type NewChatUpload = Pick<
   | "contentType"
   | "sizeBytes"
   | "durationMs"
+  | "peaks"
   | "uploadExpiresAt"
   | "createdAt"
 >;
@@ -71,6 +72,7 @@ export const toAttachment = (f: ChatFileRow): ChatAttachment => ({
   width: f.width,
   height: f.height,
   durationMs: f.durationMs,
+  peaks: f.peaks,
 });
 
 export function chatFilesRepo(db: Db) {

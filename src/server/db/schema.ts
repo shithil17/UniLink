@@ -684,6 +684,8 @@ export const chatFiles = sqliteTable(
     height: integer("height"),
     // A voice note's length as the recorder reported it. Display text only.
     durationMs: integer("duration_ms"),
+    // A voice note's waveform as the recorder drew it: 48 characters, one per bar. Display only.
+    peaks: text("peaks"),
     status: text("status", { enum: ["pending", "stored", "failed"] })
       .notNull()
       .default("pending"),

@@ -18,6 +18,9 @@ export const VOICE_BITRATE_BPS = 32_000;
 /** What is announced to screen readers when this many seconds are left. */
 export const VOICE_WARN_AT_MS = CHAT_VOICE_MAX_MS - 10_000;
 
+/** How often the microphone level is sampled for the waveform: one bar per sample while recording. */
+export const VOICE_LEVEL_EVERY_MS = 70;
+
 /**
  * The formats to try, best first: `audio/mp4` (AAC) plays on the most devices, then WebM with Opus
  * (Chrome and Firefox record it, Safari plays it only from 18.4). The AAC codec string comes first

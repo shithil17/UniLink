@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { FakeRecorder, installFakeMedia, removeFakeMedia, type FakeMedia } from "@/test/fakeMedia";
+import {
+  FakeAudioContext,
+  FakeRecorder,
+  installFakeAudio,
+  installFakeMedia,
+  removeFakeMedia,
+  type FakeMedia,
+} from "@/test/fakeMedia";
 import { useVoiceRecorder } from "./useVoiceRecorder";
 import { claimPlayback, releasePlayback } from "./voicePlayback";
 
@@ -276,5 +283,105 @@ describe("hiding the app", () => {
     const stream = media.answer();
     await settle();
     expect(stream.released).toBe(true);
+  });
+});
+
+describe("the waveform meter", () => {
+  const open = () => FakeAudioContext.instances;
+  const hide = () => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("opens one context per recording and never connects it to the speakers", async () => {
+    installFakeAudio();
+    const hook = setup();
+    await record(hook, 1000);
+    expect(open()).toHaveLength(1);
+    expect(open()[0]?.connectedToSpeakers).toBe(false);
+    act(() => hook.result.current.stop());
+    await settle();
+    act(() => hook.result.current.discard());
+    await record(hook, 0);
+    act(() => hook.result.current.discard());
+    await record(hook, 1000);
+    expect(open()).toHaveLength(3);
+    expect(
+      open()
+        .slice(0, 2)
+        .every((c) => c.closed),
+    ).toBe(true);
+  });
+
+  it("samples the level on a steady interval into live, and gives the note its peaks", async () => {
+    installFakeAudio();
+    const hook = setup();
+    await record(hook, 3000);
+    const { samples } = hook.result.current.live.current;
+    expect(samples.length).toBeGreaterThan(30);
+    expect(samples.every((v) => v > 0.3 && v < 0.7)).toBe(true);
+    act(() => hook.result.current.stop());
+    await settle();
+    const peaks = hook.result.current.note?.peaks;
+    expect(peaks).toHaveLength(48);
+    expect(Math.max(...(peaks ?? []))).toBe(31);
+  });
+
+  it("resumes a suspended context", async () => {
+    installFakeAudio();
+    const hook = setup();
+    const resumed = async () => {
+      open()[0]!.state = "suspended";
+      await tick(200);
+    };
+    await record(hook, 0);
+    await resumed();
+    expect(open()[0]?.resumed).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["stop", async (hook: ReturnType<typeof setup>) => act(() => hook.result.current.stop())],
+    ["the 2 minute limit", async () => tick(121_000)],
+    ["a track ending by itself", async () => act(() => media.streams[0]!.tracks[0]!.end())],
+    ["discard", async (hook: ReturnType<typeof setup>) => act(() => hook.result.current.discard())],
+    ["leaving the screen", async (hook: ReturnType<typeof setup>) => hook.unmount()],
+    ["hiding the app", async () => act(hide)],
+    ["the recorder failing", async () => act(() => FakeRecorder.instances[0]!.onerror?.())],
+  ])("closes the context on %s", async (_, end) => {
+    installFakeAudio();
+    const hook = setup();
+    await record(hook, 3000);
+    expect(open()[0]?.closed).toBe(false);
+    await end(hook);
+    await settle();
+    expect(open().every((c) => c.closed)).toBe(true);
+    expect(media.streams[0]?.released).toBe(true);
+  });
+
+  it("opens no context for a permission prompt answered after the person left", async () => {
+    installFakeAudio();
+    const hook = setup({ hold: true });
+    await act(async () => hook.result.current.start());
+    hook.unmount();
+    media.answer();
+    await settle();
+    expect(open()).toHaveLength(0);
+  });
+
+  it.each([
+    ["is missing", undefined],
+    ["throws", "new" as const],
+    ["can't make a source", "source" as const],
+  ])("still records when Web Audio %s, with flat bars and no peaks", async (_, throwOn) => {
+    if (throwOn) installFakeAudio({ throwOn });
+    const hook = setup();
+    await record(hook, 3000);
+    expect(hook.result.current.phase).toBe("recording");
+    expect(hook.result.current.live.current.samples.every((v) => v === 0)).toBe(true);
+    act(() => hook.result.current.stop());
+    await settle();
+    expect(hook.result.current.phase).toBe("review");
+    expect(hook.result.current.note?.peaks).toBeNull();
+    expect(open().every((c) => c.closed)).toBe(true);
   });
 });

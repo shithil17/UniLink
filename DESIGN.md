@@ -112,6 +112,8 @@ Curves are `--ease-ui-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-ui-in-out: c
 | Credit bar                                       | `clip-path`, 700ms ease-ui-out.                                                                                                                                                                                                                                         |
 | Now marker                                       | `transform`, 900ms linear.                                                                                                                                                                                                                                              |
 | Drag-to-dismiss                                  | Tracks the finger without transition; dismisses beyond 34% of sheet height or above 0.55px/ms. Otherwise settles with a damped spring (stiffness 420, damping ratio 0.65, about 0.07 bounce); upward drag uses `pow(d, .72)` capped at 28px; scrim fades with distance. |
+| Voice waveform, live                             | Canvas bars from the microphone level, one sample every 70ms; the row slides left continuously between samples. Recording dot pulses. Colors come from the theme text color.                                                                                            |
+| Voice waveform, playback                         | Accent fill revealed over the muted bars by `clip-path`, written every frame from `audio.currentTime`; the position dot moves with `transform`. Frames stop when paused, ended, hidden or unmounted.                                                                    |
 | Hover                                            | Tailwind hover variants are gated to hover-capable pointers (`@media (hover: hover) and (pointer: fine)`).                                                                                                                                                              |
 
 Reduced-motion variants checked in code:
@@ -124,6 +126,7 @@ Reduced-motion variants checked in code:
 - List stagger keeps opacity only.
 - Now marker, skeleton pulse, spinner and credit bar do not animate.
 - Drag dismisses without following the transform.
+- Voice waveforms do not slide or pulse: the live bars step one bar per sample (the level still shows), and the playback fill steps with `timeupdate`.
 
 ## Layout stability and messages
 

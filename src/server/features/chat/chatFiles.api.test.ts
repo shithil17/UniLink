@@ -114,7 +114,13 @@ function webp(w: number, h: number, withExif = false) {
 
 const course = (code: string) => `?course=${code}`;
 
-type Init = { kind?: string; name?: string; size?: number; durationMs?: number };
+type Init = {
+  kind?: string;
+  name?: string;
+  size?: number;
+  durationMs?: number;
+  peaks?: string;
+};
 const setUp = (p: Person, code: string, init: Init) =>
   call("POST", `/api/chat/uploads${course(code)}`, p.token, { kind: "file", ...init });
 
@@ -134,6 +140,7 @@ type Spec = {
   name?: string;
   bytes?: Uint8Array;
   durationMs?: number;
+  peaks?: string;
 };
 
 /** Sets up and sends the bytes. `id` is the upload; `put` is the PUT response. */
@@ -147,6 +154,7 @@ async function upload(p: Person, code: string, spec: Spec = {}) {
     name,
     size: bytes.length,
     ...(kind === "voice" ? { durationMs: spec.durationMs ?? 5000 } : {}),
+    ...(spec.peaks ? { peaks: spec.peaks } : {}),
   });
   expect(res.status).toBe(201);
   const intent = chatUploadIntent.parse(await res.json());
@@ -550,6 +558,53 @@ describe("voice notes", () => {
     expect(msg.attachments).toHaveLength(1);
     expect(msg.attachments[0].kind).toBe("voice");
     expect(msg.replyTo).toMatchObject({ id: target });
+  });
+});
+
+describe("voice waveforms", () => {
+  const PEAKS = "0123456789abcdefghijklmnopqrstuv0123456789abcdef";
+
+  it("keeps the waveform from set-up through the upload, the send, the listing, the live event and the mod views", async () => {
+    const mod = await person("mod");
+    const id = await stored(ann, "CSE225", { kind: "voice", bytes: M4A, peaks: PEAKS });
+    const sent = await sendJson(await send(ann, "CSE225", "", [id]));
+    expect(sent.message.attachments[0]).toMatchObject({ id, peaks: PEAKS });
+    const listed = (await list(bob, "CSE225")).page!.items[0].attachments[0];
+    expect(listed.peaks).toBe(PEAKS);
+    const fake = fakeChatBroadcaster();
+    await announceChatMessage(db(), fake, sent.message.id);
+    expect(fake.broadcasts[0].event).toMatchObject({
+      message: { attachments: [{ id, peaks: PEAKS }] },
+    });
+    await env.DB.prepare("UPDATE chat_messages SET status = 'pending_review' WHERE id = ?")
+      .bind(sent.message.id)
+      .run();
+    const queue = (await (await call("GET", "/api/mod/queue", mod.token)).json()) as {
+      items: { id?: number; attachments: ChatAttachment[] }[];
+    };
+    expect(queue.items.find((i) => i.id === sent.message.id)?.attachments[0].peaks).toBe(PEAKS);
+  });
+
+  it("returns null for a note sent without one, and for older rows", async () => {
+    const id = await stored(ann, "CSE225", { kind: "voice", bytes: M4A });
+    const sent = await sendJson(await send(ann, "CSE225", "", [id]));
+    expect(sent.message.attachments[0].peaks).toBeNull();
+  });
+
+  it("refuses a waveform that is the wrong length or not in the alphabet", async () => {
+    const v = (peaks: string) =>
+      setUp(ann, "CSE225", { kind: "voice", name: "v.m4a", size: 1000, durationMs: 5000, peaks });
+    expect((await v(PEAKS.slice(1))).status).toBe(400);
+    expect((await v(`${PEAKS}0`)).status).toBe(400);
+    expect((await v("Z".repeat(48))).status).toBe(400);
+    expect((await v("<script>".padEnd(48, "0"))).status).toBe(400);
+    expect((await v(PEAKS)).status).toBe(201);
+  });
+
+  it("drops a waveform sent for any other kind", async () => {
+    const id = await stored(ann, "CSE225", { peaks: PEAKS });
+    const sent = await sendJson(await send(ann, "CSE225", "doc", [id]));
+    expect(sent.message.attachments[0].peaks).toBeNull();
   });
 });
 

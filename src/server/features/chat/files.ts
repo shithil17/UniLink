@@ -150,6 +150,8 @@ export const chatFileRoutes = new Hono<AppEnv>()
       contentType: plan.contentType,
       sizeBytes: body.size,
       durationMs: body.kind === "voice" ? (body.durationMs ?? null) : null,
+      // Display only, like the length: dropped for any other kind rather than refused.
+      peaks: body.kind === "voice" ? (body.peaks ?? null) : null,
       uploadExpiresAt: now + limits.chat.files.uploadWindowMs,
       createdAt: now,
     });

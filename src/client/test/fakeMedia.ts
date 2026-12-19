@@ -130,3 +130,51 @@ export function removeFakeMedia() {
   vi.unstubAllGlobals();
   Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true });
 }
+
+/** A stand-in for `AudioContext` that counts how many were opened and closed, and reads a set level. */
+export class FakeAudioContext {
+  static instances: FakeAudioContext[] = [];
+  /** The sample value every time-domain read returns (RMS equals it). */
+  static amplitude = 0.05;
+  static throwOn: "new" | "source" | null = null;
+
+  state: "running" | "suspended" | "closed" = "running";
+  resumed = 0;
+  connectedToSpeakers = false;
+  destination = {};
+
+  constructor() {
+    if (FakeAudioContext.throwOn === "new") throw new Error("no audio");
+    FakeAudioContext.instances.push(this);
+  }
+  createMediaStreamSource() {
+    if (FakeAudioContext.throwOn === "source") throw new Error("no source");
+    return { connect: () => {}, disconnect: () => {} };
+  }
+  createAnalyser() {
+    return {
+      fftSize: 0,
+      getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(FakeAudioContext.amplitude),
+    };
+  }
+  resume() {
+    this.resumed += 1;
+    this.state = "running";
+    return Promise.resolve();
+  }
+  close() {
+    this.state = "closed";
+    return Promise.resolve();
+  }
+  get closed() {
+    return this.state === "closed";
+  }
+}
+
+/** Installs the fake Web Audio. `throwOn` makes the context (or its source) throw, as an old or locked-down browser may. */
+export function installFakeAudio({ throwOn = null }: { throwOn?: "new" | "source" | null } = {}) {
+  FakeAudioContext.instances = [];
+  FakeAudioContext.amplitude = 0.05;
+  FakeAudioContext.throwOn = throwOn;
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+}

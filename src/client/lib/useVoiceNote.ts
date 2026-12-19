@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { ChatAttachment, chatUploadIntent } from "../../shared/schemas/chat";
 import { errorMessage } from "./api";
 import { dropPreview, rememberVoice, sendChatUpload, startChatUpload, voiceOf } from "./chatFiles";
+import { encodePeaks, decodePeaks } from "../../shared/voicePeaks";
 import { canResend } from "./resources";
 import { toast } from "./toast";
 import { useVoiceRecorder } from "./useVoiceRecorder";
@@ -75,6 +76,7 @@ export function useVoiceNote(code: string) {
           name: voiceFileName(note.ext),
           size: note.blob.size,
           durationMs: note.durationMs,
+          ...(note.peaks ? { peaks: encodePeaks(note.peaks) } : {}),
         }));
       if (mine.signal.aborted) return null;
       intent.current = made;
@@ -108,7 +110,15 @@ export function useVoiceNote(code: string) {
       const blob = voiceOf(attachment.id);
       const ext = voiceExtension(attachment.contentType);
       if (!blob || !ext || !attachment.durationMs) return false;
-      if (!restoreRecording({ blob, ext, durationMs: attachment.durationMs })) return false;
+      if (
+        !restoreRecording({
+          blob,
+          ext,
+          durationMs: attachment.durationMs,
+          peaks: decodePeaks(attachment.peaks),
+        })
+      )
+        return false;
       stored.current = attachment;
       return true;
     },

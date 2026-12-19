@@ -216,3 +216,114 @@ describe("VoicePlayer", () => {
     expect(revoke).toHaveBeenCalledWith("blob:voice");
   });
 });
+
+describe("the waveform", () => {
+  let frames: Map<number, FrameRequestCallback>;
+  let next: number;
+  const PEAKS = "0123456789abcdefghijklmnopqrstuv0123456789abcdef";
+
+  beforeEach(() => {
+    frames = new Map();
+    next = 1;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(next, cb);
+      return next++;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => void frames.delete(id));
+  });
+
+  /** Runs the frames that are waiting, once. */
+  const frame = () =>
+    act(() => {
+      const waiting = [...frames.values()];
+      frames.clear();
+      for (const cb of waiting) cb(0);
+    });
+  const fill = () => document.querySelector<HTMLElement>('[style*="clip-path"]')!;
+  const bars = () => [...document.querySelectorAll<HTMLElement>("div.justify-between > span")];
+  const heights = () => bars().map((b) => b.style.height);
+
+  it("shows the stored shape before any sound loads, and an even row without one", () => {
+    const { unmount } = render(
+      <VoicePlayer durationMs={4000} file={{ id: 7, name: "v.m4a", peaks: PEAKS }} />,
+    );
+    expect(fetches).toEqual([]);
+    expect(new Set(heights()).size).toBeGreaterThan(3);
+    unmount();
+    render(<VoicePlayer durationMs={4000} file={{ id: 8, name: "v.m4a", peaks: null }} />);
+    expect(new Set(heights()).size).toBe(1);
+    expect(bars().length).toBeGreaterThan(5);
+  });
+
+  it("uses the peaks of a recording held on this device", () => {
+    const levels = Array.from({ length: 48 }, (_, i) => i % 32);
+    render(<VoicePlayer durationMs={4000} blob={new Blob(["a"])} peaks={levels} />);
+    expect(new Set(heights()).size).toBeGreaterThan(3);
+  });
+
+  it("moves the fill with the audio's currentTime on every frame, not only on timeupdate", async () => {
+    render(<VoicePlayer durationMs={60_000} blob={new Blob(["a"])} peaks={[5, 20, 31]} />);
+    expect(fill().style.clipPath).toBe("inset(0 100% 0 0)");
+    await tap();
+    const audio = FakeAudio.all[0]!;
+    audio.currentTime = 15;
+    frame();
+    expect(fill().style.clipPath).toBe("inset(0 75% 0 0)");
+    audio.currentTime = 15.4;
+    frame();
+    expect(Number.parseFloat(fill().style.clipPath.split(" ")[1]!)).toBeCloseTo(74.333, 2);
+    expect(frames.size).toBe(1);
+  });
+
+  it("stops the frame loop when paused and when it leaves", async () => {
+    const { unmount } = render(
+      <VoicePlayer durationMs={60_000} blob={new Blob(["a"])} peaks={[5, 20, 31]} />,
+    );
+    await tap();
+    frame();
+    expect(frames.size).toBe(1);
+    await tap();
+    expect(frames.size).toBe(0);
+    await tap();
+    expect(frames.size).toBe(1);
+    unmount();
+    expect(frames.size).toBe(0);
+  });
+
+  it("stops the loop at the end and puts the fill back at the start", async () => {
+    render(<VoicePlayer durationMs={60_000} blob={new Blob(["a"])} peaks={[5, 20, 31]} />);
+    await tap();
+    const audio = FakeAudio.all[0]!;
+    audio.currentTime = 30;
+    frame();
+    expect(fill().style.clipPath).toBe("inset(0 50% 0 0)");
+    audio.paused = true;
+    audio.ended = true;
+    act(() => void audio.dispatchEvent(new Event("ended")));
+    expect(fill().style.clipPath).toBe("inset(0 100% 0 0)");
+    expect(frames.size).toBe(0);
+  });
+
+  it("follows a drag at once", () => {
+    render(<VoicePlayer durationMs={60_000} blob={new Blob(["a"])} peaks={[5, 20, 31]} />);
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "15000" } });
+    expect(fill().style.clipPath).toBe("inset(0 75% 0 0)");
+    expect(frames.size).toBe(0);
+  });
+
+  it("steps with timeupdate instead of gliding when motion is reduced", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    render(<VoicePlayer durationMs={60_000} blob={new Blob(["a"])} peaks={[5, 20, 31]} />);
+    await tap();
+    expect(frames.size).toBe(0);
+    const audio = FakeAudio.all[0]!;
+    audio.currentTime = 30;
+    act(() => void audio.dispatchEvent(new Event("timeupdate")));
+    expect(fill().style.clipPath).toBe("inset(0 50% 0 0)");
+  });
+});

@@ -1,5 +1,6 @@
 import { DownloadIcon, PauseIcon, PlayIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Waveform, type WaveformHandle } from "@/components/chat/Waveform";
 import { Button } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
 import { errorMessage } from "@/lib/api";
@@ -7,7 +8,9 @@ import { downloadChatFile, fetchChatFile, voiceOf } from "@/lib/chatFiles";
 import { toast } from "@/lib/toast";
 import { clockText, spokenLength } from "@/lib/voiceFormat";
 import { claimPlayback, releasePlayback } from "@/lib/voicePlayback";
+import { prefersReducedMotion } from "@/lib/voiceWave";
 import { cn } from "cn";
+import { decodePeaks } from "../../../shared/voicePeaks";
 import type { ChatAttachment } from "../../../shared/schemas/chat";
 
 type PlayerState = "idle" | "loading" | "playing" | "paused" | "broken";
@@ -15,8 +18,14 @@ type PlayerState = "idle" | "loading" | "playing" | "paused" | "broken";
 const errorName = (err: unknown) => (err instanceof Error ? err.name : "");
 
 /**
- * One voice note: play or pause, a progress bar you can drag (or move with the arrow keys) and the
- * length. Used in message bubbles, the recorder's review, the mod queue and the reports list.
+ * One voice note: play or pause, its waveform as the progress bar (drag it, or move with the arrow
+ * keys) and the length. Used in message bubbles, the recorder's review, the mod queue and the reports list.
+ *
+ * The waveform comes from the stored `peaks`, so it shows before any sound loads; without them it is an
+ * even row of bars. While playing, the fill follows `audio.currentTime` from a frame loop (the
+ * element's `timeupdate` is only about 4 a second) and stops when paused, ended, hidden or unmounted;
+ * with reduced motion it steps with `timeupdate` instead. The range input stays on top, invisible,
+ * for dragging, the keyboard and screen readers.
  *
  * Its box never changes: the button, the bar and the time are the same size whether the note is
  * waiting, loading or playing. The sound loads on the first tap, as a blob, so seeking works without
@@ -30,6 +39,7 @@ export function VoicePlayer({
   durationMs,
   blob,
   file,
+  peaks,
   label = "Voice note",
   className,
 }: {
@@ -38,7 +48,9 @@ export function VoicePlayer({
   /** A recording held on this device. */
   blob?: Blob;
   /** The stored note: where it loads from, and what Download saves. */
-  file?: Pick<ChatAttachment, "id" | "name">;
+  file?: Pick<ChatAttachment, "id" | "name" | "peaks">;
+  /** The waveform of a recording held on this device (heights 0..31); a stored note's comes with `file`. */
+  peaks?: readonly number[] | null;
   label?: string;
   className?: string;
 }) {
@@ -51,6 +63,9 @@ export function VoicePlayer({
   // An unplayable source fires the element's `error` and rejects `play()`: say it once per attempt.
   const reported = useRef(false);
   const posRef = useRef(0);
+  const wave = useRef<WaveformHandle | null>(null);
+  const stored = file?.peaks;
+  const heights = useMemo(() => peaks ?? decodePeaks(stored), [peaks, stored]);
   const [turn] = useState(() => ({ pause: () => audio.current?.pause() }));
 
   const movePos = (ms: number) => {
@@ -169,8 +184,37 @@ export function VoicePlayer({
     );
   };
 
+  // Paused, ended or dragged: the fill goes where the position is. While playing the frame loop owns
+  // it (a paint from the slower `timeupdate` would pull it back a few milliseconds), except with
+  // reduced motion, where it steps with `timeupdate`.
+  useLayoutEffect(() => {
+    if (state !== "playing" || prefersReducedMotion()) wave.current?.paint(pos / total);
+  }, [pos, total, state]);
+
+  useEffect(() => {
+    if (state !== "playing" || prefersReducedMotion()) return;
+    let raf = 0;
+    const frame = () => {
+      raf = 0;
+      const el = audio.current;
+      if (!el || document.hidden) return;
+      wave.current?.paint(Math.min(1, (el.currentTime * 1000) / total));
+      raf = requestAnimationFrame(frame);
+    };
+    const onVisible = () => {
+      if (!document.hidden && !raf) raf = requestAnimationFrame(frame);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    raf = requestAnimationFrame(frame);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [state, total]);
+
   const seek = (ms: number) => {
     movePos(ms);
+    wave.current?.paint(ms / total);
     if (audio.current) audio.current.currentTime = ms / 1000;
   };
 
@@ -206,15 +250,7 @@ export function VoicePlayer({
         )}
       </Button>
       <div className="relative h-11 min-w-0 flex-1">
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-2 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-edge/40"
-        >
-          <span
-            className="block h-full origin-left bg-brand transition-transform duration-200 ease-linear motion-reduce:transition-none"
-            style={{ transform: `scaleX(${Math.min(1, pos / total)})` }}
-          />
-        </span>
+        <Waveform ref={wave} peaks={heights} className="absolute inset-y-0 right-2.5 left-2.5" />
         <input
           type="range"
           min={0}
@@ -228,9 +264,9 @@ export function VoicePlayer({
           className={cn(
             "absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-transparent disabled:cursor-default disabled:opacity-40",
             "[&::-webkit-slider-runnable-track]:h-11 [&::-webkit-slider-runnable-track]:bg-transparent",
-            "[&::-webkit-slider-thumb]:mt-[14px] [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-brand",
+            "[&::-webkit-slider-thumb]:mt-[14px] [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-transparent",
             "[&::-moz-range-track]:h-11 [&::-moz-range-track]:bg-transparent",
-            "[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-brand",
+            "[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-transparent",
             focusRing,
           )}
         />

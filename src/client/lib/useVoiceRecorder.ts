@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reducePeaks } from "../../shared/voicePeaks";
 import { toast } from "./toast";
+import { openMeter, type Meter } from "./voiceMeter";
 import { stopAllVoice } from "./voicePlayback";
 import {
   CHAT_VOICE_MAX_BYTES,
@@ -8,6 +10,7 @@ import {
   reportedLength,
   tooShort,
   VOICE_BITRATE_BPS,
+  VOICE_LEVEL_EVERY_MS,
   VOICE_WARN_AT_MS,
   voiceExtension,
 } from "./voiceFormat";
@@ -18,7 +21,12 @@ export type VoiceNote = {
   ext: "m4a" | "webm";
   /** Clamped to what the server accepts. */
   durationMs: number;
+  /** The waveform: `VOICE_PEAK_BARS` heights 0..31, or null when the level could not be read. */
+  peaks?: number[] | null;
 };
+
+/** What the live waveform draws from: the level samples so far (0..1, oldest first) and when the last one came. */
+export type LiveLevels = { samples: number[]; at: number };
 
 export type VoicePhase = "idle" | "asking" | "recording" | "review";
 
@@ -71,7 +79,11 @@ export function useVoiceRecorder() {
   // Set once the end has been claimed (by us or by the recorder stopping itself).
   const ending = useRef<{ why: StopReason; elapsed: number } | null>(null);
   const warned = useRef(false);
-  const timers = useRef<{ tick?: number; limit?: number }>({});
+  const timers = useRef<{ tick?: number; limit?: number; level?: number }>({});
+  const meter = useRef<Meter | null>(null);
+  // Whether this recording had a level to read, so its note gets peaks (flat ones are still real).
+  const metered = useRef(false);
+  const live = useRef<LiveLevels>({ samples: [], at: 0 });
 
   const phaseNow = () => phaseRef.current;
 
@@ -83,7 +95,13 @@ export function useVoiceRecorder() {
   const clearTimers = () => {
     window.clearInterval(timers.current.tick);
     window.clearTimeout(timers.current.limit);
+    window.clearInterval(timers.current.level);
     timers.current = {};
+  };
+
+  const closeMeter = () => {
+    meter.current?.close();
+    meter.current = null;
   };
 
   /** Lets go of the microphone and the recorder, without deciding what happens to the sound. */
@@ -106,6 +124,7 @@ export function useVoiceRecorder() {
     for (const track of stream.current?.getTracks() ?? []) track.onended = null;
     stopTracks(stream.current);
     stream.current = null;
+    closeMeter();
   }, []);
 
   /** Throws the recording away, whatever state it is in, and frees the microphone. */
@@ -134,6 +153,7 @@ export function useVoiceRecorder() {
     for (const track of stream.current?.getTracks() ?? []) track.onended = null;
     stopTracks(stream.current);
     stream.current = null;
+    closeMeter();
     return recorder.current;
   }, []);
 
@@ -172,7 +192,12 @@ export function useVoiceRecorder() {
         return;
       }
       setElapsedMs(Math.min(elapsed, CHAT_VOICE_MAX_MS));
-      setNote({ blob, ext, durationMs: reportedLength(elapsed) });
+      setNote({
+        blob,
+        ext,
+        durationMs: reportedLength(elapsed),
+        peaks: metered.current ? reducePeaks(live.current.samples) : null,
+      });
       setPhaseBoth("review");
       setAnnounce(
         why === "limit"
@@ -230,6 +255,9 @@ export function useVoiceRecorder() {
     chunks.current = [];
     ending.current = null;
     warned.current = false;
+    meter.current = openMeter(got);
+    metered.current = meter.current !== null;
+    live.current = { samples: [], at: performance.now() };
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.current.push(e.data);
     };
@@ -259,6 +287,11 @@ export function useVoiceRecorder() {
         setAnnounce("10 seconds left.");
       }
     }, 250);
+    timers.current.level = window.setInterval(() => {
+      const levels = live.current;
+      levels.samples.push(meter.current?.read() ?? 0);
+      levels.at = performance.now();
+    }, VOICE_LEVEL_EVERY_MS);
     timers.current.limit = window.setTimeout(() => finish("limit"), CHAT_VOICE_MAX_MS);
   }, [discard, finish, format, settle, setAnnounce, setPhaseBoth]);
 
@@ -293,6 +326,7 @@ export function useVoiceRecorder() {
     phase,
     elapsedMs,
     note,
+    live,
     announce: announced,
     /** Read at the moment of asking: the state a render holds can lag a tap that just ended the note. */
     isIdle: () => phaseRef.current === "idle",
