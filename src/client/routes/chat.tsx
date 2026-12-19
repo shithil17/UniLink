@@ -22,7 +22,7 @@ function ChatLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const inRoom = parseChatLocation(pathname, undefined)?.kind === "room";
   return (
-    <div className="lg:flex lg:h-full lg:min-h-0">
+    <div className={`lg:flex lg:h-full lg:min-h-0 ${inRoom ? "h-full" : ""}`}>
       <div className={inRoom ? "hidden lg:contents" : "mx-auto max-w-2xl lg:contents"}>
         <ChatList />
       </div>

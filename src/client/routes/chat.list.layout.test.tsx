@@ -45,7 +45,22 @@ class IdleSocket {
   close() {}
 }
 
+let items: object[] = [];
+const busyRoom = Array.from({ length: 30 }, (_, i) => ({
+  id: 30 - i,
+  clientId: `00000000-0000-4000-8000-${String(30 - i).padStart(12, "0")}`,
+  username: "another_student",
+  body: `Message ${30 - i} with enough words in it to wrap onto a second line on a phone`,
+  createdAt: NOW - i * 60_000,
+  expiresAt: NOW + 86_400_000,
+  replyTo: null,
+  reactions: [],
+  myReaction: null,
+  attachments: [],
+}));
+
 beforeEach(() => {
+  items = [];
   vi.stubGlobal("WebSocket", IdleSocket);
   vi.stubGlobal(
     "fetch",
@@ -54,7 +69,7 @@ beforeEach(() => {
         ? {
             room: { kind: "course", code: "CSE225", name: "CSE225" },
             muted: null,
-            items: [],
+            items,
             nextCursor: null,
           }
         : url.startsWith("/api/chat/rooms")
@@ -103,7 +118,11 @@ describe("chat list on a phone", () => {
     expect(new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height))).size).toBe(1);
   });
 
-  it("hides the list while a room is open, and the room fills the screen", async () => {
+  it.each([
+    ["an empty", []],
+    ["a busy", busyRoom],
+  ])("hides the list while %s room is open, and the room fills the screen", async (_, messages) => {
+    items = messages;
     await onPhone(phone);
     await open("/chat/course/CSE225");
     await screen.findByLabelText("Message");
@@ -114,6 +133,10 @@ describe("chat list on a phone", () => {
     const doc = document.documentElement;
     expect(doc.scrollHeight).toBeLessThanOrEqual(doc.clientHeight);
     expect(sidewaysOverflow()).toEqual([]);
+    // The composer sits at the very bottom: not under a short room, not pushed off by a long one.
+    if (messages.length > 0) await screen.findByText(/^Message 30 /);
+    const bar = screen.getByLabelText("Message").closest(".border-t")!.getBoundingClientRect();
+    expect(Math.abs(bar.bottom - doc.clientHeight)).toBeLessThanOrEqual(1);
   });
 });
 
