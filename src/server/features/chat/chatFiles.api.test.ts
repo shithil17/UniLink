@@ -409,6 +409,74 @@ describe("storing the bytes", () => {
     expect((await putBytes(ann, failed!.id, PDF)).status).toBe(409);
   });
 
+  describe("two PUTs for one upload", () => {
+    /** A PUT whose write to R2 waits until `release` is called, so it can finish after another. */
+    function held(p: Person, id: number, bytes: Uint8Array) {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let started!: () => void;
+      const begun = new Promise<void>((r) => (started = r));
+      const slow = {
+        put: async (...args: Parameters<R2Bucket["put"]>) => {
+          started();
+          await gate;
+          return bucket().put(...args);
+        },
+        get: (...args: Parameters<R2Bucket["get"]>) => bucket().get(...args),
+        delete: (...args: Parameters<R2Bucket["delete"]>) => bucket().delete(...args),
+      };
+      const env2 = new Proxy(env, {
+        get: (t, k) => (k === "RESOURCE_FILES" ? slow : Reflect.get(t, k)),
+      });
+      const res = app.request(
+        `/api/chat/uploads/${id}`,
+        {
+          method: "PUT",
+          headers: {
+            cookie: `${SESSION_COOKIE}=${p.token}`,
+            "content-length": String(bytes.length),
+          },
+          body: bytes,
+        },
+        env2,
+      );
+      return { res, begun, release };
+    }
+
+    for (const [label, second] of [
+      ["valid", new TextEncoder().encode("%PDF-1.7\n".padEnd(30, "y"))],
+      ["invalid", EXE],
+    ] as const) {
+      it(`leaves the stored bytes alone when a slower PUT with ${label} bytes finishes after`, async () => {
+        const res = await setUp(ann, "CSE225", { name: "a.pdf", size: second.length });
+        const intent = chatUploadIntent.parse(await res.json());
+        // One PUT starts and waits before its write reaches R2.
+        const slow = held(ann, intent.id, second);
+        await slow.begun;
+        // Another PUT starts later, with other valid bytes of the same length, and is stored first.
+        const first = new TextEncoder().encode("%PDF-1.7\n".padEnd(second.length, "x"));
+        expect((await putBytes(ann, intent.id, first)).status).toBe(200);
+        const key = await keyOf(intent.id);
+        const before = new Uint8Array(await (await bucket().get(key))!.arrayBuffer());
+        slow.release();
+        await slow.res;
+        expect(await keyOf(intent.id)).toBe(key);
+        const after = new Uint8Array(await (await bucket().get(key))!.arrayBuffer());
+        expect(Array.from(after)).toEqual(Array.from(before));
+        // Nothing but the winner's object is left, and the upload is still the stored one.
+        expect(await objectCount()).toBe(1);
+        const row = await env.DB.prepare("SELECT status FROM chat_files WHERE id = ?")
+          .bind(intent.id)
+          .first<{ status: string }>();
+        expect(row!.status).toBe("stored");
+        expect((await download(ann, intent.id)).status).toBe(404); // unattached, not yet sent
+        expect((await send(ann, "CSE225", "x", [intent.id])).status).toBe(201);
+        const dl = await download(ann, intent.id);
+        expect(new Uint8Array(await dl.arrayBuffer())).toEqual(before);
+      });
+    }
+  });
+
   it("takes only a WebP photo with no hidden data, and reads its size itself", async () => {
     const ok = await upload(ann, "CSE225", { kind: "image", bytes: webp(640, 480) });
     expect(ok.put.status).toBe(200);
@@ -548,6 +616,25 @@ describe("sending with files", () => {
     // A later use of the same id is refused too.
     expect((await send(ann, "CSE225", "third", [file])).status).toBe(400);
     expect(await count("chat_messages")).toBe(1);
+  });
+
+  it("attaches only the winner's files when two sends share a client id but not their files", async () => {
+    const a = await stored(ann, "CSE225");
+    const b = await stored(ann, "CSE225");
+    const clientId = crypto.randomUUID();
+    const sameClient = (id: number) =>
+      call("POST", `/api/chat/messages${course("CSE225")}`, ann.token, {
+        body: "same",
+        clientId,
+        fileIds: [id],
+      });
+    const results = await Promise.all([sameClient(a), sameClient(b)]);
+    expect(results.every((r) => r.status === 201 || r.status === 200)).toBe(true);
+    expect(await count("chat_messages")).toBe(1);
+    const attached = await env.DB.prepare(
+      "SELECT count(*) AS n FROM chat_files WHERE message_id IS NOT NULL",
+    ).first<{ n: number }>();
+    expect(attached!.n).toBe(1);
   });
 
   it("posts once on a retry of the same client id, even though the files are attached by then", async () => {

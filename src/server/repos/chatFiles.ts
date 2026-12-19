@@ -91,13 +91,45 @@ export function chatFilesRepo(db: Db) {
     },
 
     /**
+     * Starts an upload attempt: swaps the pending upload's object key from the one the caller read to
+     * the attempt's own fresh key, so each attempt writes only to a key no other attempt shares. The
+     * row always names the newest attempt's key, which is where the purge looks. False when the upload
+     * is no longer pending in its window or another attempt got there first.
+     */
+    async claimAttempt(
+      id: number,
+      uploaderId: number,
+      from: string,
+      to: string,
+      now: number,
+    ): Promise<boolean> {
+      const rows = await db
+        .update(chatFiles)
+        .set({ objectKey: to })
+        .where(
+          and(
+            eq(chatFiles.id, id),
+            eq(chatFiles.uploaderId, uploaderId),
+            eq(chatFiles.status, "pending"),
+            eq(chatFiles.objectKey, from),
+            gt(chatFiles.uploadExpiresAt, now),
+          ),
+        )
+        .returning({ id: chatFiles.id });
+      return rows.length > 0;
+    },
+
+    /**
      * Marks an upload stored once its bytes passed the checks, with the photo size the server read.
-     * Guarded: only the uploader's pending upload still inside its window. The window restarts, so the
-     * message can be sent within it. False when a guard failed (a duplicate completion, or a lapse).
+     * Guarded: only the uploader's pending upload still inside its window, and only by the attempt
+     * that still owns its key (`key`), so bytes another attempt wrote never become the stored file.
+     * The window restarts, so the message can be sent within it. False when a guard failed (a
+     * duplicate completion, a newer attempt, or a lapse).
      */
     async markStored(
       id: number,
       uploaderId: number,
+      key: string,
       now: number,
       size: { width: number; height: number } | null,
     ): Promise<boolean> {
@@ -114,6 +146,7 @@ export function chatFilesRepo(db: Db) {
             eq(chatFiles.id, id),
             eq(chatFiles.uploaderId, uploaderId),
             eq(chatFiles.status, "pending"),
+            eq(chatFiles.objectKey, key),
             gt(chatFiles.uploadExpiresAt, now),
           ),
         )
@@ -121,8 +154,8 @@ export function chatFilesRepo(db: Db) {
       return rows.length > 0;
     },
 
-    /** Marks an upload whose bytes failed the checks. It cannot be retried; the purge removes it. */
-    async markFailed(id: number, uploaderId: number): Promise<void> {
+    /** Marks an upload whose bytes failed the checks (by the attempt owning `key`). It cannot be retried; the purge removes it. */
+    async markFailed(id: number, uploaderId: number, key: string): Promise<void> {
       await db
         .update(chatFiles)
         .set({ status: "failed" })
@@ -131,6 +164,7 @@ export function chatFilesRepo(db: Db) {
             eq(chatFiles.id, id),
             eq(chatFiles.uploaderId, uploaderId),
             eq(chatFiles.status, "pending"),
+            eq(chatFiles.objectKey, key),
           ),
         );
     },
@@ -197,7 +231,15 @@ export function chatFilesRepo(db: Db) {
             messageId: sql`(select ${chatMessages.id} from ${chatMessages} where ${chatMessages.authorId} = ${v.authorId} and ${chatMessages.clientId} = ${v.clientId})`,
             attachedAt: now,
           })
-          .where(and(sendable(fileIds, v.authorId, v.roomKey, now), sql`exists (${mine})`)),
+          // Only when this call's insert created the row: a racing send with the same client id inserts
+          // nothing and must not attach its own files to the first message.
+          .where(
+            and(
+              sendable(fileIds, v.authorId, v.roomKey, now),
+              sql`exists (${mine})`,
+              sql`changes() > 0`,
+            ),
+          ),
       ]);
       const saved = await chatRepo(db).findByClientId(v.authorId, v.clientId);
       if (!saved) return null;

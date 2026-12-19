@@ -55,6 +55,22 @@ function quotaResponse(c: Context, hit: RateLimitResult, message: string) {
   return c.json({ error: "upload_quota", message }, 429);
 }
 
+/** An attempt that did not win: the answer of whoever did (stored), or a refusal to try again. */
+async function busy(
+  c: Context<AppEnv>,
+  files: ReturnType<typeof chatFilesRepo>,
+  id: number,
+  uploaderId: number,
+) {
+  const again = await files.findOwn(id, uploaderId);
+  if (again?.status === "stored")
+    return c.json(toAttachment(again) satisfies z.infer<typeof chatAttachment>);
+  return c.json(
+    { error: "upload_expired", message: "This upload ran out of time. Add the file again." },
+    409,
+  );
+}
+
 /**
  * Uploads and downloads of files, photos and voice notes in course rooms, mounted inside the chat
  * routes (which require a signed-in user). An upload is two calls, as for Materials: `POST /uploads`
@@ -186,9 +202,21 @@ export const chatFileRoutes = new Hono<AppEnv>()
       );
     }
 
+    // Every attempt writes to a key of its own, swapped into the row first. Two PUTs for one upload
+    // therefore never share an object: only the attempt whose key is still on the row when it finishes
+    // can mark the upload stored, and a stored upload's key never changes again. A failed or dropped
+    // attempt leaves its key on the row, so the purge (which deletes the row's key) finds it, and the
+    // next attempt deletes it. The one gap: an attempt that is taken over and then dies before its own
+    // cleanup leaves one object that no row names, at most one per overlapping PUT.
+    const key = `chat/${crypto.randomUUID()}`;
+    if (!(await files.claimAttempt(file.id, me.id, file.objectKey, key, now))) {
+      return busy(c, files, file.id, me.id);
+    }
+    await store.delete([file.objectKey]).catch(() => undefined);
+
     let stored: number;
     try {
-      stored = await store.put(file.objectKey, body, file.sizeBytes, file.contentType);
+      stored = await store.put(key, body, file.sizeBytes, file.contentType);
     } catch (err) {
       console.error("chat upload failed", err instanceof Error ? err.name : "unknown");
       // Nothing is marked: the intent stays pending, so the same upload can be retried in its window.
@@ -206,7 +234,7 @@ export const chatFileRoutes = new Hono<AppEnv>()
       if (stored !== file.sizeBytes) {
         problem = "That file's contents don't match its size. Add it again.";
       } else if (file.kind === "image") {
-        const object = await store.get(file.objectKey);
+        const object = await store.get(key);
         const bytes = object ? new Uint8Array(await new Response(object.body).arrayBuffer()) : null;
         const checked = bytes
           ? checkWebp(bytes, {
@@ -218,7 +246,7 @@ export const chatFileRoutes = new Hono<AppEnv>()
           problem = PHOTO_PROBLEM_TEXT[checked && !checked.ok ? checked.reason : "not_webp"];
         } else size = { width: checked.width, height: checked.height };
       } else {
-        const head = await store.head(file.objectKey, RESOURCE_FILE_SNIFF_BYTES);
+        const head = await store.head(key, RESOURCE_FILE_SNIFF_BYTES);
         if (!head || !chatFileMatches(file.kind, file.name, head)) {
           problem =
             "That file's contents don't match its type, or it is damaged. Check it and add it again.";
@@ -232,18 +260,15 @@ export const chatFileRoutes = new Hono<AppEnv>()
       );
     }
     if (problem) {
-      await store.delete([file.objectKey]).catch(() => undefined);
-      await files.markFailed(file.id, me.id);
+      await store.delete([key]).catch(() => undefined);
+      await files.markFailed(file.id, me.id, key);
       return c.json({ error: "file_rejected", message: problem }, 400);
     }
 
-    if (!(await files.markStored(file.id, me.id, now, size))) {
-      const again = await files.findOwn(file.id, me.id);
-      if (again?.status === "stored") return c.json(toAttachment(again));
-      return c.json(
-        { error: "upload_expired", message: "This upload ran out of time. Add the file again." },
-        409,
-      );
+    if (!(await files.markStored(file.id, me.id, key, now, size))) {
+      // Not the winner: its bytes were never the stored ones. Only its own object goes.
+      await store.delete([key]).catch(() => undefined);
+      return busy(c, files, file.id, me.id);
     }
     const done = await files.findOwn(file.id, me.id);
     return done ? c.json(toAttachment(done) satisfies z.infer<typeof chatAttachment>) : notFound(c);
