@@ -134,7 +134,11 @@ async function renderHome(seed: {
   if (seed.map) client.setQueryData(["course-map"], seed.map);
   if (seed.cgpa) client.setQueryData(["attempts", "summary"], seed.cgpa);
   if (seed.routine) client.setQueryData(["routine", "list"], seed.routine);
-  client.setQueryData(["inbox", "unread-count"], { count: 120, chatLatestId: null });
+  client.setQueryData(["inbox", "unread-count"], {
+    count: 120,
+    chatLatestId: null,
+    courseChats: [],
+  });
   // Home inside the real shell, so its padding and the floating tab bar count.
   const root = createRootRoute({
     component: () => (
