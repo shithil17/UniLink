@@ -38,6 +38,7 @@ const post: ModQueuePost = {
   id: 3,
   text: ["Found a black umbrella"],
   photos: [],
+  attachments: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,

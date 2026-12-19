@@ -32,6 +32,7 @@ const msg = (id: number, over: Partial<ChatMessage> = {}): ChatMessage => ({
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
   ...over,
   // A message made with another createdAt expires 24 hours after it unless the case says otherwise.
   expiresAt: over.expiresAt ?? (over.createdAt ?? NOW - 1000) + CHAT_MESSAGE_TTL_MS,

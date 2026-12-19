@@ -64,3 +64,15 @@ export function attachmentDisposition(name: string): string {
   const fallback = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || "file";
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
+
+/**
+ * The headers every served upload carries: never rendered as a page by the app's origin (`sandbox`),
+ * never sniffed into another type, never sent to another origin or as a referrer. Callers add the
+ * content type, disposition and cache headers.
+ */
+export const FILE_SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "sandbox; default-src 'none'",
+  "cross-origin-resource-policy": "same-origin",
+  "referrer-policy": "no-referrer",
+} as const;

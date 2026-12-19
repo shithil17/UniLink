@@ -59,6 +59,7 @@ const message: ChatEvent = {
     replyTo: null,
     reactions: [],
     myReaction: null,
+    attachments: [],
   },
 };
 

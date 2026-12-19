@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  attachmentPreview,
+  CHAT_FILE_KINDS,
+  CHAT_FILES_PER_MESSAGE,
+  type ChatFileKind,
+} from "../chatFiles";
 import { id, instant } from "./common";
 
 // Shared by the composer, the room and the server, so the numbers live here and `limits.ts`
@@ -72,18 +78,66 @@ export const chatReactResult = z.object({
 });
 export type ChatReactResult = z.infer<typeof chatReactResult>;
 
-/** What a person sends. The body keeps its inner line breaks; only the ends are trimmed. */
-export const chatSendInput = z.object({
-  body: z
-    .string()
-    .trim()
-    .min(1, "Write a message.")
-    .max(CHAT_MESSAGE_MAX_LENGTH, `Keep messages under ${CHAT_MESSAGE_MAX_LENGTH} characters.`),
-  /** Made by the client, unique per author: a retry after a dropped connection cannot post twice. */
-  clientId: z.uuid(),
-  replyToId: id.optional(),
+/** An attachment as a room shows it. Never the storage key; the bytes come from `GET /api/chat/files/:id`. */
+export const chatAttachment = z.object({
+  id,
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string(),
+  size: z.number().int().positive(),
+  contentType: z.string(),
+  /** A photo's pixel size, so its bubble keeps its shape while it loads. Null for other kinds. */
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  /** A voice note's length as the recorder reported it. Null for other kinds. */
+  durationMs: z.number().int().positive().nullable(),
 });
+export type ChatAttachment = z.infer<typeof chatAttachment>;
+
+/**
+ * What a person sends. The body keeps its inner line breaks; only the ends are trimmed. It may be
+ * empty when files are attached; a voice note is one file and no text (the server checks that).
+ */
+export const chatSendInput = z
+  .object({
+    body: z
+      .string()
+      .trim()
+      .max(CHAT_MESSAGE_MAX_LENGTH, `Keep messages under ${CHAT_MESSAGE_MAX_LENGTH} characters.`),
+    /** Made by the client, unique per author: a retry after a dropped connection cannot post twice. */
+    clientId: z.uuid(),
+    replyToId: id.optional(),
+    /** Stored uploads of this room (course rooms only). They show in upload order. */
+    fileIds: z
+      .array(id)
+      .max(CHAT_FILES_PER_MESSAGE, `Attach up to ${CHAT_FILES_PER_MESSAGE} files.`)
+      .refine((ids) => new Set(ids).size === ids.length, "Each file can be attached once.")
+      .default([]),
+  })
+  .refine((m) => m.body.length > 0 || m.fileIds.length > 0, {
+    message: "Write a message.",
+    path: ["body"],
+  });
 export type ChatSendInput = z.infer<typeof chatSendInput>;
+
+/** `POST /api/chat/uploads?course=`: sets up one upload. A voice note also carries its length. */
+export const chatUploadInit = z.object({
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string().min(1).max(255),
+  size: z.number().int().positive(),
+  durationMs: z.number().int().positive().optional(),
+});
+export type ChatUploadInit = z.infer<typeof chatUploadInit>;
+
+/** The answer to a set-up: `PUT` the bytes to `uploadUrl` before `expiresAt`. The name is the cleaned one that will be shown. */
+export const chatUploadIntent = z.object({
+  id,
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string(),
+  size: z.number().int().positive(),
+  contentType: z.string(),
+  uploadUrl: z.string(),
+  expiresAt: instant,
+});
 
 /**
  * Which room a request is for. `course` names a course room of the current term (the server works out
@@ -118,6 +172,8 @@ export const chatMessage = z.object({
     .nullable(),
   reactions: chatReactionCounts,
   myReaction: chatReactionKey.nullable(),
+  /** Stored files, photos and voice notes, in upload order. Empty for a text message. */
+  attachments: z.array(chatAttachment),
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
 
@@ -196,6 +252,17 @@ export function cutQuote(body: string): string {
         .join("")
         .trimEnd()}…`
     : flat;
+}
+
+/**
+ * The one line that stands for a message in a quote, the room list and the report queue: its text
+ * cut short, or "Photo", "Voice note" or the file name when it has none.
+ */
+export function messagePreview(
+  body: string,
+  attachments: readonly { kind: ChatFileKind; name: string }[],
+): string {
+  return cutQuote(body) || cutQuote(attachmentPreview(attachments));
 }
 
 /**

@@ -304,6 +304,7 @@ describe("live delivery", () => {
     const event = JSON.parse(text);
     expect(chatMessage.parse(event.message).myReaction).toBeNull();
     expect(Object.keys(event.message).sort()).toEqual([
+      "attachments",
       "body",
       "clientId",
       "createdAt",

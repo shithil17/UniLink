@@ -632,6 +632,63 @@ export const chatReactions = sqliteTable(
   ],
 );
 
+// A file, photo or voice note sent in a course room. The bytes live in the private R2 bucket
+// `RESOURCE_FILES` under the server-made `object_key` ("chat/<random>"), which never leaves the
+// server. A row starts as an upload intent, becomes `stored` once the bytes pass the checks, and is
+// attached to a message by the send itself. The nightly job deletes the bytes, then the row, once the
+// message is due for purge (or the upload was never sent).
+export const chatFiles = sqliteTable(
+  "chat_files",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    // A deleted user leaves the row to the purge, which deletes the bytes first.
+    uploaderId: integer("uploader_id").references(() => users.id, { onDelete: "set null" }),
+    // The course room the upload was set up for; only a message in that room can carry it.
+    roomKey: text("room_key").notNull(),
+    // Set by the send, in the same batch as the message. A deleted message leaves null, and the purge
+    // then treats the row as unsent.
+    messageId: integer("message_id").references(() => chatMessages.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ["file", "image", "voice"] }).notNull(),
+    objectKey: text("object_key").notNull(),
+    // Cleaned, with student IDs and card numbers replaced, before it is stored.
+    name: text("name").notNull(),
+    // Decided by the server from the kind and the extension, never the browser's.
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    // A photo's size from the server's own parse of the stored WebP.
+    width: integer("width"),
+    height: integer("height"),
+    // A voice note's length as the recorder reported it. Display text only.
+    durationMs: integer("duration_ms"),
+    status: text("status", { enum: ["pending", "stored", "failed"] })
+      .notNull()
+      .default("pending"),
+    // The bytes must be sent and checked, and the file attached, before this. Restarts when stored.
+    uploadExpiresAt: integer("upload_expires_at").notNull(),
+    storedAt: integer("stored_at"),
+    attachedAt: integer("attached_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    check("chat_files_kind_check", sql`${t.kind} in ('file', 'image', 'voice')`),
+    check("chat_files_status_check", sql`${t.status} in ('pending', 'stored', 'failed')`),
+    check("chat_files_size_check", sql`${t.sizeBytes} > 0`),
+    check("chat_files_stored_check", sql`${t.messageId} is null or ${t.status} = 'stored'`),
+    check(
+      "chat_files_dims_check",
+      sql`${t.kind} <> 'image' or ${t.status} <> 'stored' or (${t.width} > 0 and ${t.height} > 0)`,
+    ),
+    uniqueIndex("chat_files_object_key_idx").on(t.objectKey),
+    // A page of messages loads its attachments in one query, and the message purge checks for files.
+    index("chat_files_message_idx").on(t.messageId),
+    index("chat_files_uploader_idx").on(t.uploaderId, t.status),
+    // The nightly purge of uploads never sent.
+    index("chat_files_unsent_idx")
+      .on(t.uploadExpiresAt)
+      .where(sql`${t.messageId} is null`),
+  ],
+);
+
 // One row per muted user. A mute covers chat in every room and nothing else.
 export const chatMutes = sqliteTable("chat_mutes", {
   userId: integer("user_id")

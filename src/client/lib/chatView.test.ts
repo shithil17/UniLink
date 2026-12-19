@@ -116,6 +116,7 @@ const m = (id: number, username: string, createdAt: number): ChatMessage => ({
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
 });
 
 describe("buildRows", () => {

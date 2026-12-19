@@ -1,11 +1,10 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import {
   chatReactInput,
   chatRoomQuery,
   chatSendInput,
   type chatGone,
-  type chatMuted,
   type chatRefused,
   type chatReactResult,
   type chatRoomList,
@@ -19,10 +18,12 @@ import { getDb } from "../../db/client";
 import { limits } from "../../limits";
 import { requireRole, requireUser } from "../../middleware/auth";
 import { rateLimit, rateLimitedResponse } from "../../middleware/rateLimit";
-import type { AppEnv, SessionUser } from "../../middleware/types";
+import type { AppEnv } from "../../middleware/types";
 import { validateJson, validateQuery } from "../../validate";
 import { authorDeleteHandlers } from "../postKit/routes";
 import { softDeleteTargets } from "../../softDelete";
+import { chatFileRoutes } from "./files";
+import { cooldownResponse, mutedResponse, roomNotFound, roomOf, user } from "./http";
 import {
   announceChatMessage,
   announceNewMessage,
@@ -33,51 +34,8 @@ import {
   listRoom,
   reactToMessage,
   recheckSocketSession,
-  resolveRoom,
   sendMessage,
-  type Room,
-  type ReactOutcome,
-  type SendOutcome,
 } from "./service";
-
-const user = (c: Context<AppEnv>): SessionUser => c.get("user") as SessionUser;
-
-const noRoom = (c: Context) =>
-  c.json({ error: "no_room", message: "Pick a program to open its chat." }, 400);
-
-// The same body for a course room the user is not in and one that does not exist.
-const roomNotFound = (c: Context) =>
-  c.json({ error: "not_found", message: "That chat room is not available." }, 404);
-
-/** The room a request names, or the response to send instead. */
-async function roomOf(
-  c: Context<AppEnv>,
-  query: { program?: string; course?: string },
-): Promise<Room | Response> {
-  const room = await resolveRoom(getDb(c.env.DB), user(c), query);
-  if (room === "no_room") return noRoom(c);
-  if (room === "not_found") return roomNotFound(c);
-  return room;
-}
-
-const mutedResponse = (c: Context, m: Extract<SendOutcome | ReactOutcome, { kind: "muted" }>) =>
-  c.json(
-    {
-      error: "muted",
-      message: "You're muted in chat, so you can't send messages or react right now.",
-      until: m.until,
-      reason: m.reason,
-    } satisfies z.infer<typeof chatMuted>,
-    403,
-  );
-
-const cooldownResponse = (c: Context, retryAfterMs: number) => {
-  c.header("Retry-After", String(Math.ceil(retryAfterMs / 1000)));
-  return c.json(
-    { error: "cooldown", message: "You can send messages again shortly. Try again later." },
-    429,
-  );
-};
 
 /**
  * Chat, mounted at /api/chat. A student's program room always comes from their own student ID; the
@@ -150,6 +108,9 @@ export const chatRoutes = new Hono<AppEnv>()
 
   .use(requireUser)
 
+  // Uploads of files, photos and voice notes, and their downloads.
+  .route("/", chatFileRoutes)
+
   // The caller's own rooms, for the chat list.
   .get("/rooms", async (c) =>
     c.json({
@@ -185,6 +146,8 @@ export const chatRoutes = new Hono<AppEnv>()
         return cooldownResponse(c, result.retryAfterMs);
       case "rate_limited":
         return rateLimitedResponse(c, result.result);
+      case "files_refused":
+        return c.json({ error: "files_unavailable", message: result.message }, 400);
       case "reply_unavailable":
         return c.json(
           {

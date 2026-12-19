@@ -40,6 +40,7 @@ const allItems: ChatMessage[] = Array.from({ length: 30 }, (_, i) => ({
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
 }));
 
 class IdleSocket {

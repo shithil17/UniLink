@@ -1,3 +1,4 @@
+import type { ChatAttachment } from "../../shared/schemas/chat";
 import type { PushSender } from "../adapters/push";
 import type { Db } from "../db/client";
 import { chatMessagePostType } from "../features/chat/postTypes";
@@ -19,6 +20,8 @@ export type ModeratedPostType = {
   screenedText(row: Record<string, unknown>): string[];
   /** The keys of the post's photos, cover first, so the queue can show a mod what was uploaded. Optional. */
   photos?(db: Db, id: number): Promise<string[]>;
+  /** The files, photos and voice notes of the post, so the queue can show a mod what was sent. Optional. */
+  attachments?(db: Db, id: number): Promise<ChatAttachment[]>;
   /**
    * Runs once a mod approves a held post, after the author is told: the side effect the post would have
    * had if the screen had published it (a fan-out notification, say). Optional.

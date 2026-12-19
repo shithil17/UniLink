@@ -13,6 +13,7 @@ const message: ChatMessage = {
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
 };
 
 const ids = (

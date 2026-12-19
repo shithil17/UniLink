@@ -2,7 +2,8 @@ import type { z } from "zod";
 import { chatRefusalMessage } from "../../../shared/rejectReasons";
 import {
   CHAT_REACTION_KEYS,
-  cutQuote,
+  messagePreview,
+  type ChatAttachment,
   type ChatMessage,
   type ChatReactionKey,
   type ChatReactResult,
@@ -30,7 +31,14 @@ import { probingCooldown, recordRejection } from "../../moderation/probing";
 import { recordScreening } from "../../moderation/record";
 import { forceReviewFromEnv, moderationValues, screen } from "../../moderation/screen";
 import { pageParams, toPage } from "../../paging";
-import { chatRepo, isExpired, type ChatRow, type ReactionSummary } from "../../repos/chat";
+import {
+  chatRepo,
+  isExpired,
+  type ChatRow,
+  type Quote,
+  type ReactionSummary,
+} from "../../repos/chat";
+import { chatFilesRepo, type ChatFileRow } from "../../repos/chatFiles";
 import { routineRepo } from "../../repos/routine";
 import { sessionsRepo } from "../../repos/sessions";
 import { usersRepo } from "../../repos/users";
@@ -128,9 +136,14 @@ const countsOf = (summary: ReactionSummary | undefined): ChatReactResult["reacti
     return count ? [{ reaction, count }] : [];
   });
 
+/** A quote as the room shows it: a message with no text reads "Photo", "Voice note" or its file name. */
+const quoteView = (q: Quote | undefined, attachments: ChatAttachment[] = []) =>
+  q ? { ...q, body: messagePreview(q.body, attachments) } : null;
+
 /**
- * Rows as the room shows them, with their reaction counts and reply quotes loaded in two queries
- * however many rows there are. No user id, email, full name or student ID is ever in the view.
+ * Rows as the room shows them, with their reaction counts, reply quotes and attachments loaded in
+ * three queries however many rows there are (the attachments of quoted messages come with them, so a
+ * quote of a photo reads "Photo"). No user id, email, full name or student ID is ever in the view.
  */
 export async function toViews(
   db: Db,
@@ -140,16 +153,14 @@ export async function toViews(
   now: number,
 ): Promise<ChatMessage[]> {
   const repo = chatRepo(db);
-  const [reactions, quotes] = await Promise.all([
+  const quoted = rows.flatMap((r) => (r.replyToId === null ? [] : [r.replyToId]));
+  const [reactions, quotes, attachments] = await Promise.all([
     repo.reactionsFor(
       rows.map((r) => r.id),
       viewerId,
     ),
-    repo.quotesFor(
-      rows.flatMap((r) => (r.replyToId === null ? [] : [r.replyToId])),
-      roomKey,
-      now,
-    ),
+    repo.quotesFor(quoted, roomKey, now),
+    chatFilesRepo(db).attachmentsFor([...rows.map((r) => r.id), ...quoted]),
   ]);
   return rows.map((r) => {
     const summary = reactions.get(r.id);
@@ -161,9 +172,15 @@ export async function toViews(
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
       replyTo:
-        r.replyToId === null ? null : { id: r.replyToId, message: quotes.get(r.replyToId) ?? null },
+        r.replyToId === null
+          ? null
+          : {
+              id: r.replyToId,
+              message: quoteView(quotes.get(r.replyToId), attachments.get(r.replyToId)),
+            },
       reactions: countsOf(summary),
       myReaction: summary?.mine ?? null,
+      attachments: attachments.get(r.id) ?? [],
     };
   });
 }
@@ -198,6 +215,8 @@ export type SendOutcome =
   | { kind: "cooldown"; retryAfterMs: number }
   | { kind: "rate_limited"; result: RateLimitResult }
   | { kind: "reply_unavailable" }
+  // The files can't go with this message: wrong room or shape, or one is missing, used or expired.
+  | { kind: "files_refused"; message: string }
   // `created` is false for a retry of a message already stored: nothing new to broadcast.
   | { kind: "published"; message: ChatMessage; created: boolean }
   | { kind: "pending_review" }
@@ -205,9 +224,9 @@ export type SendOutcome =
   | { kind: "gone" }
   | { kind: "refused"; message: string };
 
-/** The refusal text for a body, built from the rules' verdict. Pure: no counting, no audit row. */
-async function refusalMessage(body: string, env: ScreenEnv) {
-  const outcome = await screen({ texts: [body] }, { forceReview: forceReviewFromEnv(env) });
+/** The refusal text for a body and its file names, built from the rules' verdict. Pure: no counting, no audit row. */
+async function refusalMessage(texts: string[], env: ScreenEnv) {
+  const outcome = await screen({ texts }, { forceReview: forceReviewFromEnv(env) });
   return chatRefusalMessage(outcome.category, outcome.flags.find((f) => f.rule === "url")?.link);
 }
 
@@ -230,7 +249,39 @@ async function outcomeOfRow(
   if (row.status === "pending_review") return { kind: "pending_review" };
   // Refused: say it again without counting another rejection. The rules are pure, so re-running them
   // only rebuilds the words (which link problem it was).
-  return { kind: "refused", message: await refusalMessage(row.body, env) };
+  const names = (await chatFilesRepo(db).attachmentsFor([row.id])).get(row.id) ?? [];
+  return {
+    kind: "refused",
+    message: await refusalMessage(
+      [row.body, ...names.map((a) => a.name)].filter((t) => t !== ""),
+      env,
+    ),
+  };
+}
+
+const FILES_UNAVAILABLE = "One of the files isn't ready or has expired. Add it again.";
+
+/**
+ * The files a send carries, or the refusal. Course rooms only. Each must be the sender's own stored,
+ * unattached, unexpired upload for this room, and a voice note goes alone with no text. The save
+ * checks eligibility again inside its batch; this read gives the names to screen and a clear reason.
+ */
+async function sendableFiles(
+  db: Db,
+  user: Pick<SessionUser, "id">,
+  room: Room,
+  input: ChatSendInput,
+  now: number,
+): Promise<ChatFileRow[] | Extract<SendOutcome, { kind: "files_refused" }>> {
+  if (input.fileIds.length === 0) return [];
+  const refuse = (message: string) => ({ kind: "files_refused", message }) as const;
+  if (room.kind !== "course") return refuse("Files can only be sent in course rooms.");
+  const files = await chatFilesRepo(db).findSendable(input.fileIds, user.id, room.key, now);
+  if (files.length !== input.fileIds.length) return refuse(FILES_UNAVAILABLE);
+  if (files.some((f) => f.kind === "voice") && (files.length > 1 || input.body !== "")) {
+    return refuse("A voice note is sent on its own, with no text or other files.");
+  }
+  return files;
 }
 
 /**
@@ -279,19 +330,35 @@ export async function sendMessage(
     return { kind: "reply_unavailable" };
   }
 
-  const outcome = await screen({ texts: [input.body] }, { forceReview: forceReviewFromEnv(env) });
-  const { row, created } = await repo.insert(
-    {
-      authorId: user.id,
-      programCode: room.programCode,
-      roomKey: room.key,
-      body: input.body,
-      replyToId: input.replyToId ?? null,
-      clientId: input.clientId,
-    },
-    moderationValues(outcome),
-    now,
+  const files = await sendableFiles(db, user, room, input, now);
+  if (!Array.isArray(files)) return files;
+
+  // File names are text people read, so they are screened with the body. Photos are not: nothing
+  // here reads pixels.
+  const outcome = await screen(
+    { texts: [input.body, ...files.map((f) => f.name)].filter((t) => t !== "") },
+    { forceReview: forceReviewFromEnv(env) },
   );
+  const values = {
+    authorId: user.id,
+    programCode: room.programCode,
+    roomKey: room.key,
+    body: input.body,
+    replyToId: input.replyToId ?? null,
+    clientId: input.clientId,
+  };
+  const saved =
+    files.length === 0
+      ? await repo.insert(values, moderationValues(outcome), now)
+      : await chatFilesRepo(db).insertWithFiles(
+          values,
+          moderationValues(outcome),
+          files.map((f) => f.id),
+          now,
+        );
+  // The files were taken by another send between the check and the save: nothing was saved.
+  if (!saved) return { kind: "files_refused", message: FILES_UNAVAILABLE };
+  const { row, created } = saved;
   // Lost a race with a retry of the same client id: that one already logged it.
   if (!created) return outcomeOfRow(db, env, user, room.key, row, now);
 
@@ -594,6 +661,7 @@ export async function listOwnRooms(
     rooms.map((r) => r.key),
     now,
   );
+  const attachments = await chatFilesRepo(db).attachmentsFor([...latest.values()].map((m) => m.id));
   const items = rooms.map((r) => {
     const m = latest.get(r.key);
     return {
@@ -604,7 +672,7 @@ export async function listOwnRooms(
         ? {
             id: m.id,
             username: m.username,
-            preview: cutQuote(m.body),
+            preview: messagePreview(m.body, attachments.get(m.id) ?? []),
             createdAt: m.createdAt,
             expiresAt: m.expiresAt,
           }

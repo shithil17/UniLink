@@ -21,7 +21,7 @@ import { resourceFilesRepo, type ResourceFileRow } from "../../repos/resourceFil
 import { resourceRequestsRepo } from "../../repos/resources";
 import { resourceSharesRepo } from "../../repos/resourceShares";
 import { validateJson } from "../../validate";
-import { attachmentDisposition, downloadDecision } from "./access";
+import { attachmentDisposition, downloadDecision, FILE_SECURITY_HEADERS } from "./access";
 import { notFound, paramId, postBlocked, sessionUser, storageUnavailable } from "./http";
 import { requestState } from "./view";
 
@@ -272,11 +272,8 @@ export const fileRoutes = new Hono<AppEnv>()
         "content-length": String(object.size),
         "content-disposition": attachmentDisposition(file.name),
         // Never rendered by the app's origin, never cached by a shared cache, never sniffed.
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox; default-src 'none'",
+        ...FILE_SECURITY_HEADERS,
         "cache-control": "private, no-store",
-        "cross-origin-resource-policy": "same-origin",
-        "referrer-policy": "no-referrer",
       },
     });
   });

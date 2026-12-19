@@ -103,10 +103,12 @@ export function ChatList() {
   }, [onList]);
   useEffect(() => clearOpenedFromList, []);
 
+  // From `lg` the room is already beside the list: switching replaces it so Back is not a pile of
+  // rooms, and nothing is marked, because the entry below the room is then not necessarily the list.
+  const replaces = lg && inRoom;
   const open = (sel: ChatRoomSel) => {
-    markOpenedFromList(sel);
-    // From `lg` the room is already beside the list: switching replaces it so Back is not a pile of rooms.
-    void navigate({ ...roomTarget(sel), replace: lg && inRoom });
+    if (!replaces) markOpenedFromList(sel);
+    void navigate({ ...roomTarget(sel), replace: replaces });
   };
 
   const ordered = orderRooms(rooms.data?.rooms ?? []);
@@ -175,10 +177,12 @@ export function ChatList() {
               <li key={roomId(sel)}>
                 <Link
                   {...roomTarget(sel)}
-                  replace={lg && inRoom}
+                  replace={replaces}
                   data-room-id={roomId(sel)}
                   aria-current={here ? "page" : undefined}
-                  onClick={() => markOpenedFromList(sel)}
+                  onClick={() => {
+                    if (!replaces) markOpenedFromList(sel);
+                  }}
                   className={`flex min-h-[72px] items-center gap-3 px-4 py-3 text-ink hover:bg-tint active:bg-tint aria-[current=page]:bg-tint focus-visible:-outline-offset-2 ${focusRing}`}
                 >
                   <RowMark room={room} />

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ChatAttachment } from "../../../shared/schemas/chat";
 import type { modReport } from "../../../shared/schemas/moderation";
 import type { Db } from "../../db/client";
 import type { ReportWithReporter } from "../../repos/reports";
@@ -12,10 +13,14 @@ export type ModReportView = z.infer<typeof modReport>;
 export async function toModReports(db: Db, rows: ReportWithReporter[]): Promise<ModReportView[]> {
   const labels = new Map<string, string>();
   const ownerIds = new Map<string, number>();
+  const attachments = new Map<string, ChatAttachment[]>();
   for (const [type, target] of Object.entries(reportTargets)) {
     const ids = rows.filter((r) => r.targetType === type).map((r) => Number(r.targetId));
     for (const [id, label] of await target.labels(db, ids)) labels.set(`${type}:${id}`, label);
     for (const [id, owner] of await target.owners(db, ids)) ownerIds.set(`${type}:${id}`, owner);
+    for (const [id, files] of (await target.attachments?.(db, ids)) ?? []) {
+      attachments.set(`${type}:${id}`, files);
+    }
   }
   const usernames = await usersRepo(db).usernamesByIds([...ownerIds.values()]);
   return rows.map((r) => ({
@@ -30,5 +35,6 @@ export async function toModReports(db: Db, rows: ReportWithReporter[]): Promise<
     createdAt: r.createdAt,
     resolvedAt: r.resolvedAt,
     resolveNote: r.resolveNote,
+    attachments: attachments.get(`${r.targetType}:${r.targetId}`) ?? [],
   }));
 }

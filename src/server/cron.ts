@@ -7,6 +7,7 @@ import { lostFoundPosts } from "./db/schema";
 import { limits } from "./limits";
 import { purgeDueWithPhotos } from "./photos/purge";
 import { chatRepo } from "./repos/chat";
+import { chatFilesRepo } from "./repos/chatFiles";
 import { lostFoundPurgeWindow } from "./repos/lostFound";
 import { resourceFilesRepo } from "./repos/resourceFiles";
 import { resourceRequestsRepo } from "./repos/resources";
@@ -108,6 +109,32 @@ export const purgeLostFound: CronJob = {
 };
 
 /**
+ * Files, photos and voice notes in course rooms that are due: those of a message due for purge (its
+ * own expiry, however it was removed, except one in the mod queue or with an open report), and
+ * uploads no message took once their window and a margin are over. R2 objects go first, in batched
+ * deletes of at most `purgeBatch` keys, and only then the rows, so a storage failure throws before any
+ * row changes and the next run retries. Runs before the message purge, which leaves a message with
+ * file rows alone.
+ */
+export const purgeChatFiles: CronJob = {
+  name: "chat_files:due",
+  targetType: "chat_file",
+  async run(db, now, _env, deps) {
+    const files = chatFilesRepo(db);
+    let n = 0;
+    for (let round = 0; round < limits.chat.purge.maxBatches; round++) {
+      const due = await files.listDue(now, limits.chat.files.purgeBatch);
+      if (due.length === 0) break;
+      if (!deps.files) throw new Error("file store unavailable");
+      await deps.files.delete(due.map((f) => f.objectKey));
+      n += await files.deleteRows(due.map((f) => f.id));
+      if (due.length < limits.chat.files.purgeBatch) break;
+    }
+    return n;
+  },
+};
+
+/**
  * Chat messages a day old, whatever their status, except ones with an open report or waiting in the
  * mod queue. Reactions go by cascade. Bounded batches per run (`limits.chat.purge`).
  */
@@ -130,6 +157,7 @@ export const cronJobs: readonly CronJob[] = [
   purgeOldResourceShares,
   purgeResourceFiles,
   purgeLostFound,
+  purgeChatFiles,
   purgeChatMessages,
   purgeChatMutes,
 ];

@@ -16,7 +16,7 @@ import {
 import { cutQuote, type ChatReactionKey } from "../../shared/schemas/chat";
 import type { Term } from "../../shared/terms";
 import type { Db } from "../db/client";
-import { chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
+import { chatFiles, chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
 import { limits } from "../limits";
 import { purgeRule } from "./postKit";
 import { visibleTo } from "./visibility";
@@ -83,7 +83,8 @@ export function chatPurgeWindow(now: number): SQL {
 /**
  * One batch as a single statement: delete the due rows, oldest first, at most `limit`. Ordered by
  * `expires_at` (then id) rather than id alone, so SQLite walks `chat_messages_expires_idx` instead of
- * scanning the table in id order.
+ * scanning the table in id order. A message that still has file rows is left: its files are deleted
+ * first (bytes, then rows), so a failed storage delete can never lose the keys.
  */
 export const purgeBatchQuery = (db: Db, now: number, limit: number) =>
   db.delete(t).where(
@@ -92,7 +93,12 @@ export const purgeBatchQuery = (db: Db, now: number, limit: number) =>
       db
         .select({ id: t.id })
         .from(t)
-        .where(purgeRule("chat_message", t.id, chatPurgeWindow(now)))
+        .where(
+          and(
+            purgeRule("chat_message", t.id, chatPurgeWindow(now)),
+            sql`not exists (select 1 from ${chatFiles} where ${chatFiles.messageId} = ${t.id})`,
+          ),
+        )
         .orderBy(asc(t.expiresAt), asc(t.id))
         .limit(limit),
     ),

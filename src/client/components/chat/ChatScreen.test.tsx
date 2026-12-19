@@ -45,6 +45,7 @@ function msg(
     replyTo: null,
     reactions: [],
     myReaction: null,
+    attachments: [],
     ...over,
   };
 }

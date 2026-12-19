@@ -24,6 +24,7 @@ const post: ModQueuePost = {
   id: 3,
   text: ["Found a black umbrella"],
   photos: [],
+  attachments: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,
@@ -168,6 +169,7 @@ const report: ModReport = {
   createdAt: 1,
   resolvedAt: null,
   resolveNote: null,
+  attachments: [],
 };
 
 describe("ReportRow", () => {

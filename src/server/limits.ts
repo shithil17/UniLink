@@ -67,6 +67,14 @@ import {
   CHAT_MUTE_LENGTHS,
   CHAT_QUOTE_MAX_LENGTH,
 } from "../shared/schemas/chat.ts";
+import {
+  CHAT_FILE_MAX_BYTES,
+  CHAT_FILES_PER_MESSAGE,
+  CHAT_UPLOAD_WINDOW_MS,
+  CHAT_VOICE_MAX_BYTES,
+  CHAT_VOICE_MAX_MS,
+  CHAT_VOICE_MIN_MS,
+} from "../shared/chatFiles.ts";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE_PX, PHOTOS_MAX } from "../shared/photos.ts";
 import { STUDENT_ID_MAX_AGE_YEARS } from "../shared/studentId.ts";
 import { RESOURCE_URL_MAX_LENGTH } from "../shared/resourceUrl.ts";
@@ -290,6 +298,31 @@ export const limits = {
     resyncMaxPages: CHAT_RESYNC_MAX_PAGES,
     // ceiling: generous, because every dropped connection reconnects (a deploy drops all of them at once); this only stops a loop hammering the upgrade route. Revisit if students report being refused.
     connect: { limit: 60, windowMs: MINUTE },
+    /** Files, photos and voice notes in course rooms (private R2 bucket `RESOURCE_FILES`, keys under `chat/`). */
+    files: {
+      // ceiling: a handful of notes or photos with one message; more is an album, which a link serves better. Defined in shared code for the composer. Revisit if students hit it.
+      perMessage: CHAT_FILES_PER_MESSAGE,
+      // ceiling: uploads stream through the Worker (100 MB request limit); 25 MB fits slides and a short phone clip, and a message holds up to 5. Defined in shared code. Revisit with a presigned-URL upload if students need bigger files.
+      maxBytes: CHAT_FILE_MAX_BYTES,
+      // ceiling: 2 minutes at 32 kbps is about 0.5 MB, so 2 MB leaves room for a higher bitrate. Defined in shared code. Revisit if a browser records much larger.
+      voiceMaxBytes: CHAT_VOICE_MAX_BYTES,
+      // ceiling: a note shorter than a second is a mis-tap and longer than two minutes is a call. The length is display text from the recording browser; the byte cap is the real limit. Defined in shared code. Revisit if students ask for longer notes.
+      voiceMinMs: CHAT_VOICE_MIN_MS,
+      voiceMaxMs: CHAT_VOICE_MAX_MS,
+      // ceiling: an upload is set up and sent in one sitting; an unfinished one is purged after this plus the margin below. Defined in shared code. Revisit if large uploads on slow phones run out of time.
+      uploadWindowMs: CHAT_UPLOAD_WINDOW_MS,
+      // ceiling: a send checks its files are inside their window and then attaches them in one D1 batch, so a send in flight finishes in seconds; an hour of margin means the purge never takes a file a send could still attach. Revisit if sends are ever slower than that.
+      purgeMarginMs: HOUR,
+      // ceiling: R2 bills past its free tier, so the byte caps are the spending limit: 100 MB per student a day and 2 GB across the app a day, kept 7 days, is at most about 16 GB stored (about $0.24 a month before the free tier). They count what is set up, voice notes and photos included, so an abandoned upload still counts. Materials uploads share the bucket under their own cap. Revisit with real usage.
+      bytesPerUserPerDay: 100 * 1024 * 1024,
+      bytesPerDay: 2 * 1024 * 1024 * 1024,
+      // ceiling: a busy student sends a few files and voice notes an hour; this stops a loop. Revisit if students report hitting it.
+      uploads: { limit: 30, windowMs: HOUR },
+      // ceiling: opening a room loads every photo in it (up to a page of 50), and a photo then stays in the browser cache until its message expires; this stops a loop from running up R2 reads. Revisit if students report hitting it.
+      downloads: { limit: 600, windowMs: HOUR },
+      // ceiling: one purge run deletes at most this many files in at most `chat.purge.maxBatches` rounds, and R2's batched delete takes up to 1,000 keys. The rest go the next night. Revisit if files pile up faster than that.
+      purgeBatch: 1000,
+    },
   },
   // These are product and cost controls, not just UI hints: the API and cleanup job read the same
   // values, so students see the same file limits the server enforces and R2 storage can be bounded.

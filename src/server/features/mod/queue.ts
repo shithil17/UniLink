@@ -50,6 +50,7 @@ function postSource(db: Db, targetType: string, postTypes: ModeratedPostTypes): 
               // Student IDs and card numbers can sit in a rejected post that was sent to the queue.
               text: type.screenedText(p.row).map(redactText),
               photos: (await type.photos?.(db, p.id)) ?? [],
+              attachments: (await type.attachments?.(db, p.id)) ?? [],
               author: p.username,
               category: reasonCategory.catch("fine").parse(p.category),
               confidence: p.confidence,

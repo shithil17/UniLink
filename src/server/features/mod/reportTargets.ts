@@ -1,8 +1,10 @@
 import type { z } from "zod";
+import { messagePreview, type ChatAttachment } from "../../../shared/schemas/chat";
 import type { reportTargetType } from "../../../shared/schemas/common";
 import { programCodeOfSuffix } from "../../../shared/studentId";
 import type { Db } from "../../db/client";
 import { chatRepo } from "../../repos/chat";
+import { chatFilesRepo } from "../../repos/chatFiles";
 import { lostFoundRepo } from "../../repos/lostFound";
 import { resourceRequestsRepo, resourceSubmissionsRepo } from "../../repos/resources";
 import { resourceSharesRepo } from "../../repos/resourceShares";
@@ -25,6 +27,8 @@ export type ReportTarget = {
   labels(db: Db, ids: number[]): Promise<Map<number, string>>;
   /** The owner's user id (the user themself for a user), by target id. Missing ids have no owner. */
   owners(db: Db, ids: number[]): Promise<Map<number, number>>;
+  /** The files, photos and voice notes of each target, so mods can open what was sent. Optional. */
+  attachments?(db: Db, ids: number[]): Promise<Map<number, ChatAttachment[]>>;
 };
 
 export const reportTargets: Record<ReportTargetType, ReportTarget> = {
@@ -108,7 +112,17 @@ export const reportTargets: Record<ReportTargetType, ReportTarget> = {
       );
       return room ? { ownerId: message.authorId } : null;
     },
-    labels: (db, ids) => chatRepo(db).labelsByIds(ids),
+    async labels(db, ids) {
+      // A message with no text is named by what it carries: "Photo", "Voice note" or the file name.
+      const labels = await chatRepo(db).labelsByIds(ids);
+      const bare = ids.filter((id) => labels.get(id) === "");
+      if (bare.length > 0) {
+        const attachments = await chatFilesRepo(db).attachmentsFor(bare);
+        for (const id of bare) labels.set(id, messagePreview("", attachments.get(id) ?? []));
+      }
+      return labels;
+    },
     owners: (db, ids) => chatRepo(db).authorIdsByIds(ids),
+    attachments: (db, ids) => chatFilesRepo(db).attachmentsFor(ids),
   },
 };
