@@ -1,4 +1,4 @@
-﻿/**
+/**
  * FRONTEND / HERO: animated banner above the request form.
  * Shows the selected ride type driving along a city road: a bike for Bike, a sedan for Car,
  * a van with passengers for Shared, a bus for NSU Bus. Pure SVG + CSS, no images, no libraries.

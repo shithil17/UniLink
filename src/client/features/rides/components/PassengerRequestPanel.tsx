@@ -1,21 +1,13 @@
-﻿/**
- * FRONTEND / PASSENGER: shown while a request is open. Live driver counter-fares appear here;
- * the passenger accepts or declines each one. (Accepting a bid confirms the ride and unlocks the trip panel.)
+/**
+ * FRONTEND / PASSENGER: Clean searching screen while a ride request is open.
+ * Shows only the searching animation banner, compact route/fare, live offers (only when received), and cancel button.
  */
-import { Calendar, CheckCircle, Search, XCircle } from "lucide-react";
+import { Calendar, CheckCircle, XCircle } from "lucide-react";
 import type { RequestView } from "../../../../shared/schemas/rides";
 import { RIDE_TYPE_LABEL, ago, taka, whenLabel } from "../format";
 import { useRideActions } from "../hooks";
-import {
-  Avatar,
-  Pill,
-  Rating,
-  RouteBox,
-  SectionTitle,
-  cardClass,
-  outlineBtn,
-  primaryBtn,
-} from "./parts";
+import { TripStageAnimation } from "./TripStageAnimation";
+import { Avatar, Pill, Rating, SectionTitle, cardClass, outlineBtn, primaryBtn } from "./parts";
 
 export function PassengerRequestPanel({
   userId,
@@ -28,52 +20,48 @@ export function PassengerRequestPanel({
   const busy = actions.acceptBid.isPending || actions.declineBid.isPending;
 
   return (
-    <section className={cardClass + " space-y-5"} aria-label="Your ride request">
-      <div className="space-y-3 text-center">
-        <div className="relative mx-auto flex h-16 w-16 items-center justify-center">
-          <div className="absolute inset-0 animate-ping rounded-full bg-ride-coral/20" />
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-ride-ink text-ride-card shadow-md">
-            <Search className="h-6 w-6 animate-pulse" />
+    <section className={cardClass + " space-y-4"} aria-label="Your ride request">
+      <TripStageAnimation
+        stage="searching"
+        rideType={request.rideType}
+        title={`Finding ${RIDE_TYPE_LABEL[request.rideType]} Riders...`}
+        badgeText={`${request.distanceKm} km · ${ago(request.createdAt)}`}
+        subtitle="Broadcasting your request to nearby NSU riders"
+      />
+
+      {/* Compact Route & Offered Fare */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-ride-line bg-ride-card p-3">
+        <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-ride-accent" />
+            <p className="truncate font-semibold text-ride-ink">{request.pickup.label}</p>
           </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-ride-coral" />
+            <p className="truncate font-semibold text-ride-ink">{request.destination.label}</p>
+          </div>
+          {request.timingMode === "schedule" && (
+            <p className="flex items-center gap-1 pl-4 text-[11px] font-bold text-ride-warn-ink">
+              <Calendar className="h-3 w-3" /> {whenLabel(request)}
+            </p>
+          )}
         </div>
-        <div>
-          <h3 className="text-base font-bold text-ride-ink">
-            Searching for nearby {RIDE_TYPE_LABEL[request.rideType].toLowerCase()} drivers…
-          </h3>
-          <p className="mt-1 text-xs text-ride-muted">
-            Your fare: <strong className="text-ride-ink">{taka(request.offeredFareBdt)}</strong> ·{" "}
-            {request.distanceKm} km · posted {ago(request.createdAt)}
+
+        <div className="shrink-0 rounded-xl bg-ride-bg px-3 py-2 text-right">
+          <p className="text-[10px] font-bold tracking-wider text-ride-muted uppercase">
+            Your Offer
           </p>
+          <p className="text-base font-extrabold text-ride-ink">{taka(request.offeredFareBdt)}</p>
         </div>
       </div>
 
-      <RouteBox
-        pickup={request.pickup.label}
-        destination={request.destination.label}
-        extra={
-          request.timingMode === "schedule" && (
-            <p className="flex items-center gap-1 font-bold text-ride-warn-ink">
-              <Calendar className="h-3.5 w-3.5" /> Scheduled for {whenLabel(request)}
-            </p>
-          )
-        }
-      />
-
-      <div className="space-y-2.5">
-        <SectionTitle
-          right={
-            <Pill tone={request.bids.length ? "ok" : "muted"}>{request.bids.length} live</Pill>
-          }
-        >
-          Driver offers
-        </SectionTitle>
-        {request.bids.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-ride-line py-5 text-center text-xs text-ride-muted">
-            No counter-offers yet. A driver can accept {taka(request.offeredFareBdt)} straight away
-            or send a different fare. This screen updates by itself.
-          </p>
-        ) : (
-          request.bids.map((bid) => {
+      {/* Show Driver Offers ONLY when at least 1 offer arrives */}
+      {request.bids.length > 0 && (
+        <div className="space-y-2.5">
+          <SectionTitle right={<Pill tone="ok">{request.bids.length} live</Pill>}>
+            Driver offers
+          </SectionTitle>
+          {request.bids.map((bid) => {
             const diff = bid.counterFareBdt - request.offeredFareBdt;
             return (
               <div
@@ -93,7 +81,9 @@ export function PassengerRequestPanel({
                   <div className="text-right">
                     <p className="text-lg font-bold text-ride-ink">{taka(bid.counterFareBdt)}</p>
                     <p
-                      className={`text-[10px] font-bold ${diff > 0 ? "text-ride-coral" : "text-ride-ok-ink"}`}
+                      className={`text-[10px] font-bold ${
+                        diff > 0 ? "text-ride-coral" : "text-ride-ok-ink"
+                      }`}
                     >
                       {diff === 0 ? "your fare" : `${diff > 0 ? "+" : "-"}${taka(Math.abs(diff))}`}
                     </p>
@@ -124,9 +114,9 @@ export function PassengerRequestPanel({
                 </div>
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
 
       <button
         type="button"

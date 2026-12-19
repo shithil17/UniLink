@@ -4,7 +4,7 @@
  * person who acted sees the result instantly and the other side sees it within one poll.
  * To go faster or switch to WebSockets later, change only this file.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/api";
 import type { MessageView, RideType } from "../../../shared/schemas/rides";
@@ -12,6 +12,8 @@ import { ridesApi } from "./api";
 
 export const POLL_MS = 2500;
 const CHAT_POLL_MS = 1500;
+/** Chat drawer closed (only the unread badge needs it) or the trip is over: poll gently. */
+const CHAT_IDLE_POLL_MS = 5000;
 const OFFERS_POLL_MS = 6000;
 
 export function useCurrentTrips(userId: number) {
@@ -36,6 +38,8 @@ export function useOpenRequests(userId: number, type: RideType, enabled: boolean
     queryKey: ["rides", userId, "open-requests", type],
     queryFn: () => ridesApi.openRequests(type),
     refetchInterval: POLL_MS,
+    // Switching Bike / Car / Shared keeps the old list on screen until the new one arrives (no jump).
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -59,7 +63,7 @@ export function useOffers(userId: number, mine: boolean, enabled = true) {
 }
 
 /** Chat: only fetches messages newer than the last one it already has. */
-export function useTripMessages(userId: number, tripId: number, open: boolean) {
+export function useTripMessages(userId: number, tripId: number, open: boolean, live = true) {
   const qc = useQueryClient();
   const key = ["rides", userId, "messages", tripId] as const;
   return useQuery({
@@ -69,7 +73,7 @@ export function useTripMessages(userId: number, tripId: number, open: boolean) {
       const fresh = await ridesApi.messages(tripId, prev.at(-1)?.id ?? 0);
       return fresh.length > 0 ? [...prev, ...fresh] : prev;
     },
-    refetchInterval: open ? CHAT_POLL_MS : false,
+    refetchInterval: open && live ? CHAT_POLL_MS : live ? CHAT_IDLE_POLL_MS : false,
     staleTime: 0,
   });
 }
@@ -112,6 +116,7 @@ export function useRideActions(userId: number) {
       (a: { id: number; status: Parameters<typeof ridesApi.setTripStatus>[1] }) =>
         ridesApi.setTripStatus(a.id, a.status),
     ),
+    confirmTrip: useAction((id: number) => ridesApi.confirmTrip(id), "Ride confirmed!"),
     rateTrip: useAction(
       (a: { id: number; rating: number }) => ridesApi.rateTrip(a.id, a.rating),
       "Rating submitted!",

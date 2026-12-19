@@ -1,4 +1,4 @@
-﻿/**
+/**
  * FRONTEND / PASSENGER: the ride request form.
  * Route (pickup/destination) is owned by the page so the map and form stay in sync.
  * Fare starts at a distance-based suggestion that the passenger can raise or lower: that offer is
@@ -99,7 +99,14 @@ export function RideForm({
   const [requestType, setRequestType] = useState<"now" | "schedule">("now");
   const [quickDate, setQuickDate] = useState<QuickDate>(0);
   const [isCustomTime, setIsCustomTime] = useState(false);
-  const [slot, setSlot] = useState("08:00 AM");
+  // Start on the first class slot that is still ahead today (or the first slot when all have passed).
+  const [slot, setSlot] = useState(() => {
+    const ahead = QUICK_TIMES.find((s) => {
+      const t = parseSlot(s);
+      return scheduledEpoch(0, t.hour24, t.minute) > clockNow();
+    });
+    return ahead ?? QUICK_TIMES[0];
+  });
   const [hour, setHour] = useState(8);
   const [minute, setMinute] = useState(0);
   const [period, setPeriod] = useState<"AM" | "PM">("AM");
@@ -117,7 +124,7 @@ export function RideForm({
   }
 
   const nudgeFare = (d: number) =>
-    setFare((f) => Math.min(RIDE_FARE_MAX, Math.max(RIDE_FARE_MIN, f + d)));
+    setFare((f) => Math.min(RIDE_FARE_MAX, Math.max(RIDE_FARE_MIN, (f || 0) + d)));
 
   const chosen = isCustomTime ? { hour24: to24h(hour, period), minute } : parseSlot(slot);
   const scheduledAt = scheduledEpoch(quickDate, chosen.hour24, chosen.minute);
@@ -141,6 +148,10 @@ export function RideForm({
     }
     if (requestType === "schedule" && scheduledAt < clockNow()) {
       toast.error("That time has already passed. Pick a later time.");
+      return;
+    }
+    if (!Number.isInteger(fare) || fare < RIDE_FARE_MIN || fare > RIDE_FARE_MAX) {
+      toast.error(`Offer a fare between ৳${RIDE_FARE_MIN} and ৳${RIDE_FARE_MAX}.`);
       return;
     }
     actions.createRequest.mutate({
@@ -229,7 +240,10 @@ export function RideForm({
                   value={fare}
                   min={RIDE_FARE_MIN}
                   max={RIDE_FARE_MAX}
-                  onChange={(e) => setFare(Math.round(Number(e.target.value)))}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setFare(Number.isFinite(n) ? Math.round(n) : 0);
+                  }}
                   className="w-full rounded-xl border border-ride-line bg-ride-bg py-2.5 pr-3.5 pl-8 text-center text-base font-bold text-ride-ink focus:border-ride-ink focus:outline-none"
                 />
               </div>
@@ -312,7 +326,7 @@ export function RideForm({
                       onClick={() => setIsCustomTime((v) => !v)}
                       className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-all ${
                         isCustomTime
-                          ? "border-ride-coral bg-ride-coral text-white"
+                          ? "border-ride-coral bg-ride-coral text-ride-on-coral"
                           : "border-ride-ink/20 bg-ride-ink/10 text-ride-ink hover:bg-ride-ink/20"
                       }`}
                     >

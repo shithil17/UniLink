@@ -116,6 +116,8 @@ export default defineConfig({
           name: "api",
           include: ["src/**/*.api.test.ts"],
           setupFiles: ["./src/server/test/apply-migrations.ts"],
+          // API files share one local D1 and reset its tables in beforeEach.
+          fileParallelism: false,
         },
       },
     ],

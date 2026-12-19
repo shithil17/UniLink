@@ -89,13 +89,15 @@ const D1_MAX_BOUND_PARAMS = 100;
 
 export const limits = {
   coach: {
-    // ceiling: keeps one user from draining the daily Workers AI allowance. Revisit with real traffic.
+    // ceiling: keeps one user from draining the model allowance. Revisit with real traffic.
     limit: 30,
     windowMs: HOUR,
     // ceiling: keeps a slow model from holding a request open. Revisit once real latency is measured.
     timeoutMs: 8 * SECOND,
-    // ceiling: enough JSON for four course codes and their grades without generating a free-text answer.
+    // ceiling: enough JSON for four course codes and their grades, never a free-text answer.
     maxTokens: 200,
+    // ceiling: retries one transient Gemini 503; revisit against measured availability.
+    gemini503Retries: 1,
     // ceiling: fallback when no semester courses are enrolled, matching the page's estimate.
     defaultProjectionCredits: 9,
   },
@@ -436,4 +438,18 @@ export const rideLimits = {
   tripHistorySize: 10,
   // ceiling: a completed or cancelled trip stays on screen this long so both sides see the outcome. Revisit if people miss the result.
   finishedTripVisibleMs: 10 * MINUTE,
+  // ceiling: time window for both sides to confirm an Auto-Pilot match before auto-cancelling.
+  autoConfirmWindowMs: 1 * MINUTE,
+  // ceiling: timeout for Gemini Auto-Pilot command parsing requests.
+  aiTimeoutMs: 15_000,
+  // ceiling: lookahead horizon for Auto-Pilot rules without an explicit time window.
+  autoNoWindowHorizonMs: 24 * HOUR,
+  // ceiling: max live bids an Auto-Pilot sweep can place per cycle.
+  autoMaxLiveBids: 5,
+  // ceiling: max concurrent active Auto-Pilot rules per driver.
+  autoMaxActiveRules: 5,
+  // ceiling: max Auto-Pilot AI preview/parse calls per user per hour.
+  autoPreviewPerHour: 30,
+  // ceiling: max trip chat messages per user per minute.
+  chatPerMinute: 30,
 } as const;
