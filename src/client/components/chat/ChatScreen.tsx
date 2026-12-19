@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronLeftIcon, MessagesSquareIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer, type ComposerApi } from "@/components/chat/Composer";
@@ -9,13 +9,21 @@ import { RoomList, RoomPickerSheet } from "@/components/chat/RoomPicker";
 import { MuteSheet, type MuteTarget } from "@/components/mod/MuteSheet";
 import { ReportSheet } from "@/components/post/ReportSheet";
 import { MessageList } from "@/components/chat/MessageList";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBlock } from "@/components/ui/error-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildMessageActions } from "@/lib/chatActions";
-import { markChatRead, readsOwnRoom, useDocumentVisible } from "@/lib/chatUnread";
+import { patchLatest, myChatRoomsQuery } from "@/lib/chatRooms";
+import {
+  markOpenedFromList,
+  openedFromList,
+  roomId,
+  roomTarget,
+  type ChatRoomSel,
+} from "@/lib/chatRoute";
+import { markChatRead, roomToRead, useDocumentVisible } from "@/lib/chatUnread";
 import { chatMessageAuthor } from "@/lib/mod";
 import { buildRows } from "@/lib/chatView";
 import { meQuery } from "@/lib/queries";
@@ -57,12 +65,12 @@ function MessagesSkeleton() {
 }
 
 /**
- * The program chat: a header with the room's name and one reserved status line, the messages, and the
+ * One chat room, program or course: a header with the room's name and one reserved status line, the messages, and the
  * composer. It fills the screen it is given (`AppLayout` hides the wordmark and the phone tab bar for
  * it), so only the message list scrolls. The room's messages, socket and sending live in
  * `useChatRoom`; this lays them out.
  */
-export function ChatScreen({ program }: { program?: string }) {
+export function ChatScreen({ room }: { room: ChatRoomSel }) {
   const me = useQuery(meQuery).data ?? null;
   const username = me?.username ?? null;
   const router = useRouter();
@@ -84,8 +92,8 @@ export function ChatScreen({ program }: { program?: string }) {
   const confirm = useConfirm();
   const isStaff = me !== null && me.role !== "student";
 
-  const room = useChatRoom({
-    program,
+  const chat = useChatRoom({
+    room,
     restore: (body, replyToId) => {
       // A refused message goes back into an empty field, with its reply, so it can be fixed.
       if (composerApi.current?.restore(body) && replyToId) setReplyId(replyToId);
@@ -93,7 +101,7 @@ export function ChatScreen({ program }: { program?: string }) {
   });
   useChatViewport(composerBox);
 
-  const { items, pending } = room.state;
+  const { items, pending } = chat.state;
   const rows = useMemo(
     () => buildRows(items, pending, username, now),
     [items, pending, username, now],
@@ -101,36 +109,52 @@ export function ChatScreen({ program }: { program?: string }) {
   const loadedIds = useMemo(() => new Set(items.map((m) => m.id)), [items]);
   const replyTo = replyId === null ? null : (items.find((m) => m.id === replyId) ?? null);
 
-  // The newest message seen in the person's own room (no `?program`) while the chat is open and shown.
-  // It clears the dot at once, and `AppLayout` keeps it off while this is on screen.
+  // The newest message seen in one of the person's own rooms while it is open and shown. It clears
+  // that room's dot at once, and `AppLayout` keeps the nav dot off for the room on screen. A program a
+  // mod opened from the picker is not their own room, so reading it clears nothing.
   const newestId = items.at(-1)?.id ?? 0;
+  const readRoom = roomToRead(me, room);
+  const readKey = readRoom ? (readRoom.kind === "course" ? readRoom.code : "program") : null;
   useEffect(() => {
-    if (
-      username &&
-      readsOwnRoom(me, program) &&
-      visible &&
-      room.status === "ready" &&
-      newestId > 0
-    ) {
-      markChatRead(username, newestId);
+    if (username && readRoom && visible && chat.status === "ready" && newestId > 0) {
+      markChatRead(username, newestId, readRoom);
     }
-  }, [username, me, program, visible, room.status, newestId]);
+    // `readKey` stands for `readRoom`, which is a new object each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [username, readKey, visible, chat.status, newestId]);
 
-  // Another room: replace the entry, so Back leaves the chat instead of walking back through rooms.
+  // The open room's preview in the list follows what arrives here, without asking the server again.
+  const queryClient = useQueryClient();
+  const newest = items.at(-1);
+  const roomRefKind = chat.meta?.kind;
+  const roomRefCode = chat.meta?.code;
+  useEffect(() => {
+    if (!newest || !roomRefKind || !roomRefCode) return;
+    queryClient.setQueryData(myChatRoomsQuery.queryKey, (data) =>
+      patchLatest(data, { kind: roomRefKind, code: roomRefCode }, newest),
+    );
+  }, [queryClient, newest, roomRefKind, roomRefCode]);
+
+  // Landing in a room puts focus on its name, so a screen reader hears where it is.
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  // Another room (staff): replace the entry, so Back does not walk back through rooms.
   // Your own program drops the parameter.
-  const pickRoom = (code: string) => {
+  const pickRoom = (next: ChatRoomSel) => {
     setPickingRoom(false);
-    if (code === room.meta?.programCode) return;
-    void navigate({
-      to: "/chat",
-      search: code === me?.programCode ? {} : { program: code },
-      replace: true,
-    });
+    const target: ChatRoomSel =
+      next.kind === "program" && next.program === me?.programCode ? { kind: "program" } : next;
+    if (roomId(target) === roomId(room)) return;
+    if (openedFromList()) markOpenedFromList(target);
+    void navigate({ ...roomTarget(target), replace: true });
   };
 
+  // Back from a room goes to the list, never out of the app. When the list is the entry just below,
+  // step back to it; otherwise (a link straight into the room) replace this entry with the list.
   const back = () => {
-    if (router.history.canGoBack()) router.history.back();
-    else void navigate({ to: "/" });
+    if (openedFromList() && router.history.canGoBack()) router.history.back();
+    else void navigate({ to: "/chat", replace: true });
   };
 
   const isMine = (m: ChatMessage) => m.username.toLowerCase() === username?.toLowerCase();
@@ -163,16 +187,21 @@ export function ChatScreen({ program }: { program?: string }) {
             title: "Delete message",
             confirmLabel: "Delete",
             destructive: true,
-            lead: "This removes your message for everyone in the room.",
+            lead: "This removes your message for everyone in the chat.",
             facts: [{ label: "Message", value: excerpt(m.body) }],
             effects: ["Replies to it will show “Message unavailable”."],
-            run: () => room.remove(m.id),
+            run: () => chat.remove(m.id),
           }),
       })
     : [];
 
-  const statusText = room.reconnecting ? "Reconnecting…" : "Messages disappear after 24 hours";
-  const empty = room.status === "ready" && rows.length === 0;
+  const course = (chat.meta?.kind ?? room.kind) === "course";
+  const statusText = chat.reconnecting
+    ? "Reconnecting…"
+    : course
+      ? "Messages disappear after 7 days"
+      : "Messages disappear after 24 hours";
+  const empty = chat.status === "ready" && rows.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-app">
@@ -183,30 +212,34 @@ export function ChatScreen({ program }: { program?: string }) {
             size="icon"
             aria-label="Back"
             onClick={back}
-            className="text-ink md:hidden"
+            className="text-ink lg:hidden"
           >
             <ChevronLeftIcon />
           </Button>
-          <div className="min-w-0 flex-1 py-2 pl-1 md:pl-0">
-            <h1 className="h-6 truncate text-lg leading-[1.3] font-semibold text-ink">
-              {room.meta ? (
+          <div className="min-w-0 flex-1 py-2 pl-1 lg:pl-0">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="h-6 truncate text-lg leading-[1.3] font-semibold text-ink outline-none"
+            >
+              {chat.meta ? (
                 isStaff ? (
                   <button
                     type="button"
-                    aria-label={`${room.meta.programName}. Change room`}
+                    aria-label={`${chat.meta.name}. Change room`}
                     onClick={() => setPickingRoom(true)}
                     className={`-mx-1 inline-flex max-w-full items-center gap-1 rounded-control px-1 hover:bg-tint ${focusRing}`}
                   >
-                    <span className="truncate">{room.meta.programName}</span>
+                    <span className="truncate">{chat.meta.name}</span>
                     <ChevronDownIcon
                       aria-hidden="true"
                       className="size-[18px] shrink-0 text-soft"
                     />
                   </button>
                 ) : (
-                  room.meta.programName
+                  chat.meta.name
                 )
-              ) : room.status === "loading" ? (
+              ) : chat.status === "loading" ? (
                 <>
                   <span className="sr-only">Chat</span>
                   <Skeleton className="h-5 w-48 max-w-full" />
@@ -217,25 +250,42 @@ export function ChatScreen({ program }: { program?: string }) {
             </h1>
             {/* One line, always there: the words change, the height never does. */}
             <p aria-live="polite" className="h-5 truncate text-[13px] leading-5 text-soft">
-              {room.status === "no_room" ? "No program yet" : statusText}
+              {chat.status === "no_room"
+                ? "No program yet"
+                : chat.status === "no_access"
+                  ? "Not open to you"
+                  : statusText}
             </p>
           </div>
         </div>
       </header>
 
-      {room.status === "loading" ? (
+      {chat.status === "loading" ? (
         <MessagesSkeleton />
-      ) : room.status === "error" ? (
+      ) : chat.status === "error" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl p-4">
             <ErrorBlock
               title="The chat didn't load"
               message="Check your connection and try again."
-              onRetry={room.reload}
+              onRetry={chat.reload}
             />
           </div>
         </div>
-      ) : room.status === "no_room" ? (
+      ) : chat.status === "no_access" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyState
+            icon={MessagesSquareIcon}
+            title="This chat isn't open to you"
+            description="It opens when the course is in your routine this term."
+            action={
+              <Link to="/routine" className={buttonVariants()}>
+                Open your routine
+              </Link>
+            }
+          />
+        </div>
+      ) : chat.status === "no_room" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {isStaff ? (
             <div className="mx-auto w-full max-w-3xl pt-4">
@@ -257,37 +307,41 @@ export function ChatScreen({ program }: { program?: string }) {
           <EmptyState
             icon={MessagesSquareIcon}
             title="Nobody has written yet"
-            description="Be the first. Say hi to your program."
+            description={
+              course
+                ? "Be the first. Say hi to your class."
+                : "Be the first. Say hi to your program."
+            }
           />
         </div>
       ) : (
         <MessageList
           rows={rows}
-          hasOlder={room.hasOlder}
-          loadingOlder={room.loadingOlder}
-          onLoadOlder={() => void room.loadOlder()}
+          hasOlder={chat.hasOlder}
+          loadingOlder={chat.loadingOlder}
+          onLoadOlder={() => void chat.loadOlder()}
           bubble={{
             me: username,
             canJump: (id) => loadedIds.has(id),
-            onReact: room.react,
+            onReact: chat.react,
             onActions: (m) => {
               setActionsFor(m);
               setActionsOpen(true);
             },
-            onRetry: (id) => void room.retry(id),
-            onDiscard: room.discard,
+            onRetry: (id) => void chat.retry(id),
+            onDiscard: chat.discard,
           }}
         />
       )}
 
-      {room.status === "no_room" ? null : (
+      {chat.status === "no_room" || chat.status === "no_access" ? null : (
         <Composer
           me={username}
           people={items}
-          muted={room.mute}
+          muted={chat.mute}
           replyTo={replyTo}
           onCancelReply={() => setReplyId(null)}
-          onSend={(body, replyToId) => void room.send(body, replyToId)}
+          onSend={(body, replyToId) => void chat.send(body, replyToId)}
           apiRef={composerApi}
           composerRef={composerBox}
         />
@@ -299,7 +353,7 @@ export function ChatScreen({ program }: { program?: string }) {
         myReaction={
           actionsFor ? (items.find((m) => m.id === actionsFor.id)?.myReaction ?? null) : null
         }
-        onReact={(reaction) => actionsFor && room.react(actionsFor.id, reaction)}
+        onReact={(reaction) => actionsFor && chat.react(actionsFor.id, reaction)}
         onClose={() => setActionsOpen(false)}
         onClosed={() => {
           if (!focusAfterClose) return;
@@ -309,7 +363,7 @@ export function ChatScreen({ program }: { program?: string }) {
       />
       <RoomPickerSheet
         open={pickingRoom}
-        current={room.meta?.programCode ?? null}
+        current={chat.meta ? `${chat.meta.kind}:${chat.meta.code}` : null}
         onPick={pickRoom}
         onClose={() => setPickingRoom(false)}
       />

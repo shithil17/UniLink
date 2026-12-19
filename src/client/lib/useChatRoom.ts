@@ -11,6 +11,7 @@ import {
   cutQuote,
   type ChatEvent,
   type ChatMuteState,
+  type ChatRoomRef,
   type ChatReactionKey,
 } from "../../shared/schemas/chat";
 import { ApiError, apiDelete, apiGet, apiPost, apiPut, queryString } from "./api";
@@ -23,23 +24,29 @@ import {
   type ChatState,
 } from "./chatCache";
 import { createReactions } from "./chatReact";
+import { roomId, type ChatRoomSel } from "./chatRoute";
 import { classifySendFailure, newClientId } from "./chatSend";
 import { CHAT_RECONNECTING_DELAY_MS, createChatSocket, type ChatSocket } from "./chatSocket";
 import { meQuery } from "./queries";
 import { toast } from "./toast";
 
-export type ChatRoomStatus = "loading" | "ready" | "error" | "no_room";
+/** `no_room`: a staff account with no program, who picks a room. `no_access`: a course room the person is not in (404). */
+export type ChatRoomStatus = "loading" | "ready" | "error" | "no_room" | "no_access";
 
-type Meta = { programCode: string; programName: string } | null;
+type Meta = ChatRoomRef | null;
 
 const okResult = z.object({ ok: z.boolean() });
 
 // A timer longer than this fires at once; a message's 24 hours is far below it.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-function socketUrl(program: string | undefined) {
+/** The room as the API names it: `?course=` for a course room, `?program=` for a mod's chosen program. */
+const roomParams = (room: ChatRoomSel) =>
+  room.kind === "course" ? { course: room.code } : { program: room.program };
+
+function socketUrl(room: ChatRoomSel) {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${location.host}/api/chat/socket${queryString({ program })}`;
+  return `${scheme}://${location.host}/api/chat/socket${queryString(roomParams(room))}`;
 }
 
 /**
@@ -49,11 +56,11 @@ function socketUrl(program: string | undefined) {
  * wires them to React, the network and the clock.
  */
 export function useChatRoom({
-  program,
+  room,
   restore,
 }: {
-  /** A mod or admin's chosen room; a student's room always comes from the server. */
-  program?: string;
+  /** The room to open. A program room's `program` is a mod or admin's chosen room; a student's always comes from the server. */
+  room: ChatRoomSel;
   /** Gives a refused message's text back to the composer. */
   restore: (body: string, replyToId: number | null) => void;
 }) {
@@ -84,10 +91,17 @@ export function useChatRoom({
   // Resyncs can overlap. One that started earlier must not be applied after a later one was.
   const resyncOrder = useRef(createFetchOrder());
 
+  // The room's identity as a string, so the callbacks below do not change on every render.
+  const key = roomId(room);
+  const roomRef = useRef(room);
+  useEffect(() => {
+    roomRef.current = room;
+  });
   const listPath = useCallback(
     (cursor?: string, limit?: number) =>
-      `/api/chat/messages${queryString({ program, cursor, limit: limit?.toString() })}` as const,
-    [program],
+      `/api/chat/messages${queryString({ ...roomParams(roomRef.current), cursor, limit: limit?.toString() })}` as const,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key],
   );
 
   /** A lost session goes the way the rest of the app handles it: look at who is signed in now. */
@@ -121,7 +135,7 @@ export function useChatRoom({
       );
       if (!resyncOrder.current.accept(seq)) return;
       dispatch({ type: "resync", page: { ...page, ...walked }, buffered: buffer });
-      setMeta({ programCode: page.room.code, programName: page.room.name });
+      setMeta(page.room);
       setMute(page.muted);
       setStatus("ready");
       loadedOnce.current = true;
@@ -134,6 +148,12 @@ export function useChatRoom({
     (err: unknown): "lost" | "no_room" | "other" => {
       if (err instanceof ApiError && err.status === 400 && err.code === "no_room") {
         setStatus("no_room");
+        return "no_room";
+      }
+      // 404: not in this course room (never was, or the course left the routine). Settled, so the
+      // socket is torn down and nothing reconnects.
+      if (err instanceof ApiError && err.status === 404) {
+        setStatus("no_access");
         return "no_room";
       }
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
@@ -157,12 +177,12 @@ export function useChatRoom({
     };
   }, [attempt, resync, handleFetchError]);
 
-  const noRoom = status === "no_room";
+  const noRoom = status === "no_room" || status === "no_access";
   // The live socket: only while this screen is mounted and shown.
   useEffect(() => {
     if (noRoom) return;
     const socket = createChatSocket({
-      url: () => socketUrl(program),
+      url: () => socketUrl(roomRef.current),
       onEvent: (event) => {
         dispatch({ type: "event", event });
         for (const buffer of buffers.current) buffer.push(event);
@@ -211,7 +231,7 @@ export function useChatRoom({
       socket.destroy();
       socketRef.current = null;
     };
-  }, [program, noRoom, resync, handleFetchError]);
+  }, [key, noRoom, resync, handleFetchError]);
 
   // "Reconnecting..." appears only once the socket has been down for a moment.
   useEffect(() => {
@@ -264,7 +284,7 @@ export function useChatRoom({
     async (clientId: string, body: string, replyToId: number | null) => {
       try {
         const result = await apiPost(
-          `/api/chat/messages${queryString({ program })}`,
+          `/api/chat/messages${queryString(roomParams(roomRef.current))}`,
           chatSendResult,
           { body, clientId, ...(replyToId ? { replyToId } : {}) },
         );
@@ -279,6 +299,12 @@ export function useChatRoom({
           toast("A moderator will look at your message before it shows up.");
         }
       } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          // The room closed to them (the course left their routine): nothing to resend.
+          dispatch({ type: "pendingRemove", clientId });
+          setStatus("no_access");
+          return;
+        }
         const failure = classifySendFailure(err);
         if (failure.kind === "unsent") {
           dispatch({ type: "pendingStatus", clientId, status: "failed" });
@@ -300,7 +326,7 @@ export function useChatRoom({
         restoreRef.current(body, replyToId);
       }
     },
-    [program, lostSession],
+    [lostSession],
   );
 
   const send = useCallback(

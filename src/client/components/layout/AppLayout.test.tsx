@@ -28,6 +28,7 @@ async function renderShell(
   path = "/",
   unread?: number,
   chatLatestId: number | null = null,
+  courseChats: { code: string; latestId: number }[] = [],
 ) {
   // Nothing in the shell should hit the network; a failed poll only hides the badge. A test that
   // wants a badge answers the one unread-count request.
@@ -35,7 +36,7 @@ async function renderShell(
     unread === undefined
       ? Promise.reject(new Error("offline"))
       : Promise.resolve(
-          new Response(JSON.stringify({ count: unread, chatLatestId, courseChats: [] }), {
+          new Response(JSON.stringify({ count: unread, chatLatestId, courseChats }), {
             headers: { "content-type": "application/json" },
           }),
         ),
@@ -50,6 +51,8 @@ async function renderShell(
     "/resources",
     "/rides",
     "/chat",
+    "/chat/program",
+    "/chat/course/$code",
     "/lostfound",
     "/routine",
     "/inbox",
@@ -134,7 +137,7 @@ describe("AppLayout navigation", () => {
     ).toEqual([
       "CGPA & RetakesOverview and Retake ROI Lab",
       "RidesCampus carpool and shared rides",
-      "ChatTalk with students in your program",
+      "ChatProgram and course chats",
       "Lost and foundPost and find lost items on campus",
       "RoutineYour classes for the week",
       "ModHeld posts, users and curriculum",
@@ -192,11 +195,76 @@ describe("AppLayout chat dot", () => {
     expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
   });
 
-  it("shows no dot while the chat itself is open", async () => {
+  it("keeps the dot on the chat list, which is not a room being read", async () => {
     await renderShell({ ...user("student"), username: "dot_c" }, "/chat", 0, 9);
+    await waitFor(() => expect(screen.getAllByTestId("chat-dot").length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("shows no dot while the person's own program room is open", async () => {
+    await renderShell({ ...user("student"), username: "dot_d" }, "/chat/program", 0, 9);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
   });
+
+  it("lights for a course room with news, and goes dark only once that room is open", async () => {
+    const news = [{ code: "CSE225", latestId: 9 }];
+    await renderShell({ ...user("student"), username: "dot_e" }, "/", 0, null, news);
+    await waitFor(() => expect(screen.getAllByTestId("chat-dot").length).toBeGreaterThanOrEqual(2));
+    cleanup();
+    await renderShell(
+      { ...user("student"), username: "dot_e" },
+      "/chat/course/CSE225",
+      0,
+      null,
+      news,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
+  });
+
+  it("keeps the dot for another course room while one is open", async () => {
+    const news = [
+      { code: "CSE225", latestId: 9 },
+      { code: "MAT120", latestId: 8 },
+    ];
+    await renderShell(
+      { ...user("student"), username: "dot_f" },
+      "/chat/course/CSE225",
+      0,
+      null,
+      news,
+    );
+    await waitFor(() => expect(screen.getAllByTestId("chat-dot").length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("does not let a mod reading another program's room clear their own room's dot", async () => {
+    await renderShell({ ...user("mod"), username: "dot_g" }, "/chat/program?program=50", 0, 9);
+    await waitFor(() => expect(screen.getAllByTestId("chat-dot").length).toBeGreaterThanOrEqual(2));
+    cleanup();
+    await renderShell({ ...user("mod"), username: "dot_h" }, "/chat/program?program=42", 0, 9);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryAllByTestId("chat-dot")).toHaveLength(0);
+  });
+});
+
+describe("AppLayout chat screens", () => {
+  const bar = () => screen.getByRole("navigation", { name: "Main" });
+  const wordmarkHeader = () => screen.getByRole("banner");
+
+  it("keeps the wordmark and the phone tab bar on the chat list", async () => {
+    await renderShell(user("student"), "/chat");
+    expect(bar().className).not.toContain("max-md:hidden");
+    expect(wordmarkHeader().className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
+
+  it.each(["/chat/program", "/chat/course/CSE225"])(
+    "fills the screen in a room (%s): no wordmark and no phone tab bar",
+    async (path) => {
+      await renderShell(user("student"), path);
+      expect(bar().className).toContain("max-md:hidden");
+      expect(wordmarkHeader().className).toMatch(/(^|\s)hidden(\s|$)/);
+    },
+  );
 });
 
 describe("AppLayout unread badge", () => {

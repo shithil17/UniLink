@@ -45,7 +45,13 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { useDockHidden } from "@/lib/useDockHidden";
 import { badgeLabel } from "@/lib/inbox";
-import { hasUnreadChat, readsOwnRoom, useDocumentVisible, useLastRead } from "@/lib/chatUnread";
+import { parseChatLocation } from "@/lib/chatRoute";
+import {
+  hasAnyUnreadChat,
+  ownRoomOnScreen,
+  useDocumentVisible,
+  useLastRead,
+} from "@/lib/chatUnread";
 import { AuthAside } from "@/components/auth/AuthForm";
 import { Logo } from "@/components/layout/Logo";
 import { activeTab, barPillIndex, isSplitAuthPath, mainTabs, type MainTab } from "@/lib/nav";
@@ -181,15 +187,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const moreTabs = tabs.filter((t) => !t.inBar);
   const barSlots = tabs.length - moreTabs.length + (moreTabs.length > 0 ? 1 : 0);
   const hasTabs = tabs.length > 0;
-  // The chat fills the screen: no wordmark header and no phone tab bar, and the page never scrolls.
-  const chatScreen = hasTabs && pathname === "/chat";
-  // The dot says a message from someone else is waiting in the person's own room. It clears at once
-  // on opening the chat, without waiting for the poll: the room being open and shown is enough.
-  // `?program` is another room for a mod or admin (their picker), so it does not count as reading
-  // their own; a student always gets their own room, whatever the URL says.
-  const readingOwnRoom =
-    chatScreen && pageVisible && readsOwnRoom(me.data, (search as { program?: string }).program);
-  const chatDot = !readingOwnRoom && hasUnreadChat(unreadData?.chatLatestId, lastChatRead);
+  const chatLocation = hasTabs
+    ? parseChatLocation(pathname, search as { program?: unknown })
+    : null;
+  // A chat room fills the screen: no wordmark header and no phone tab bar, and the page never
+  // scrolls. The list at `/chat` is an ordinary screen on phones; from `lg` it sits beside the open
+  // room (or a quiet pane) and fills the height too.
+  const chatScreen = chatLocation?.kind === "room";
+  const chatList = chatLocation?.kind === "list";
+  // The dot says a message from someone else is waiting in any of the person's rooms but the one on
+  // screen. It clears at once on opening a room, without waiting for the poll: the room being open
+  // and shown is enough. A program a mod opened from the picker is not their own room, so it never
+  // clears the dot of their own.
+  const onScreen = pageVisible ? ownRoomOnScreen(me.data, chatLocation) : null;
+  const chatDot = hasAnyUnreadChat(unreadData, lastChatRead, onScreen);
   const username = me.data?.username ?? "";
   // Signed out, log in and sign up go edge to edge from `lg`: `AuthAside` is the left column and
   // carries the wordmark. It sits outside `ScreenSwap` so it stays mounted between the two screens.
@@ -200,7 +211,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className={`bg-app text-body md:flex ${chatScreen ? "h-(--chat-h,100dvh) overflow-hidden" : "min-h-dvh"}`}
+      className={`bg-app text-body md:flex ${chatScreen ? "h-(--chat-h,100dvh) overflow-hidden" : chatList ? "min-h-dvh lg:h-dvh lg:min-h-0 lg:overflow-hidden" : "min-h-dvh"}`}
     >
       {hasTabs ? (
         <aside
@@ -317,7 +328,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       ) : null}
       {splitAuth ? <AuthAside /> : null}
       <div
-        className={`min-w-0 flex-1 ${splitAuth ? "lg:flex lg:min-h-dvh lg:flex-col" : ""} ${chatScreen ? "flex h-full min-h-0 flex-col" : ""}`}
+        className={`min-w-0 flex-1 ${splitAuth ? "lg:flex lg:min-h-dvh lg:flex-col" : ""} ${chatScreen ? "flex h-full min-h-0 flex-col" : ""} ${chatList ? "lg:flex lg:h-full lg:min-h-0 lg:flex-col" : ""}`}
       >
         {/*
          * The wordmark header. With tabs it shows on phones only (the rail carries it from `md`);
@@ -346,14 +357,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
           className={
             chatScreen
               ? "min-h-0 w-full flex-1"
-              : `mx-auto w-full ${wideCourses || pathname.startsWith("/rides") ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
+              : `mx-auto w-full ${chatList ? "lg:max-w-none lg:min-h-0 lg:flex-1 lg:p-0" : ""} ${wideCourses || pathname.startsWith("/rides") ? "max-w-none" : railPinnedOpen ? "max-w-[calc(1240px-15rem)]" : "max-w-[calc(1240px-4.5rem)]"} px-4 md:px-8 ${
                   hasTabs
                     ? "pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-9 md:pb-12"
                     : "pt-6 pb-12"
                 } ${splitAuth ? "lg:flex lg:max-w-none lg:flex-1 lg:items-center lg:justify-center lg:p-12" : ""}`
           }
         >
-          <ScreenSwap pathname={pathname} fill={splitAuth} full={chatScreen}>
+          <ScreenSwap pathname={pathname} fill={splitAuth} full={chatScreen} fullFromLg={chatList}>
             {children}
           </ScreenSwap>
         </main>
@@ -467,6 +478,7 @@ function ScreenSwap({
   pathname,
   fill,
   full,
+  fullFromLg,
   children,
 }: {
   pathname: string;
@@ -474,12 +486,14 @@ function ScreenSwap({
   fill: boolean;
   /** Take the whole height of `main` (the chat screen). */
   full: boolean;
+  /** Take the whole height of `main` from `lg` only (the chat list beside its room). */
+  fullFromLg: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       key={pathname.split("/")[1] ?? ""}
-      className={`screen-swap ${fill ? "lg:w-full" : ""} ${full ? "h-full" : ""}`}
+      className={`screen-swap ${fill ? "lg:w-full" : ""} ${full ? "h-full" : ""} ${fullFromLg ? "lg:h-full" : ""}`}
     >
       {children}
     </div>

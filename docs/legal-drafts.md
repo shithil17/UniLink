@@ -79,6 +79,7 @@ Short version for students, in list form:
 7. **Moderators can enter any room.** Moderators and admins can open the chat of any program to read and to look after it.
 8. **Usernames are shown.** Other students see your username next to your messages, and never your full name, email or student ID.
 9. **Report what is wrong.** Use Report in a message's menu. When 3 different students report a message, it is hidden until a moderator has looked at it.
+10. **Adding a course to your routine opens its chat.** The room for a course is open to students who have it in their routine this term, so a message there shows that you take the course. The app never shows your section, faculty or class times, or who else is in the room. Messages in a course room last 7 days.
 
 `<Operator name>` may change these rules. Continued use after a change means you accept it.
 

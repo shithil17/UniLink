@@ -1517,7 +1517,7 @@ Each step leaves a working app, so the phase can stop after any of them.
 
 - [x] **Step 1 — Links:** the link finder moved to shared code, bare addresses clickable in both chats.
 - [x] **Step 2 — Rooms and API:** the migration and backfill, `courseRoomCode()`, membership from the routine in the repo layer, room keys through the list, send, react, delete, report and socket routes, `ChatBroadcaster` keyed by room, sockets closed when a routine change removes a course, per-room expiry in the purge, and the room list endpoint. Contracts in `docs/api-contracts.md`.
-- [ ] **Step 3 — Chat list and rooms:** the new routes, the list and split layout, per-room unread dots, the extended inbox poll, the course room search for mods, and the privacy lines. Text course chat is complete here.
+- [x] **Step 3 — Chat list and rooms:** the new routes, the list and split layout, per-room unread dots, the extended inbox poll, the course room search for mods, and the privacy lines. Text course chat is complete here.
 - [ ] **Step 4 — Files and photos:** `chat_files`, upload set-up and `PUT`, attaching on send, the serving route, caps, file cleanup, the composer row, photo bubbles with the full-screen view, file cards, and attachments in the mod queue and reports.
 - [ ] **Step 5 — Voice notes:** the recorder with review, format choice, permission handling, the player, and playback for mods.
 - [ ] **Step 6 — Mention and reply notifications:** the `chat_mentioned` type, inbox row and deep link, one unread row per room, and the per-room switch.

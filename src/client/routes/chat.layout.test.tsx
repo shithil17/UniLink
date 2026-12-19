@@ -90,10 +90,14 @@ async function renderChat() {
       </AppLayout>
     ),
   });
-  const chat = createRoute({ getParentRoute: () => root, path: "/chat", component: ChatScreen });
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/chat/program",
+    component: () => <ChatScreen room={{ kind: "program" }} />,
+  });
   const router = createRouter({
     routeTree: root.addChildren([chat]),
-    history: createMemoryHistory({ initialEntries: ["/chat"] }),
+    history: createMemoryHistory({ initialEntries: ["/chat/program"] }),
   });
   render(
     <QueryClientProvider client={client}>

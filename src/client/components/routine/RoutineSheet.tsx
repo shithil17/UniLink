@@ -175,7 +175,9 @@ function RoutineEditor({
     <>
       <SheetHeader>
         <SheetTitle>{entry ? "Edit class" : "Add a class"}</SheetTitle>
-        <SheetDescription>Times are Dhaka time. Only you can see your routine.</SheetDescription>
+        <SheetDescription>
+          Times are Dhaka time. Only you can see your routine. Adding a course opens its chat.
+        </SheetDescription>
       </SheetHeader>
       <div className="space-y-4 px-5 pb-4">
         <form onSubmit={submit} noValidate>
