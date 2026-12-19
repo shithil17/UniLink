@@ -36,6 +36,7 @@ const allItems: ChatMessage[] = Array.from({ length: 30 }, (_, i) => ({
   username: i % 2 ? "abcdefghij_klmnopqrs" : "another_student_with_a_long_name",
   body: `Message ${i} with a long unbroken word ${"x".repeat(60)} and then some ordinary words to wrap`,
   createdAt: NOW - (31 - i) * 60_000,
+  expiresAt: NOW + 60_000,
   replyTo: null,
   reactions: [],
   myReaction: null,
@@ -60,8 +61,7 @@ beforeEach(() => {
       url.startsWith("/api/chat/messages")
         ? new Response(
             JSON.stringify({
-              programCode: "42",
-              programName: "BS in Computer Science and Engineering",
+              room: { kind: "program", code: "42", name: "BS in Computer Science and Engineering" },
               muted,
               items: [...items].reverse(),
               nextCursor: null,
@@ -82,7 +82,7 @@ async function renderChat() {
     defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnMount: false } },
   });
   client.setQueryData(["me"], me);
-  client.setQueryData(["inbox", "unread-count"], { count: 0, chatLatestId: null });
+  client.setQueryData(["inbox", "unread-count"], { count: 0, chatLatestId: null, courseChats: [] });
   const root = createRootRoute({
     component: () => (
       <AppLayout>

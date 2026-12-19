@@ -121,7 +121,7 @@ export function useChatRoom({
       );
       if (!resyncOrder.current.accept(seq)) return;
       dispatch({ type: "resync", page: { ...page, ...walked }, buffered: buffer });
-      setMeta({ programCode: page.programCode, programName: page.programName });
+      setMeta({ programCode: page.room.code, programName: page.room.name });
       setMute(page.muted);
       setStatus("ready");
       loadedOnce.current = true;
@@ -323,6 +323,7 @@ export function useChatRoom({
                       username: original.username,
                       body: cutQuote(original.body),
                       createdAt: original.createdAt,
+                      expiresAt: original.expiresAt,
                     }
                   : null,
               }

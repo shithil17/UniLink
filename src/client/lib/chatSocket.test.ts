@@ -55,6 +55,7 @@ const message: ChatEvent = {
     username: "ann",
     body: "hi",
     createdAt: 1,
+    expiresAt: 2,
     replyTo: null,
     reactions: [],
     myReaction: null,

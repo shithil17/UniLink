@@ -11,7 +11,7 @@ import { getDb } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUser } from "../../middleware/auth";
 import type { AppEnv } from "../../middleware/types";
-import { chatRepo } from "../../repos/chat";
+import { chatUnread } from "../chat/service";
 import { notificationsRepo, type NotificationRow } from "../../repos/notifications";
 import { validateQuery } from "../../validate";
 
@@ -52,12 +52,12 @@ export const inboxRoutes = new Hono<AppEnv>()
   .get("/unread-count", async (c) => {
     const db = getDb(c.env.DB);
     const me = c.get("user");
-    // The dot follows the user's own program room only (also for a mod), and never their own messages.
-    const [count, chatLatestId] = await Promise.all([
+    // The dots follow the user's own rooms only (also for a mod), and never their own messages.
+    const [count, chat] = await Promise.all([
       notificationsRepo(db).countUnread(userId(c)),
-      me?.programCode ? chatRepo(db).latestVisibleId(me.programCode, Date.now(), me.id) : null,
+      me ? chatUnread(db, me, Date.now()) : { chatLatestId: null, courseChats: [] },
     ]);
-    return c.json({ count, chatLatestId } satisfies z.infer<typeof unreadCount>);
+    return c.json({ count, ...chat } satisfies z.infer<typeof unreadCount>);
   })
   .post("/read-all", async (c) => {
     const updated = await notificationsRepo(getDb(c.env.DB)).markAllRead(userId(c), Date.now());

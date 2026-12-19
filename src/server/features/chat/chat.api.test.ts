@@ -1,11 +1,13 @@
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { programRoomKey } from "../../../shared/chatRooms";
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   chatMuted,
   chatPage,
-  chatRooms,
+  chatRoomList,
+  chatRoomsBrowse,
   chatSendResult,
   type ChatMessage,
 } from "../../../shared/schemas/chat";
@@ -82,10 +84,12 @@ async function seed(
     .values({
       authorId: author.id,
       programCode: opts.room ?? BS_CSE,
+      roomKey: programRoomKey(opts.room ?? BS_CSE),
       body,
       clientId: crypto.randomUUID(),
       status: opts.status ?? "published",
       createdAt: opts.createdAt ?? Date.now(),
+      expiresAt: (opts.createdAt ?? Date.now()) + limits.chat.messageTtlMs,
     })
     .returning({ id: chatMessages.id })
     .get();
@@ -138,7 +142,7 @@ describe("rooms", () => {
     await seed(bob, "bs only");
 
     const { page } = await list(ann, `?program=${MS_CSE}`);
-    expect(page?.programCode).toBe(BS_CSE);
+    expect(page?.room.code).toBe(BS_CSE);
     expect(bodies(page!.items)).toEqual(["bs only"]);
 
     // A send naming another room lands in the sender's own.
@@ -153,16 +157,16 @@ describe("rooms", () => {
     await send(msStudent, "from ms");
     const bs = (await list(bob)).page!;
     const ms = (await list(msStudent)).page!;
-    expect([bs.programCode, bodies(bs.items)]).toEqual([BS_CSE, ["from bs"]]);
-    expect([ms.programCode, bodies(ms.items)]).toEqual([MS_CSE, ["from ms"]]);
-    expect(bs.programName).toMatch(/Computer Science/);
+    expect([bs.room.code, bodies(bs.items)]).toEqual([BS_CSE, ["from bs"]]);
+    expect([ms.room.code, bodies(ms.items)]).toEqual([MS_CSE, ["from ms"]]);
+    expect(bs.room.name).toMatch(/Computer Science/);
   });
 
   it("lets a mod open and write in any room, and falls back to their own for an unknown one", async () => {
     const mod = await person("mod");
     await seed(msStudent, "in ms", { room: MS_CSE });
     expect(bodies((await list(mod, `?program=${MS_CSE}`)).page!.items)).toEqual(["in ms"]);
-    expect((await list(mod, "?program=99")).page?.programCode).toBe(BS_CSE);
+    expect((await list(mod, "?program=99")).page?.room.code).toBe(BS_CSE);
 
     expect((await send(mod, "welcome", {}, MS_CSE)).status).toBe(201);
     expect(bodies((await list(msStudent)).page!.items)).toEqual(["welcome", "in ms"]);
@@ -182,11 +186,24 @@ describe("rooms", () => {
   });
 
   it("lists every program for mods and admins only", async () => {
-    expect((await call("GET", "/api/chat/rooms", ann.token)).status).toBe(403);
+    expect((await call("GET", "/api/chat/rooms/browse", ann.token)).status).toBe(403);
     const mod = await person("mod");
-    const rooms = chatRooms.parse(await (await call("GET", "/api/chat/rooms", mod.token)).json());
-    expect(rooms.rooms.map((r) => r.programCode)).toContain(BS_CSE);
-    expect(rooms.rooms.map((r) => r.programCode)).toContain(MS_CSE);
+    const rooms = chatRoomsBrowse.parse(
+      await (await call("GET", "/api/chat/rooms/browse", mod.token)).json(),
+    );
+    expect(rooms.programs.map((r) => r.programCode)).toContain(BS_CSE);
+    expect(rooms.programs.map((r) => r.programCode)).toContain(MS_CSE);
+  });
+
+  it("lists a student's own program room, with its newest message", async () => {
+    await seed(bob, "latest here");
+    const res = chatRoomList.parse(await (await call("GET", "/api/chat/rooms", ann.token)).json());
+    expect(res.rooms).toHaveLength(1);
+    expect(res.rooms[0]).toMatchObject({
+      kind: "program",
+      code: BS_CSE,
+      latest: { username: bob.username, preview: "latest here" },
+    });
   });
 });
 
@@ -276,7 +293,7 @@ describe("sending", () => {
     await send(ann, "old", { clientId: oldId });
     await db()
       .update(chatMessages)
-      .set({ createdAt: Date.now() - DAY - 1000 })
+      .set({ createdAt: Date.now() - DAY - 1000, expiresAt: Date.now() - 1000 })
       .where(eq(chatMessages.clientId, oldId));
     expect((await send(ann, "old", { clientId: oldId })).status).toBe(410);
   });
@@ -388,8 +405,8 @@ describe("replies", () => {
     ]);
 
     expect((await call("DELETE", `/api/chat/messages/${gone}`, bob.token)).status).toBe(200);
-    await env.DB.prepare("UPDATE chat_messages SET created_at = ? WHERE id = ?")
-      .bind(Date.now() - limits.chat.messageTtlMs - 1000, old)
+    await env.DB.prepare("UPDATE chat_messages SET created_at = ?, expires_at = ? WHERE id = ?")
+      .bind(Date.now() - limits.chat.messageTtlMs - 1000, Date.now() - 1000, old)
       .run();
     const items = await replies();
     expect(items.map((m) => m.replyTo?.message)).toEqual([null, null]);

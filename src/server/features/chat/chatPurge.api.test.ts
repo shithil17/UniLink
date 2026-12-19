@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { programRoomKey } from "../../../shared/chatRooms";
 import { cronJobs, runCronJobs } from "../../cron";
 import { getDb } from "../../db/client";
 import { chatMessages, chatMutes, chatReactions } from "../../db/schema";
@@ -18,17 +19,25 @@ let author: { id: number };
 let other: { id: number };
 
 async function seed(
-  opts: { status?: Status; createdAt?: number; deleted?: boolean; replyToId?: number } = {},
+  opts: {
+    status?: Status;
+    createdAt?: number;
+    expiresAt?: number;
+    deleted?: boolean;
+    replyToId?: number;
+  } = {},
 ): Promise<number> {
   const row = await db()
     .insert(chatMessages)
     .values({
       authorId: author.id,
       programCode: "42",
+      roomKey: programRoomKey("42"),
       body: "hello",
       clientId: crypto.randomUUID(),
       status: opts.status ?? "published",
       createdAt: opts.createdAt ?? OLD,
+      expiresAt: opts.expiresAt ?? (opts.createdAt ?? OLD) + TTL,
       deletedAt: opts.deleted ? OLD : null,
       replyToId: opts.replyToId ?? null,
     })
@@ -91,8 +100,8 @@ describe("chat message purge", () => {
   it("treats exactly 24 hours like isExpired()", async () => {
     const exact = await seed({ createdAt: NOW - TTL });
     const justUnder = await seed({ createdAt: NOW - TTL + 1 });
-    expect(isExpired(NOW - TTL, NOW)).toBe(true);
-    expect(isExpired(NOW - TTL + 1, NOW)).toBe(false);
+    expect(isExpired(NOW, NOW)).toBe(true);
+    expect(isExpired(NOW + 1, NOW)).toBe(false);
     await run();
     expect(await exists(exact)).toBe(false);
     expect(await exists(justUnder)).toBe(true);
@@ -169,13 +178,13 @@ describe("chat message purge", () => {
     expect(await purgeAudit("chat_message")).toHaveLength(1);
   });
 
-  it("walks the created_at index, not the table", async () => {
+  it("walks the expires_at index, not the table", async () => {
     const query = purgeBatchQuery(db(), NOW, limits.chat.purge.batchRows).toSQL();
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
       .bind(...query.params)
       .all<{ detail: string }>();
     const detail = plan.results.map((r) => r.detail).join("\n");
-    expect(detail).toContain("chat_messages_created_idx");
+    expect(detail).toContain("chat_messages_expires_idx");
     expect(detail).not.toContain("SCAN chat_messages");
   });
 });

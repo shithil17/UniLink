@@ -1,4 +1,5 @@
 import { and, asc, count, eq } from "drizzle-orm";
+import { courseRoomCode } from "../../shared/chatRooms";
 import type { Term } from "../../shared/terms";
 import type { Db } from "../db/client";
 import { routineEntries } from "../db/schema";
@@ -41,6 +42,24 @@ export function routineRepo(db: Db, ownerId: number) {
         .where(inTerm(term))
         .orderBy(asc(routineEntries.id))
         .all();
+    },
+    /**
+     * The distinct chat room codes this owner has in a term: the one place membership of a course
+     * room is decided. CSE225 and CSE225L give one code; a placeholder elective gives none. Reads
+     * only the owner's rows through the user and term index.
+     */
+    async roomCodes(term: Term): Promise<Set<string>> {
+      const rows = await db
+        .selectDistinct({ courseCode: routineEntries.courseCode })
+        .from(routineEntries)
+        .where(inTerm(term))
+        .all();
+      const codes = new Set<string>();
+      for (const r of rows) {
+        const code = courseRoomCode(r.courseCode);
+        if (code !== null) codes.add(code);
+      }
+      return codes;
     },
     async countTerm(term: Term): Promise<number> {
       const row = await db.select({ n: count() }).from(routineEntries).where(inTerm(term)).get();

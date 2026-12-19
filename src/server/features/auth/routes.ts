@@ -143,7 +143,7 @@ export const authRoutes = new Hono<AppEnv>()
     if (user) {
       await sessionsRepo(getDb(c.env.DB)).deleteById(user.sessionId);
       // One Durable Object call for a student, about 38 in parallel for a mod: cheap enough to await.
-      await closeChatSockets(chatBroadcasterFromEnv(c.env), user);
+      await closeChatSockets(chatBroadcasterFromEnv(c.env), getDb(c.env.DB), user);
     }
     clearSessionCookie(c);
     return c.json({ ok: true });
@@ -193,7 +193,7 @@ export const authRoutes = new Hono<AppEnv>()
       await sessionsRepo(db).deleteAllForUser(user.id);
       await startSession(c, user.id);
       // This device's chat reconnects with its new cookie; every other device is out.
-      await closeChatSockets(chatBroadcasterFromEnv(c.env), session);
+      await closeChatSockets(chatBroadcasterFromEnv(c.env), db, session);
       return c.json(toMe({ ...user, mustChangePassword: false }));
     },
   )

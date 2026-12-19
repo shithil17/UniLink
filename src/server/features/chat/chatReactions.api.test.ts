@@ -6,6 +6,7 @@ import {
   type ChatEvent,
   type ChatReactionKey,
 } from "../../../shared/schemas/chat";
+import { programRoomKey } from "../../../shared/chatRooms";
 import { app } from "../../app";
 import { getDb } from "../../db/client";
 import { chatMessages, chatMutes } from "../../db/schema";
@@ -83,10 +84,12 @@ async function seed(
     .values({
       authorId: author.id,
       programCode: opts.room ?? BS_CSE,
+      roomKey: programRoomKey(opts.room ?? BS_CSE),
       body: "hello",
       clientId: crypto.randomUUID(),
       status: opts.status ?? "published",
       createdAt: opts.createdAt ?? Date.now(),
+      expiresAt: (opts.createdAt ?? Date.now()) + limits.chat.messageTtlMs,
       deletedAt: opts.deletedAt ?? null,
     })
     .returning({ id: chatMessages.id })
@@ -183,7 +186,7 @@ describe("PUT /api/chat/messages/:id/reaction", () => {
     const res = await put(mod, msg, "wow", appEnv);
     expect(res.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(sent[0].room).toBe(BS_CSE);
+    expect(sent[0].room).toBe(programRoomKey(BS_CSE));
     const text = JSON.stringify(sent[0].event) + (await res.text());
     expect(text).not.toMatch(
       new RegExp(`${mod.username}|${ann.username}|Secret|userId|@northsouth`),

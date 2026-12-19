@@ -8,11 +8,11 @@ import {
   type chatMuted,
   type chatRefused,
   type chatReactResult,
-  type chatRooms,
+  type chatRoomList,
+  type chatRoomsBrowse,
   type chatSendResult,
 } from "../../../shared/schemas/chat";
 import { pageQuery } from "../../../shared/schemas/common";
-import { NSU_PROGRAM_CODES } from "../../../shared/studentId";
 import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { CHAT_USER_HEADER } from "../../chat/ChatRoom";
 import { getDb } from "../../db/client";
@@ -27,12 +27,15 @@ import {
   announceChatMessage,
   announceNewMessage,
   announceReactions,
+  browseRooms,
   CHAT_MESSAGE,
+  listOwnRooms,
   listRoom,
   reactToMessage,
   recheckSocketSession,
   resolveRoom,
   sendMessage,
+  type Room,
   type ReactOutcome,
   type SendOutcome,
 } from "./service";
@@ -41,6 +44,21 @@ const user = (c: Context<AppEnv>): SessionUser => c.get("user") as SessionUser;
 
 const noRoom = (c: Context) =>
   c.json({ error: "no_room", message: "Pick a program to open its chat." }, 400);
+
+// The same body for a course room the user is not in and one that does not exist.
+const roomNotFound = (c: Context) =>
+  c.json({ error: "not_found", message: "That chat room is not available." }, 404);
+
+/** The room a request names, or the response to send instead. */
+async function roomOf(
+  c: Context<AppEnv>,
+  query: { program?: string; course?: string },
+): Promise<Room | Response> {
+  const room = await resolveRoom(getDb(c.env.DB), user(c), query);
+  if (room === "no_room") return noRoom(c);
+  if (room === "not_found") return roomNotFound(c);
+  return room;
+}
 
 const mutedResponse = (c: Context, m: Extract<SendOutcome | ReactOutcome, { kind: "muted" }>) =>
   c.json(
@@ -62,8 +80,9 @@ const cooldownResponse = (c: Context, retryAfterMs: number) => {
 };
 
 /**
- * Program chat, mounted at /api/chat. A student's room always comes from their own student ID; the
- * `program` query is honoured for mods and admins only. The logic lives in `service.ts`, so the live
+ * Chat, mounted at /api/chat. A student's program room always comes from their own student ID; the
+ * `program` query is honoured for mods and admins only, and `course` opens a course room of the
+ * current term for a student who has the course in their routine, or for a mod or admin. The logic lives in `service.ts`, so the live
  * delivery and the moderation actions can call it too.
  */
 export const chatRoutes = new Hono<AppEnv>()
@@ -101,8 +120,13 @@ export const chatRoutes = new Hono<AppEnv>()
     requireUser,
     async (c) => {
       const me = user(c);
-      const room = resolveRoom(me, c.req.query("program"));
-      if (room === null) return noRoom(c);
+      const parsed = chatRoomQuery.safeParse({
+        program: c.req.query("program"),
+        course: c.req.query("course"),
+      });
+      if (!parsed.success) return roomNotFound(c);
+      const room = await roomOf(c, parsed.data);
+      if (room instanceof Response) return room;
       const hit = await rateLimit(
         getDb(c.env.DB),
         `chat:connect:${me.id}`,
@@ -112,7 +136,9 @@ export const chatRoutes = new Hono<AppEnv>()
       if (!hit.allowed) return rateLimitedResponse(c, hit);
       const headers = new Headers(c.req.raw.headers);
       headers.set(CHAT_USER_HEADER, String(me.id));
-      const res = await c.env.CHAT_ROOMS.getByName(room).fetch(new Request(c.req.raw, { headers }));
+      const res = await c.env.CHAT_ROOMS.getByName(room.key).fetch(
+        new Request(c.req.raw, { headers }),
+      );
       // A ban or logout can land between the session check above and the accept: its close ran before
       // this socket existed. Look again now that it is open.
       if (res.status === 101) {
@@ -124,21 +150,23 @@ export const chatRoutes = new Hono<AppEnv>()
 
   .use(requireUser)
 
-  // Every room, for the mod and admin picker.
-  .get("/rooms", requireRole("mod"), (c) =>
+  // The caller's own rooms, for the chat list.
+  .get("/rooms", async (c) =>
     c.json({
-      rooms: Object.entries(NSU_PROGRAM_CODES).map(([programCode, programName]) => ({
-        programCode,
-        programName,
-      })),
-    } satisfies z.infer<typeof chatRooms>),
+      rooms: await listOwnRooms(getDb(c.env.DB), user(c)),
+    } satisfies z.infer<typeof chatRoomList>),
+  )
+
+  // Every program, and the current-term course rooms with a recent message, for the mod and admin picker.
+  .get("/rooms/browse", requireRole("mod"), async (c) =>
+    c.json((await browseRooms(getDb(c.env.DB))) satisfies z.infer<typeof chatRoomsBrowse>),
   )
 
   // The latest page, newest first; older ones by cursor.
   .get("/messages", validateQuery(pageQuery.extend(chatRoomQuery.shape)), async (c) => {
-    const { cursor, limit, program } = c.req.valid("query");
-    const room = resolveRoom(user(c), program);
-    if (room === null) return noRoom(c);
+    const { cursor, limit, program, course } = c.req.valid("query");
+    const room = await roomOf(c, { program, course });
+    if (room instanceof Response) return room;
     const page = await listRoom(getDb(c.env.DB), user(c), room, { cursor, limit });
     if (!page) {
       return c.json({ error: "invalid_request", message: "That page cursor is not valid." }, 400);
@@ -147,8 +175,8 @@ export const chatRoutes = new Hono<AppEnv>()
   })
 
   .post("/messages", validateQuery(chatRoomQuery), validateJson(chatSendInput), async (c) => {
-    const room = resolveRoom(user(c), c.req.valid("query").program);
-    if (room === null) return noRoom(c);
+    const room = await roomOf(c, c.req.valid("query"));
+    if (room instanceof Response) return room;
     const result = await sendMessage(getDb(c.env.DB), c.env, user(c), room, c.req.valid("json"));
     switch (result.kind) {
       case "muted":
@@ -185,7 +213,7 @@ export const chatRoutes = new Hono<AppEnv>()
       case "published":
         // Only a new message is announced: a retry of a saved client id was announced the first time.
         if (result.created) {
-          await announceNewMessage(chatBroadcasterFromEnv(c.env), room, result.message);
+          await announceNewMessage(chatBroadcasterFromEnv(c.env), room.key, result.message);
         }
         return c.json(
           { status: "published", message: result.message } satisfies z.infer<typeof chatSendResult>,
@@ -228,7 +256,7 @@ export const chatRoutes = new Hono<AppEnv>()
           await announceReactions(
             getDb(c.env.DB),
             chatBroadcasterFromEnv(c.env),
-            result.programCode,
+            result.roomKey,
             id.data,
           );
         }

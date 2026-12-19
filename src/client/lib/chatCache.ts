@@ -1,5 +1,4 @@
 import {
-  CHAT_MESSAGE_TTL_MS,
   CHAT_REACTION_KEYS,
   type ChatEvent,
   type ChatMessage,
@@ -53,7 +52,6 @@ export const emptyChat: ChatState = {
 export type ChatPageData = { items: ChatMessage[]; nextCursor: string | null };
 
 const byId = (a: ChatMessage, b: ChatMessage) => a.id - b.id;
-const expiresAt = (createdAt: number) => createdAt + CHAT_MESSAGE_TTL_MS;
 
 /**
  * Adds a message, or replaces the one with the same id, keeping the list sorted. A `message` event is
@@ -154,16 +152,16 @@ export function settleReaction(
   return items.map((m) => (m.id === id ? { ...m, ...result } : m));
 }
 
-/** Messages and quotes past their 24 hours are gone. Returns the same array when nothing expired. */
+/** Messages and quotes past their own expiry are gone. Returns the same array when nothing expired. */
 export function dropExpired(items: ChatMessage[], now: number): ChatMessage[] {
   let changed = false;
   const next: ChatMessage[] = [];
   for (const m of items) {
-    if (expiresAt(m.createdAt) <= now) {
+    if (m.expiresAt <= now) {
       changed = true;
       continue;
     }
-    if (m.replyTo?.message && expiresAt(m.replyTo.message.createdAt) <= now) {
+    if (m.replyTo?.message && m.replyTo.message.expiresAt <= now) {
       changed = true;
       next.push({ ...m, replyTo: { id: m.replyTo.id, message: null } });
       continue;
@@ -177,8 +175,8 @@ export function dropExpired(items: ChatMessage[], now: number): ChatMessage[] {
 export function nextExpiry(items: ChatMessage[]): number | null {
   let soonest: number | null = null;
   for (const m of items) {
-    const times = [expiresAt(m.createdAt)];
-    if (m.replyTo?.message) times.push(expiresAt(m.replyTo.message.createdAt));
+    const times = [m.expiresAt];
+    if (m.replyTo?.message) times.push(m.replyTo.message.expiresAt);
     for (const t of times) if (soonest === null || t < soonest) soonest = t;
   }
   return soonest;

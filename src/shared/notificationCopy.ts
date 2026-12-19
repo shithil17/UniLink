@@ -81,7 +81,7 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
   },
   chat_message: {
     title: "A moderator approved your chat message",
-    detail: "A moderator approved it. It shows in the room if it is less than a day old.",
+    detail: "A moderator approved it. It shows in the room until it expires.",
   },
 };
 

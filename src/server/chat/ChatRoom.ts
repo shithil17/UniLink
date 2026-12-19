@@ -14,7 +14,7 @@ export const CHAT_USER_HEADER = "x-chat-user";
 const userTag = (userId: number) => `user:${userId}`;
 
 /**
- * One program's chat room: it holds the sockets and fans events out, and stores nothing (messages live
+ * One chat room (a program's, or a course's for one term): it holds the sockets and fans events out, and stores nothing (messages live
  * in D1). It uses the WebSocket Hibernation API, so an idle room is evicted from memory and costs no
  * duration while its sockets stay connected. Sockets are tagged `user:<id>` so a user's can be closed.
  * The socket is server to client only: whatever a client sends is ignored.

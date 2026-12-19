@@ -35,7 +35,7 @@ async function renderShell(
     unread === undefined
       ? Promise.reject(new Error("offline"))
       : Promise.resolve(
-          new Response(JSON.stringify({ count: unread, chatLatestId }), {
+          new Response(JSON.stringify({ count: unread, chatLatestId, courseChats: [] }), {
             headers: { "content-type": "application/json" },
           }),
         ),

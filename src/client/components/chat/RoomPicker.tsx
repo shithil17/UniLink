@@ -31,7 +31,7 @@ export function RoomList({
 }) {
   const rooms = useQuery(chatRoomsQuery);
   const [query, setQuery] = useState("");
-  const shown = filterRooms(rooms.data?.rooms ?? [], query);
+  const shown = filterRooms(rooms.data?.programs ?? [], query);
 
   return (
     <div className="space-y-3 px-5 pb-4">

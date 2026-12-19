@@ -55,13 +55,11 @@ describe("notificationCopy for a removal", () => {
 });
 
 describe("notificationCopy for a moderator's decision", () => {
-  it("does not promise a chat message is visible: it may be past its 24 hours", () => {
+  it("does not promise a chat message is visible: it may have expired", () => {
     const copy = notificationCopy("post_approved", { targetType: "chat_message" });
     expect(copy.title).toBe("A moderator approved your chat message");
     expect(copy.title).not.toMatch(/live/);
-    expect(copy.detail).toBe(
-      "A moderator approved it. It shows in the room if it is less than a day old.",
-    );
+    expect(copy.detail).toBe("A moderator approved it. It shows in the room until it expires.");
   });
 
   it("tells the author of a link only the requester can see it, a request that others can", () => {

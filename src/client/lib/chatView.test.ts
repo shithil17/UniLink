@@ -112,6 +112,7 @@ const m = (id: number, username: string, createdAt: number): ChatMessage => ({
   username,
   body: "x",
   createdAt,
+  expiresAt: createdAt + 1,
   replyTo: null,
   reactions: [],
   myReaction: null,

@@ -40,6 +40,7 @@ function msg(
     username,
     body,
     createdAt: NOW - (10 - id) * 60_000,
+    expiresAt: NOW + 86_400_000,
     replyTo: null,
     reactions: [],
     myReaction: null,
@@ -96,16 +97,16 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       if (method === "GET" && url.startsWith("/api/chat/messages")) {
         return json(200, {
-          programCode: "42",
-          programName: "BS in Computer Science & Engineering",
+          room: { kind: "program", code: "42", name: "BS in Computer Science & Engineering" },
           muted,
           items: [...items].reverse(),
           nextCursor: null,
         });
       }
-      if (method === "GET" && url.startsWith("/api/chat/rooms")) {
+      if (method === "GET" && url.startsWith("/api/chat/rooms/browse")) {
         return json(200, {
-          rooms: [
+          courses: [],
+          programs: [
             { programCode: "42", programName: "BS in Computer Science & Engineering" },
             { programCode: "50", programName: "MS in Computer Science & Engineering" },
           ],

@@ -52,10 +52,16 @@ export type Notification = z.infer<typeof notification>;
 
 export const notificationPage = page(notification);
 
-export const unreadCount = z.object({
-  count: z.number().int().nonnegative(),
+/** The chat part of the unread answer, so the server builds it in one place. */
+export const unreadChatFields = z.object({
   /** The newest visible chat message in the user's own program room that someone else wrote; null without a room or a message. */
   chatLatestId: z.number().int().positive().nullable(),
+  /** The same for each of the user's current-term course rooms; rooms with no such message are left out. */
+  courseChats: z.array(z.object({ code: z.string(), latestId: z.number().int().positive() })),
+});
+
+export const unreadCount = unreadChatFields.extend({
+  count: z.number().int().nonnegative(),
 });
 
 /** The answer to "mark all read": how many notifications that changed. */

@@ -10,7 +10,8 @@ afterEach(() => {
 });
 
 const rooms = {
-  rooms: [
+  courses: [],
+  programs: [
     { programCode: "42", programName: "BS in CSE" },
     { programCode: "50", programName: "MS in CSE" },
   ],

@@ -580,8 +580,15 @@ export const chatMessages = sqliteTable(
     authorId: integer("author_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES.
+    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES. Empty
+    // for a course room message; `roomKey` is what says which room a message is in.
     programCode: text("program_code").notNull(),
+    // The room: `program:<code>` or `course:<year>-<season>:<code>` (see shared/chatRooms.ts). The
+    // default only lets the column be added in place; every insert sets it.
+    roomKey: text("room_key").notNull().default(""),
+    // When the message stops showing and the nightly job may delete it (24 hours for a program room,
+    // 7 days for a course room, fixed at send time).
+    expiresAt: integer("expires_at").notNull().default(0),
     body: text("body").notNull(),
     // The replied-to message. Deliberately no foreign key: the original may be purged before the reply,
     // and the quote then reads "Message unavailable".
@@ -596,10 +603,10 @@ export const chatMessages = sqliteTable(
   (t) => [
     ...moderationConstraints("chat_messages", t),
     uniqueIndex("chat_messages_client_idx").on(t.authorId, t.clientId),
-    // The room: newest first by id, which rises with the time.
-    index("chat_messages_room_idx").on(t.programCode, t.id),
+    // The room: newest first by id, which rises with the time within one room.
+    index("chat_messages_room_key_idx").on(t.roomKey, t.id),
     // The nightly purge.
-    index("chat_messages_created_idx").on(t.createdAt),
+    index("chat_messages_expires_idx").on(t.expiresAt),
   ],
 );
 

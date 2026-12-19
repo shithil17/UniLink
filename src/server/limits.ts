@@ -61,6 +61,7 @@ import {
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGE_TTL_MS,
+  COURSE_CHAT_TTL_MS,
   CHAT_PAGE_MAX_SIZE,
   CHAT_RESYNC_MAX_PAGES,
   CHAT_MUTE_LENGTHS,
@@ -265,6 +266,10 @@ export const limits = {
   chat: {
     // ceiling: a message lasts a day from when it was sent, so a room stays about one day of talk and the table stays small. Reads filter on age; the nightly job deletes the rows, so one can be stored for up to about 48 hours. Defined in shared code because the open chat drops messages as they expire. Revisit if students ask for history.
     messageTtlMs: CHAT_MESSAGE_TTL_MS,
+    // ceiling: a course room message lasts a week, long enough to reach a class that meets twice a week and short enough to keep the table and file storage small. Each message stores its own expiry, so the two kinds share one purge. Defined in shared code with the other lifetime. Revisit if students ask for longer history.
+    courseTtlMs: COURSE_CHAT_TTL_MS,
+    // ceiling: the mod room browser lists at most this many course rooms with a recent message; a term has a few hundred courses at most. Revisit if NSU grows well past that.
+    browseCoursesMax: 500,
     // ceiling: a few sentences; a longer text is a post, not a chat line. Defined in shared code for the composer. Revisit if students hit it.
     messageMax: CHAT_MESSAGE_MAX_LENGTH,
     // ceiling: a reply quote is a glance at the original, not a copy of it. Revisit if quotes feel cut too short.

@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
-import { chatRooms, type ChatMuteLength } from "../../shared/schemas/chat";
+import { chatRoomsBrowse, type ChatMuteLength } from "../../shared/schemas/chat";
 import {
   auditPage,
   idConflictResult,
@@ -115,10 +115,10 @@ export function useRemoveChatMessage() {
   });
 }
 
-/** Every program's chat room, for the mod and admin picker. The list is fixed, so it is kept for the session. */
+/** Every program's chat room, for the mod and admin picker. The program list is fixed, so it is kept for the session. */
 export const chatRoomsQuery = queryOptions({
-  queryKey: ["chat", "rooms"],
-  queryFn: () => apiGet("/api/chat/rooms", chatRooms),
+  queryKey: ["chat", "rooms", "browse"],
+  queryFn: () => apiGet("/api/chat/rooms/browse", chatRoomsBrowse),
   staleTime: Infinity,
 });
 
