@@ -28,7 +28,7 @@ import { chatMessageAuthor } from "@/lib/mod";
 import { buildRows } from "@/lib/chatView";
 import { meQuery } from "@/lib/queries";
 import { toast } from "@/lib/toast";
-import { excerpt } from "@/lib/modConfirm";
+import { excerpt, voiceGoLine } from "@/lib/modConfirm";
 import { useChatRoom } from "@/lib/useChatRoom";
 import { useChatViewport } from "@/lib/useChatViewport";
 import { useConfirm } from "@/lib/useConfirm";
@@ -192,7 +192,10 @@ export function ChatScreen({ room }: { room: ChatRoomSel }) {
             effects: [
               "Replies to it will show “Message unavailable”.",
               ...(m.attachments.length > 0
-                ? [`Its ${m.attachments.length === 1 ? "file goes" : "files go"} too.`]
+                ? [
+                    voiceGoLine(m.attachments, "deleted") ??
+                      `Its ${m.attachments.length === 1 ? "file goes" : "files go"} too.`,
+                  ]
                 : []),
             ],
             run: () => chat.remove(m.id),

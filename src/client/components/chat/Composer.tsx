@@ -1,10 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useBlocker } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
   BellOffIcon,
   CornerUpLeftIcon,
   FileIcon,
   ImageIcon,
+  MicIcon,
   PaperclipIcon,
   RotateCcwIcon,
   XIcon,
@@ -13,6 +15,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useCallback,
   useRef,
   useState,
   type ClipboardEvent,
@@ -21,6 +24,7 @@ import {
 } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
+import { VoiceRow } from "@/components/chat/VoiceRow";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { CHAT_ATTACH_ACCEPT } from "@/lib/chatFiles";
@@ -35,6 +39,8 @@ import {
 import { toastFirstFieldError } from "@/lib/formErrors";
 import { toast } from "@/lib/toast";
 import { useChatAttachments, type AttachmentItem } from "@/lib/useChatAttachments";
+import { useConfirm } from "@/lib/useConfirm";
+import { useVoiceNote } from "@/lib/useVoiceNote";
 import { fileSizeWords } from "../../../shared/resourceFiles";
 import {
   chatSendInput,
@@ -50,7 +56,8 @@ import {
 export type ComposerApi = {
   /**
    * Puts a refused message back: its uploads (as many as fit) and its text, when the field is empty.
-   * Returns whether the text went back.
+   * A voice note goes back into review when the composer is free, and is dropped with a toast
+   * otherwise. Returns whether the text (or the voice note) went back.
    */
   restore: (body: string, attachments?: ChatAttachment[]) => boolean;
   focus: () => void;
@@ -194,9 +201,19 @@ export function Composer({
   });
   const attach = useChatAttachments(attachTo ?? "");
   const { reset: resetAttachments, restore: restoreAttachments } = attach;
+  const voice = useVoiceNote(attachTo ?? "");
+  const {
+    discard: discardVoice,
+    restore: restoreVoice,
+    isIdle: voiceIdle,
+    phase: voicePhase,
+  } = voice;
+  const mic = useRef<HTMLButtonElement | null>(null);
+  const confirm = useConfirm();
   const picker = useRef<HTMLInputElement | null>(null);
   const body = useWatch({ control: form.control, name: "body" });
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const attachCount = useRef(0);
   const listId = useId();
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -208,6 +225,10 @@ export function Composer({
   const menuOpen = at !== null && suggestions.length > 0 && closedAt !== at.start;
   const activeIndex = Math.min(active, suggestions.length - 1);
 
+  useEffect(() => {
+    attachCount.current = attach.items.length;
+  });
+
   // The field grows with its text, up to a few lines.
   useLayoutEffect(() => {
     const el = field.current;
@@ -217,14 +238,74 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight + edges, MAX_FIELD_PX)}px`;
   }, [body, muted]);
 
-  // A mute ends what was being picked: nothing can be sent, so nothing keeps uploading.
+  // A mute ends what was being picked or recorded: nothing can be sent, so nothing keeps uploading
+  // and the microphone is let go.
   useEffect(() => {
-    if (muted) resetAttachments();
-  }, [muted, resetAttachments]);
+    if (muted) {
+      resetAttachments();
+      discardVoice();
+    }
+  }, [muted, resetAttachments, discardVoice]);
+
+  // The focus comes back to the mic when a recording is over, however it ended.
+  const lastPhase = useRef(voicePhase);
+  useEffect(() => {
+    const was = lastPhase.current;
+    lastPhase.current = voicePhase;
+    if (was !== "idle" && voicePhase === "idle") mic.current?.focus();
+  }, [voicePhase]);
+
+  // A recording (or one waiting to be sent) is not thrown away by leaving without a word: the room's
+  // links, Back, another room and a closing tab all ask first. Staying keeps it; leaving discards it.
+  const holding = voicePhase === "recording" || voicePhase === "review";
+  const leaving = useCallback(
+    ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
+      current.pathname !== next.pathname,
+    [],
+  );
+  const blocker = useBlocker({
+    shouldBlockFn: leaving,
+    enableBeforeUnload: holding,
+    disabled: !holding,
+    withResolver: true,
+  });
+  const askToLeave = confirm.ask;
+  useEffect(() => {
+    if (blocker.status !== "blocked") return;
+    const { proceed, reset } = blocker;
+    askToLeave({
+      title: "Discard voice note",
+      confirmLabel: "Discard and leave",
+      destructive: true,
+      lead:
+        voicePhase === "recording"
+          ? "You're still recording. If you leave this chat, the recording is thrown away."
+          : "Your voice note hasn't been sent. If you leave this chat, it's thrown away.",
+      facts: [],
+      effects: [],
+      run: async () => proceed(),
+      onCancel: reset,
+    });
+    // Only a new block asks; the voice phase it names is the one at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocker.status]);
 
   useEffect(() => {
     apiRef.current = {
       restore: (text, files = []) => {
+        // A voice note is its own message, so it never goes back as a file beside text.
+        const note = files.find((f) => f.kind === "voice");
+        if (note) {
+          const free =
+            voiceIdle() && form.getValues("body").trim() === "" && attachCount.current === 0;
+          if (free && restoreVoice(note)) return true;
+          toast.error(
+            free
+              ? "Your voice note couldn't be put back. Record it again."
+              : "Your voice note wasn't sent and was dropped, because you've started something else.",
+          );
+          return false;
+        }
         restoreAttachments(files);
         if (form.getValues("body").trim() !== "") return false;
         form.setValue("body", text);
@@ -236,7 +317,7 @@ export function Composer({
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, form, restoreAttachments]);
+  }, [apiRef, form, restoreAttachments, restoreVoice, voiceIdle]);
 
   const submit = form.handleSubmit((values) => {
     onSend(values.body, replyTo?.id ?? null, attach.ready);
@@ -318,11 +399,48 @@ export function Composer({
     }
   }
 
+  /** Sends the voice note in review: upload it, then post it as a message of its own (a reply, if one is open). */
+  async function sendVoice() {
+    const attachment = await voice.upload();
+    if (!attachment) return;
+    onSend("", replyTo?.id ?? null, [attachment]);
+    voice.handOff();
+    onCancelReply();
+  }
+
   const { ref: registerRef, ...field_ } = form.register("body", {
     onChange: (e) => setCaret((e.target as HTMLTextAreaElement).selectionStart),
   });
   const count = body.length;
   const empty = body.trim() === "" && attach.ready.length === 0;
+  // The trailing button is the mic while there is nothing to send, and Send once there is: same
+  // button, same place, so nothing moves.
+  const micMode =
+    attachTo !== null && voice.supported && body.trim() === "" && attach.items.length === 0;
+  const voiceOn = voicePhase === "recording" || voicePhase === "review";
+
+  const replyBar = replyTo ? (
+    <div className="mb-2 flex items-center gap-2 rounded-control bg-tint py-1 pr-1 pl-3">
+      <CornerUpLeftIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] leading-[1.3] font-semibold text-soft">
+          Replying to {replyTo.username}
+        </p>
+        <p className="truncate text-[13px] leading-[1.3] text-soft">
+          {messagePreview(replyTo.body, replyTo.attachments)}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Cancel reply"
+        onClick={onCancelReply}
+      >
+        <XIcon />
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <div ref={composerRef} className="border-t border-line bg-surface">
@@ -341,6 +459,13 @@ export function Composer({
               </p>
             </div>
           </div>
+        ) : voiceOn ? (
+          <div className={COMPOSER_BODY_MIN}>
+            {replyBar}
+            <VoiceRow voice={voice} onSend={() => void sendVoice()} />
+            {/* The count line's height stays reserved, so recording moves nothing. */}
+            <p aria-hidden="true" className="h-5" />
+          </div>
         ) : (
           <form
             className={COMPOSER_BODY_MIN}
@@ -350,28 +475,7 @@ export function Composer({
             }}
             noValidate
           >
-            {replyTo ? (
-              <div className="mb-2 flex items-center gap-2 rounded-control bg-tint py-1 pr-1 pl-3">
-                <CornerUpLeftIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] leading-[1.3] font-semibold text-soft">
-                    Replying to {replyTo.username}
-                  </p>
-                  <p className="truncate text-[13px] leading-[1.3] text-soft">
-                    {messagePreview(replyTo.body, replyTo.attachments)}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Cancel reply"
-                  onClick={onCancelReply}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            ) : null}
+            {replyBar}
             {attachTo !== null && attach.items.length > 0 ? (
               <div className="mb-2 rounded-control bg-tint">
                 <p className="px-3 pt-2 pb-1 text-[13px] leading-[1.3] text-soft">
@@ -441,13 +545,16 @@ export function Composer({
                 className="max-h-34 min-h-12 flex-1 resize-none py-3 [field-sizing:fixed]"
               />
               <Button
-                type="submit"
+                ref={mic}
+                type={micMode ? "button" : "submit"}
                 size="icon"
-                aria-label={blocked ?? "Send message"}
-                disabled={empty || blocked !== null}
+                aria-label={micMode ? "Record a voice note" : (blocked ?? "Send message")}
+                disabled={micMode ? false : empty || blocked !== null}
+                loading={micMode && voicePhase === "asking"}
+                onClick={micMode ? voice.start : undefined}
                 className="mb-0.5 shrink-0 bg-primary"
               >
-                <ArrowUpIcon />
+                {micMode ? <MicIcon strokeWidth={1.75} /> : <ArrowUpIcon />}
               </Button>
             </div>
             {/* The count's line is always there, so it appearing moves nothing. */}
@@ -459,6 +566,12 @@ export function Composer({
             </p>
           </form>
         )}
+        {/* What a screen reader hears of the recording: started, stopped, the time limit. */}
+        {attachTo !== null ? (
+          <p role="status" aria-live="polite" className="sr-only">
+            <span key={voice.announce.n}>{voice.announce.text}</span>
+          </p>
+        ) : null}
         {menuOpen ? (
           <ul
             id={listId}
@@ -483,6 +596,7 @@ export function Composer({
           </ul>
         ) : null}
       </div>
+      {confirm.element}
     </div>
   );
 }

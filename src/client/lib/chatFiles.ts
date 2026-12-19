@@ -60,18 +60,23 @@ export function sendChatUpload(
 export const chatFileUrl = (id: number) => `/api/chat/files/${id}`;
 
 /**
- * Saves an attachment to the device. It is fetched first, so a refusal (expired, removed, rate
- * limited) is an error the caller can toast instead of a saved file full of JSON.
+ * Fetches an attachment's bytes. A refusal (expired, removed, rate limited) is an error the caller can
+ * toast, instead of a saved file or a player full of JSON.
  */
-export async function downloadChatFile(file: Pick<ChatAttachment, "id" | "name">): Promise<void> {
+export async function fetchChatFile(id: number, download = false): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(`${chatFileUrl(file.id)}?download=1`);
+    res = await fetch(`${chatFileUrl(id)}${download ? "?download=1" : ""}`);
   } catch {
     throw new OfflineError();
   }
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
-  const href = URL.createObjectURL(await res.blob());
+  return res.blob();
+}
+
+/** Saves an attachment to the device. */
+export async function downloadChatFile(file: Pick<ChatAttachment, "id" | "name">): Promise<void> {
+  const href = URL.createObjectURL(await fetchChatFile(file.id, true));
   const link = document.createElement("a");
   link.href = href;
   link.download = file.name;
@@ -97,13 +102,22 @@ export function dropPreview(id: number) {
   const url = previews.get(id);
   if (url) URL.revokeObjectURL(url);
   previews.delete(id);
+  voices.delete(id);
 }
 
 /** Frees every copy: the room was left. */
 export function releasePreviews() {
   for (const url of previews.values()) URL.revokeObjectURL(url);
   previews.clear();
+  voices.clear();
 }
+
+// A voice note just sent plays from the recording on this device, never from a download, in its
+// pending bubble and after it is saved. Held by attachment id, and dropped with the room.
+const voices = new Map<number, Blob>();
+
+export const rememberVoice = (id: number, blob: Blob) => void voices.set(id, blob);
+export const voiceOf = (id: number): Blob | undefined => voices.get(id);
 
 /** Where a photo shows from: the local copy while there is one, the server otherwise. */
 export const photoSrc = (id: number) => previews.get(id) ?? chatFileUrl(id);

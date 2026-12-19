@@ -189,7 +189,7 @@ describe("files", () => {
     click.mockRestore();
   });
 
-  it("shows a voice note as a plain file row for now", () => {
+  it("shows a voice note as a player with its length, not a file row", () => {
     const voice: ChatAttachment = {
       ...pdf(4),
       kind: "voice",
@@ -198,8 +198,10 @@ describe("files", () => {
       durationMs: 5000,
     };
     render(<MessageAttachments attachments={[voice]} author="alice" />);
-    expect(screen.getByText("Voice note.m4a")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Download Voice note.m4a" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Voice note, 5 seconds" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Play voice note" })).toBeTruthy();
+    expect(screen.getByText("0:05")).toBeTruthy();
+    expect(screen.queryByText("Voice note.m4a")).toBeNull();
   });
 
   it("renders nothing for no attachments", () => {

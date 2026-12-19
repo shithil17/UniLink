@@ -160,6 +160,16 @@ export function muteConfirm(
   };
 }
 
+/** What goes with a chat message that is only a voice note, or null for any other message. */
+export function voiceGoLine(
+  attachments: readonly ChatAttachmentLike[],
+  verb: "deleted" | "removed",
+): string | null {
+  return attachments.length === 1 && attachments[0]?.kind === "voice"
+    ? `The voice note is ${verb} with it.`
+    : null;
+}
+
 /** A mod removing one chat message from the room. */
 export function removeChatMessageConfirm(
   message: { username: string; body: string; attachments?: readonly ChatAttachmentLike[] },
@@ -177,7 +187,9 @@ export function removeChatMessageConfirm(
       reasonFact(reason),
     ],
     effects: [
-      ...(attachments.length > 0 ? ["Its photos and files are removed with it."] : []),
+      ...(attachments.length > 0
+        ? [voiceGoLine(attachments, "removed") ?? "Its photos and files are removed with it."]
+        : []),
       "Any open reports on it close as handled.",
       "The author is told it was removed and sees your reason. An admin can reverse the removal from the audit log.",
     ],

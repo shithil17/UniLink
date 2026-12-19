@@ -304,7 +304,14 @@ describe("attachments of a chat message", () => {
     height: null,
     durationMs: null,
   };
-  const voice = { ...file, id: 23, kind: "voice" as const, name: "Voice note.m4a" };
+  const voice = {
+    ...file,
+    id: 23,
+    kind: "voice" as const,
+    name: "Voice note.m4a",
+    contentType: "audio/mp4",
+    durationMs: 7000,
+  };
 
   it("shows a held message's photo, file and voice note, with no empty text block", () => {
     const held: ModQueuePost = {
@@ -320,7 +327,8 @@ describe("attachments of a chat message", () => {
     );
     expect(screen.getByRole("img", { name: "Photo from rafi_2" })).toBeTruthy();
     expect(screen.getByText("answers.pdf")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Download Voice note.m4a" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Voice note, 7 seconds" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Play voice note" })).toBeTruthy();
     expect(container.querySelector(".whitespace-pre-wrap")).toBeNull();
   });
 
@@ -348,5 +356,32 @@ describe("attachments of a chat message", () => {
     );
     await screen.findByText(report.reason);
     expect(screen.getByRole("img", { name: "Photo from sam_1" })).toBeTruthy();
+  });
+
+  it("gives a mod a player for a reported voice note", async () => {
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <ReportRow
+            report={{
+              ...report,
+              targetType: "chat_message",
+              targetLabel: "Voice note",
+              attachments: [voice],
+            }}
+            now={1000}
+          />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(report.reason);
+    expect(screen.getByRole("button", { name: "Play voice note" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Voice note position" })).toBeTruthy();
   });
 });

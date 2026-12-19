@@ -5,10 +5,10 @@ import {
   FileTextIcon,
   FilmIcon,
   ImageOffIcon,
-  MicIcon,
   PresentationIcon,
 } from "lucide-react";
 import { useRef, useState, type CSSProperties } from "react";
+import { VoicePlayer } from "@/components/chat/VoicePlayer";
 import { Lightbox } from "@/components/post/PhotoGallery";
 import { Button } from "@/components/ui/button";
 import { focusRing } from "@/components/ui/focus";
@@ -140,10 +140,9 @@ function Photos({ photos, author }: { photos: ChatAttachment[]; author: string }
 
 const ICON_CLASS = "size-5 shrink-0 text-soft";
 
-/** The icon of a file's type: a document, slides, a sheet, a video, a voice note, or a plain file. */
+/** The icon of a file's type: a document, slides, a sheet, a video, or a plain file. */
 function FileTypeIcon({ file }: { file: ChatAttachment }) {
   const props = { "aria-hidden": true, strokeWidth: 1.75, className: ICON_CLASS } as const;
-  if (file.kind === "voice") return <MicIcon {...props} />;
   switch (resourceFileType(file.name)?.kind) {
     case "pdf":
     case "document":
@@ -197,9 +196,9 @@ function FileRow({ file, canDownload }: { file: ChatAttachment; canDownload: boo
 }
 
 /**
- * What a message carries besides its text: photos (opening full screen on a tap) and then files as
- * rows with a Download button. A voice note is a plain file row for now. Used in the room's bubbles and
- * in the mod queue and reports. Photos reserve their shape from the stored size, so nothing moves as
+ * What a message carries besides its text: photos (opening full screen on a tap), voice notes with
+ * their player, and then files as rows with a Download button. Used in the room's bubbles and in the
+ * mod queue and reports. Photos reserve their shape from the stored size, so nothing moves as
  * they load. `canDownload` is false for a message still being sent, whose files have no address yet.
  */
 export function MessageAttachments({
@@ -213,11 +212,17 @@ export function MessageAttachments({
   canDownload?: boolean;
 }) {
   const photos = attachments.filter((a) => a.kind === "image");
-  const files = attachments.filter((a) => a.kind !== "image");
-  if (photos.length === 0 && files.length === 0) return null;
+  const voices = attachments.filter((a) => a.kind === "voice");
+  const files = attachments.filter((a) => a.kind === "file");
+  if (photos.length === 0 && voices.length === 0 && files.length === 0) return null;
   return (
     <div className="grid justify-items-start gap-1.5">
       {photos.length > 0 ? <Photos photos={photos} author={author} /> : null}
+      {voices.map((v) => (
+        <div key={v.id} className={COLUMN}>
+          <VoicePlayer durationMs={v.durationMs ?? 0} file={v} />
+        </div>
+      ))}
       {files.length > 0 ? (
         <ul aria-label="Files" className={COLUMN}>
           {files.map((f) => (
