@@ -157,16 +157,18 @@ export function MessageList({
     return () => clearTimeout(id);
   }, [highlight]);
 
-  const jump = useCallback((id: number) => {
+  const jump = useCallback((id: number, instant = false) => {
     const target = scroller.current?.querySelector(`[data-message-id="${id}"]`);
     if (!target) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    target.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    target.scrollIntoView({ block: "center", behavior: instant || reduced ? "instant" : "smooth" });
     setHighlight(id);
   }, []);
 
-  // A linked message (a notification's deep link): the same scroll and mark as jumping to a quoted
-  // original, but the list stops following the bottom first, so the pinned logic cannot pull it back.
+  // A linked message (a notification's deep link): the same mark as jumping to a quoted original, but
+  // the scroll is instant (a smooth one would still be moving when the next resync re-runs the row
+  // effect and aborts it), the list stops following the bottom first, and the view's anchor is taken
+  // at once so a resync or a row growing above holds the linked row in place.
   // Focus goes to the message so a screen reader reads it; nothing moves for that.
   useEffect(() => {
     if (!apiRef) return;
@@ -175,7 +177,8 @@ export function MessageList({
         const target = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
         if (!target) return false;
         pinned.current = false;
-        jump(id);
+        jump(id, true);
+        captureAnchor();
         target.focus({ preventScroll: true });
         return true;
       },
@@ -183,7 +186,7 @@ export function MessageList({
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, jump]);
+  }, [apiRef, jump, captureAnchor]);
 
   const showNew = !atBottom && latestOther !== null && latestOther !== seenKey;
 

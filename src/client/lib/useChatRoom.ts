@@ -266,9 +266,10 @@ export function useChatRoom({
     return () => clearTimeout(id);
   }, [mute]);
 
-  const loadOlder = useCallback(async () => {
+  /** True when nothing went wrong (a page arrived, or there was nothing to load); false when the page failed. */
+  const loadOlder = useCallback(async (): Promise<boolean> => {
     const cursor = stateRef.current.nextCursor;
-    if (!cursor || olderBusy.current) return;
+    if (!cursor || olderBusy.current) return true;
     olderBusy.current = true;
     setLoadingOlder(true);
     const buffer: ChatEvent[] = [];
@@ -276,8 +277,10 @@ export function useChatRoom({
     try {
       const page = await apiGet(listPath(cursor), chatPage);
       dispatch({ type: "older", page, buffered: buffer, cursor });
+      return true;
     } catch (err) {
       if (handleFetchError(err) === "other") toast.error("Older messages didn't load. Try again.");
+      return false;
     } finally {
       buffers.current.delete(buffer);
       olderBusy.current = false;

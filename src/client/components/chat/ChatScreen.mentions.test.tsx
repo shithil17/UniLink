@@ -56,6 +56,7 @@ const json = (status: number, body: unknown) =>
 /** The ids in the room, ascending; pages are PAGE long, newest first. */
 let ids: number[];
 let notificationsOff: boolean | undefined;
+let olderFails: boolean;
 let mentionRooms: string[];
 let onSwitch: (on: boolean) => Response;
 const reads: string[] = [];
@@ -67,6 +68,7 @@ const scrolled: string[] = [];
 beforeEach(() => {
   ids = [1, 2, 3, 4, 5, 6, 7, 8];
   notificationsOff = false;
+  olderFails = false;
   mentionRooms = [];
   onSwitch = (on) => json(200, { on });
   reads.length = 0;
@@ -91,6 +93,7 @@ beforeEach(() => {
       if (method === "GET" && url.startsWith("/api/chat/messages")) {
         messageUrls.push(url);
         const cursor = new URL(url, "http://x").searchParams.get("cursor");
+        if (cursor && olderFails) return json(500, { error: "server_error", message: "Down" });
         const below = cursor ? ids.filter((i) => i < Number(cursor)) : ids;
         const page = below.slice(-PAGE).reverse();
         const rest = below.length > PAGE;
@@ -185,6 +188,18 @@ describe("opening a room at a linked message", () => {
     expect(String(toasts.info.mock.calls[0][0])).toMatch(/gone/i);
     expect(scrolled).toEqual([]);
     await waitFor(() => expect(searchOf(router).message).toBeUndefined());
+  });
+
+  it('stops after one failed older page: one failure toast, no "gone", the parameter cleared', async () => {
+    olderFails = true;
+    const router = await renderRoom("?message=1");
+    await waitFor(() => expect(searchOf(router).message).toBeUndefined());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(messageUrls.filter((u) => u.includes("cursor="))).toHaveLength(1);
+    expect(toasts.error).toHaveBeenCalledTimes(1);
+    expect(String(toasts.error.mock.calls[0][0])).toMatch(/Older messages/);
+    expect(toasts.info).not.toHaveBeenCalled();
+    expect(scrolled).toEqual([]);
   });
 
   it("opens the plain room with no parameter, and when the parameter is not an id", async () => {

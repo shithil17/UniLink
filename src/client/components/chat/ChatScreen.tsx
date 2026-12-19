@@ -175,7 +175,7 @@ export function ChatScreen({
     items,
     hasOlder: chat.hasOlder,
     loadingOlder: chat.loadingOlder,
-    loadOlder: () => void chat.loadOlder(),
+    loadOlder: chat.loadOlder,
     reveal,
     done: linkDone,
   });

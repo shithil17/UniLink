@@ -13,7 +13,8 @@ type Request = { id: number; pages: number };
 /**
  * Opens a room at a linked message (`?message=`). Once the room is ready it waits for the message to
  * be in the loaded list, loading older pages until it is, or until the loaded range is older than its
- * id, or the page budget runs out (then it is gone). Found: `reveal` scrolls to it and marks it. Gone:
+ * id, or the page budget runs out (then it is gone). A page that fails to load ends the run quietly
+ * (the load already said so). Found: `reveal` scrolls to it and marks it. Gone:
  * the room stays at the bottom and a toast says so. Either way it runs once per link and then `done`
  * removes the parameter, so a refresh or resync never repeats it, and a second link to the same room
  * (the parameter set again) starts a new run.
@@ -34,7 +35,8 @@ export function useMessageDeepLink({
   items: readonly { id: number }[];
   hasOlder: boolean;
   loadingOlder: boolean;
-  loadOlder: () => void;
+  /** Resolves false when the page failed to load (already toasted). */
+  loadOlder: () => Promise<boolean>;
   /** Scrolls to and marks the message; false when it is not on screen. */
   reveal: (id: number) => boolean;
   /** The run is over: take the parameter off the address. */
@@ -63,7 +65,12 @@ export function useMessageDeepLink({
     ) {
       if (!loadingOlder) {
         run.pages += 1;
-        loadOlder();
+        // A failed page ends the run after the one toast it already showed: no retries, no "gone".
+        void loadOlder().then((ok) => {
+          if (ok || request.current !== run) return;
+          request.current = null;
+          done();
+        });
       }
       return;
     } else {

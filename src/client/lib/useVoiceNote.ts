@@ -66,13 +66,19 @@ export function useVoiceNote(code: string) {
     setUploading(true);
     setProgress(0);
     try {
-      intent.current ??= await startChatUpload(code, {
-        kind: "voice",
-        name: voiceFileName(note.ext),
-        size: note.blob.size,
-        durationMs: note.durationMs,
-      });
-      const attachment = await sendChatUpload(intent.current, note.blob, setProgress, mine.signal);
+      // Await into a local: a discard while set-up is in flight clears the ref, and this attempt's
+      // set-up must not be stored back for the next note.
+      const made =
+        intent.current ??
+        (await startChatUpload(code, {
+          kind: "voice",
+          name: voiceFileName(note.ext),
+          size: note.blob.size,
+          durationMs: note.durationMs,
+        }));
+      if (mine.signal.aborted) return null;
+      intent.current = made;
+      const attachment = await sendChatUpload(made, note.blob, setProgress, mine.signal);
       if (mine.signal.aborted) return null;
       stored.current = attachment;
       intent.current = null;
