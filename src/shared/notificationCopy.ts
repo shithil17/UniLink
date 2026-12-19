@@ -1,7 +1,9 @@
+import { parseRoomKey } from "./chatRooms";
 import { rejectReasonMessage } from "./rejectReasons";
 import { reasonCategory } from "./schemas/common";
 import { reasonText } from "./schemas/moderation";
 import {
+  chatMentionPayload,
   removedContentKind,
   type NotificationType,
   type RemovedContentKind,
@@ -58,6 +60,11 @@ const COPY: Record<NotificationType, NotificationCopy> = {
     title: "A moderator removed something you posted",
     detail: "Open your inbox to see what and why.",
   },
+  // The base words are what a push shows on a lock screen: no course, no reason, no name.
+  chat_mentioned: {
+    title: "Someone wrote to you in a course chat",
+    detail: "Open your inbox to see where.",
+  },
   push_test: {
     title: "Test notification",
     detail: "Notifications reach this device. Nothing else to do.",
@@ -81,7 +88,7 @@ const APPROVED: Record<RemovedContentKind, NotificationCopy> = {
   },
   chat_message: {
     title: "A moderator approved your chat message",
-    detail: "A moderator approved it. It shows in the room if it is less than a day old.",
+    detail: "A moderator approved it. It shows in the room until it expires.",
   },
 };
 
@@ -123,11 +130,21 @@ export function notificationCopy(
       detail: reason.success ? `Reason: ${reason.data}` : "It was taken down by a moderator.",
     };
   }
+  if (type === "chat_mentioned") {
+    const parsed = chatMentionPayload.safeParse(payload);
+    const room = parsed.success ? parseRoomKey(parsed.data.roomKey) : null;
+    if (parsed.success && room?.kind === "course") {
+      return {
+        title: `Someone ${parsed.data.reason === "reply" ? "replied to" : "mentioned"} you in ${room.code}`,
+        detail: "Open the room to read it. Messages there disappear after 7 days.",
+      };
+    }
+  }
   return COPY[type];
 }
 
 /** The inbox category a notification belongs to. Personal messages will be their own category later. */
-export type NotificationCategory = "resource_sharing" | "account";
+export type NotificationCategory = "resource_sharing" | "account" | "course_chat";
 
 const RESOURCE_TYPES: readonly NotificationType[] = [
   "resource_requested",
@@ -146,6 +163,7 @@ export function notificationCategory(
   payload?: Record<string, unknown>,
 ): NotificationCategory | null {
   if (RESOURCE_TYPES.includes(type)) return "resource_sharing";
+  if (type === "chat_mentioned") return "course_chat";
   if (type === "content_removed" && removedContentKind.safeParse(payload?.kind).success) {
     return "resource_sharing";
   }
@@ -162,4 +180,5 @@ export function notificationCategory(
 export const CATEGORY_LABEL: Record<NotificationCategory, string> = {
   resource_sharing: "Resource sharing",
   account: "Account",
+  course_chat: "Course chat",
 };

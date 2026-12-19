@@ -2,7 +2,7 @@ import { auditActionLabel, auditActions } from "../../shared/auditActions";
 import { removedName, type RemovedName } from "../../shared/removedNames";
 import { DEPARTMENTS } from "../../shared/departments";
 import type { Role } from "../../shared/modPolicy";
-import { CHAT_MUTE_LENGTHS, type ChatMuteLength } from "../../shared/schemas/chat";
+import { CHAT_MUTE_LENGTHS, messagePreview, type ChatMuteLength } from "../../shared/schemas/chat";
 import { notificationCopy } from "../../shared/notificationCopy";
 import type { FacultyInput, FacultyPatch, ModFaculty } from "../../shared/schemas/faculty";
 import type {
@@ -14,6 +14,8 @@ import type {
 import type { z } from "zod";
 import type { UserAction } from "./mod";
 import { categoryLabel, postKindLabel } from "./modQueue";
+
+type ChatAttachmentLike = Parameters<typeof messagePreview>[1][number];
 
 /*
  * What the confirm dialog says before a mod or admin action goes out. Every action builds its words
@@ -158,11 +160,22 @@ export function muteConfirm(
   };
 }
 
+/** What goes with a chat message that is only a voice note, or null for any other message. */
+export function voiceGoLine(
+  attachments: readonly ChatAttachmentLike[],
+  verb: "deleted" | "removed",
+): string | null {
+  return attachments.length === 1 && attachments[0]?.kind === "voice"
+    ? `The voice note is ${verb} with it.`
+    : null;
+}
+
 /** A mod removing one chat message from the room. */
 export function removeChatMessageConfirm(
-  message: { username: string; body: string },
+  message: { username: string; body: string; attachments?: readonly ChatAttachmentLike[] },
   reason: string,
 ): ConfirmContent {
+  const attachments = message.attachments ?? [];
   return {
     title: "Remove message",
     confirmLabel: "Remove message",
@@ -170,10 +183,13 @@ export function removeChatMessageConfirm(
     lead: "This message will be removed for everyone in the room.",
     facts: [
       { label: "From", value: message.username },
-      { label: "Message", value: excerpt(message.body) },
+      { label: "Message", value: excerpt(messagePreview(message.body, attachments)) },
       reasonFact(reason),
     ],
     effects: [
+      ...(attachments.length > 0
+        ? [voiceGoLine(attachments, "removed") ?? "Its photos and files are removed with it."]
+        : []),
       "Any open reports on it close as handled.",
       "The author is told it was removed and sees your reason. An admin can reverse the removal from the audit log.",
     ],
@@ -289,7 +305,7 @@ export function removeReportedConfirm(
 const postFacts = (post: ModQueuePost): Fact[] => [
   { label: "Author", value: post.author ?? "Removed account" },
   { label: "Post", value: postKindLabel(post.targetType) },
-  { label: "Text", value: excerpt(post.text.join(" · ")) },
+  { label: "Text", value: excerpt(post.text.join(" · ") || messagePreview("", post.attachments)) },
 ];
 
 export function approvePostConfirm(post: ModQueuePost): ConfirmContent {

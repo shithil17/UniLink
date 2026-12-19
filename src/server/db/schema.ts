@@ -368,6 +368,12 @@ export const notifications = sqliteTable(
     index("notifications_user_read_idx").on(t.userId, t.readAt),
     // The newest-first feed pages by id within one user.
     index("notifications_user_id_idx").on(t.userId, t.id),
+    // One unread course chat mention or reply per person per room, so a busy thread cannot flood
+    // an inbox or a phone. A second insert is skipped (`insertMany` ignores a conflict), and reading
+    // the row lets the next one through.
+    uniqueIndex("notifications_chat_unread_uq")
+      .on(t.userId, sql`json_extract(${t.payload}, '$.roomKey')`)
+      .where(sql`${t.type} = 'chat_mentioned' and ${t.readAt} is null`),
   ],
 );
 
@@ -580,8 +586,15 @@ export const chatMessages = sqliteTable(
     authorId: integer("author_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES.
+    // The program code from the author's student ID at send time, a key of NSU_PROGRAM_CODES. Empty
+    // for a course room message; `roomKey` is what says which room a message is in.
     programCode: text("program_code").notNull(),
+    // The room: `program:<code>` or `course:<year>-<season>:<code>` (see shared/chatRooms.ts). The
+    // default only lets the column be added in place; every insert sets it.
+    roomKey: text("room_key").notNull().default(""),
+    // When the message stops showing and the nightly job may delete it (24 hours for a program room,
+    // 7 days for a course room, fixed at send time).
+    expiresAt: integer("expires_at").notNull().default(0),
     body: text("body").notNull(),
     // The replied-to message. Deliberately no foreign key: the original may be purged before the reply,
     // and the quote then reads "Message unavailable".
@@ -596,10 +609,28 @@ export const chatMessages = sqliteTable(
   (t) => [
     ...moderationConstraints("chat_messages", t),
     uniqueIndex("chat_messages_client_idx").on(t.authorId, t.clientId),
-    // The room: newest first by id, which rises with the time.
-    index("chat_messages_room_idx").on(t.programCode, t.id),
+    // The room: newest first by id, which rises with the time within one room.
+    index("chat_messages_room_key_idx").on(t.roomKey, t.id),
     // The nightly purge.
-    index("chat_messages_created_idx").on(t.createdAt),
+    index("chat_messages_expires_idx").on(t.expiresAt),
+  ],
+);
+
+// A person's "Notifications off" for a course room. Only the off rows are stored, so a room with no
+// row is on. Past terms' rooms are purged by age.
+export const chatRoomNotificationsOff = sqliteTable(
+  "chat_room_notifications_off",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roomKey: text("room_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.roomKey] }),
+    // The nightly purge.
+    index("chat_room_notifications_off_created_idx").on(t.createdAt),
   ],
 );
 
@@ -622,6 +653,65 @@ export const chatReactions = sqliteTable(
       "chat_reactions_reaction_check",
       sql`${t.reaction} in (${sql.raw(CHAT_REACTION_KEYS.map((k) => `'${k}'`).join(", "))})`,
     ),
+  ],
+);
+
+// A file, photo or voice note sent in a course room. The bytes live in the private R2 bucket
+// `RESOURCE_FILES` under the server-made `object_key` ("chat/<random>"), which never leaves the
+// server. A row starts as an upload intent, becomes `stored` once the bytes pass the checks, and is
+// attached to a message by the send itself. The nightly job deletes the bytes, then the row, once the
+// message is due for purge (or the upload was never sent).
+export const chatFiles = sqliteTable(
+  "chat_files",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    // A deleted user leaves the row to the purge, which deletes the bytes first.
+    uploaderId: integer("uploader_id").references(() => users.id, { onDelete: "set null" }),
+    // The course room the upload was set up for; only a message in that room can carry it.
+    roomKey: text("room_key").notNull(),
+    // Set by the send, in the same batch as the message. A deleted message leaves null, and the purge
+    // then treats the row as unsent.
+    messageId: integer("message_id").references(() => chatMessages.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ["file", "image", "voice"] }).notNull(),
+    objectKey: text("object_key").notNull(),
+    // Cleaned, with student IDs and card numbers replaced, before it is stored.
+    name: text("name").notNull(),
+    // Decided by the server from the kind and the extension, never the browser's.
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    // A photo's size from the server's own parse of the stored WebP.
+    width: integer("width"),
+    height: integer("height"),
+    // A voice note's length as the recorder reported it. Display text only.
+    durationMs: integer("duration_ms"),
+    // A voice note's waveform as the recorder drew it: 48 characters, one per bar. Display only.
+    peaks: text("peaks"),
+    status: text("status", { enum: ["pending", "stored", "failed"] })
+      .notNull()
+      .default("pending"),
+    // The bytes must be sent and checked, and the file attached, before this. Restarts when stored.
+    uploadExpiresAt: integer("upload_expires_at").notNull(),
+    storedAt: integer("stored_at"),
+    attachedAt: integer("attached_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    check("chat_files_kind_check", sql`${t.kind} in ('file', 'image', 'voice')`),
+    check("chat_files_status_check", sql`${t.status} in ('pending', 'stored', 'failed')`),
+    check("chat_files_size_check", sql`${t.sizeBytes} > 0`),
+    check("chat_files_stored_check", sql`${t.messageId} is null or ${t.status} = 'stored'`),
+    check(
+      "chat_files_dims_check",
+      sql`${t.kind} <> 'image' or ${t.status} <> 'stored' or (${t.width} > 0 and ${t.height} > 0)`,
+    ),
+    uniqueIndex("chat_files_object_key_idx").on(t.objectKey),
+    // A page of messages loads its attachments in one query, and the message purge checks for files.
+    index("chat_files_message_idx").on(t.messageId),
+    index("chat_files_uploader_idx").on(t.uploaderId, t.status),
+    // The nightly purge of uploads never sent.
+    index("chat_files_unsent_idx")
+      .on(t.uploadExpiresAt)
+      .where(sql`${t.messageId} is null`),
   ],
 );
 

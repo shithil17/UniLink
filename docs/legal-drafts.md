@@ -76,9 +76,10 @@ Short version for students, in list form:
 4. **No spam.** No ads, repeated messages, chain messages or scams. Sending is limited to 10 messages a minute.
 5. **Messages vanish after 24 hours.** Everyone in the room stops seeing a message a day after it was sent. A message that is reported, or held for a moderator to read, can be kept longer so a moderator can look at it.
 6. **Moderators can remove messages and mute people.** A moderator can remove a message, and can mute someone for 1 hour, 6 hours, 12 hours, 1 day, 1 week or until a moderator lifts it. A muted person can read and report but cannot send messages or react. A mute only affects chat. Accounts that keep breaking these rules may be banned.
-7. **Moderators can enter any room.** Moderators and admins can open the chat of any program to read and to look after it.
+7. **Moderators can enter any room.** Moderators and admins can open the chat of any program, and any course room of the current term, to read and to look after it. That includes the files, photos and voice notes sent there.
 8. **Usernames are shown.** Other students see your username next to your messages, and never your full name, email or student ID.
 9. **Report what is wrong.** Use Report in a message's menu. When 3 different students report a message, it is hidden until a moderator has looked at it.
+10. **Adding a course to your routine opens its chat.** The room for a course is open to students who have it in their routine this term, so a message there shows that you take the course. The app never shows your section, faculty or class times, or who else is in the room. Messages in a course room last 7 days.
 
 `<Operator name>` may change these rules. Continued use after a change means you accept it.
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { role } from "./auth.ts";
-import { chatMuteLength } from "./chat.ts";
+import { chatAttachment, chatMuteLength } from "./chat.ts";
 import { id, instant, page, pageQuery, reasonCategory, reportTargetType } from "./common.ts";
 
 export const verdict = z.enum(["approve", "review", "reject"]);
@@ -142,6 +142,8 @@ export const modReport = z.object({
   createdAt: instant,
   resolvedAt: instant.nullable(),
   resolveNote: z.string().nullable(),
+  /** The files, photos and voice notes of a reported chat message (open them at `/api/chat/files/:id`). Empty for anything else. */
+  attachments: z.array(chatAttachment),
 });
 
 export const modReportsQuery = pageQuery.extend({ status: reportStatus.default("open") });
@@ -165,6 +167,8 @@ export const modQueuePost = z.object({
   text: z.array(z.string()),
   /** Photo keys, cover first (served from `/api/photos/<key>`). Empty for a post type without photos. */
   photos: z.array(z.string()),
+  /** The files, photos and voice notes of a held chat message. Empty for a post type without them. */
+  attachments: z.array(chatAttachment),
   author: z.string().nullable(),
   /** The category of the latest automatic decision. "fine" with a hold means the model or a forced flag held it. */
   category: reasonCategory,

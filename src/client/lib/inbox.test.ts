@@ -55,13 +55,11 @@ describe("notificationCopy for a removal", () => {
 });
 
 describe("notificationCopy for a moderator's decision", () => {
-  it("does not promise a chat message is visible: it may be past its 24 hours", () => {
+  it("does not promise a chat message is visible: it may have expired", () => {
     const copy = notificationCopy("post_approved", { targetType: "chat_message" });
     expect(copy.title).toBe("A moderator approved your chat message");
     expect(copy.title).not.toMatch(/live/);
-    expect(copy.detail).toBe(
-      "A moderator approved it. It shows in the room if it is less than a day old.",
-    );
+    expect(copy.detail).toBe("A moderator approved it. It shows in the room until it expires.");
   });
 
   it("tells the author of a link only the requester can see it, a request that others can", () => {
@@ -241,5 +239,45 @@ describe("resource sharing in the inbox", () => {
     for (const bad of [{}, { shareId: "7" }, { shareId: -1 }, { shareId: 1.5 }]) {
       expect(notificationTarget("resource_shared", bad)).toBeNull();
     }
+  });
+});
+
+describe("course chat mentions in the inbox", () => {
+  const ROOM = "course:2026-fall:CSE327";
+  const payload = (reason: string) => ({ roomKey: ROOM, messageId: 12, reason });
+
+  it("says who and where without a name, from the room's code", () => {
+    expect(notificationCopy("chat_mentioned", payload("mention")).title).toBe(
+      "Someone mentioned you in CSE327",
+    );
+    expect(notificationCopy("chat_mentioned", payload("reply")).title).toBe(
+      "Someone replied to you in CSE327",
+    );
+  });
+
+  it("falls back to generic words for a payload it cannot read", () => {
+    for (const bad of [undefined, {}, { roomKey: "x", messageId: 1, reason: "mention" }]) {
+      const copy = notificationCopy("chat_mentioned", bad);
+      expect(copy.title).not.toMatch(/CSE|course:/);
+      expect(notificationTarget("chat_mentioned", bad)).toBeNull();
+    }
+    expect(
+      notificationTarget("chat_mentioned", { ...payload("mention"), roomKey: "program:42" }),
+    ).toBeNull();
+  });
+
+  it("opens the room at the message, and is a Course chat row", () => {
+    expect(notificationTarget("chat_mentioned", payload("mention"))).toEqual({
+      to: "/chat/course/$code",
+      params: { code: "CSE327" },
+      search: { message: 12 },
+    });
+    expect(notificationCategory("chat_mentioned", payload("reply"))).toBe("course_chat");
+    expect(CATEGORY_LABEL.course_chat).toBe("Course chat");
+  });
+
+  it("keeps the push words free of the course and the reason", () => {
+    const base = JSON.stringify(notificationCopy("chat_mentioned"));
+    expect(base).not.toMatch(/CSE|mention|repl/i);
   });
 });

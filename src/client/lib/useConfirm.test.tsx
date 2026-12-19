@@ -27,11 +27,11 @@ const content: ConfirmContent = {
   effects: ["They're signed out everywhere."],
 };
 
-function Harness({ run }: { run: () => Promise<unknown> }) {
+function Harness({ run, onCancel }: { run: () => Promise<unknown>; onCancel?: () => void }) {
   const confirm = useConfirm();
   return (
     <>
-      <button type="button" onClick={() => confirm.ask({ ...content, run })}>
+      <button type="button" onClick={() => confirm.ask({ ...content, run, onCancel })}>
         Open
       </button>
       {confirm.element}
@@ -47,6 +47,18 @@ const open = async () => {
 };
 
 describe("confirm sheet", () => {
+  it("tells the asker when it was turned down, and not when it was confirmed", async () => {
+    const onCancel = vi.fn();
+    render(<Harness run={async () => {}} onCancel={onCancel} />);
+    const sheet = await open();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    const again = await open();
+    fireEvent.click(within(again).getByRole("button", { name: "Ban user" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ban user" })).toBeNull());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the summary and sends nothing until the confirm button is pressed", async () => {
     const run = vi.fn(async () => {});
     render(<Harness run={run} />);

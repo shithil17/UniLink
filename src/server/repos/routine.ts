@@ -1,4 +1,5 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { courseRoomCode } from "../../shared/chatRooms";
 import type { Term } from "../../shared/terms";
 import type { Db } from "../db/client";
 import { routineEntries } from "../db/schema";
@@ -42,6 +43,24 @@ export function routineRepo(db: Db, ownerId: number) {
         .orderBy(asc(routineEntries.id))
         .all();
     },
+    /**
+     * The distinct chat room codes this owner has in a term: the one place membership of a course
+     * room is decided. CSE225 and CSE225L give one code; a placeholder elective gives none. Reads
+     * only the owner's rows through the user and term index.
+     */
+    async roomCodes(term: Term): Promise<Set<string>> {
+      const rows = await db
+        .selectDistinct({ courseCode: routineEntries.courseCode })
+        .from(routineEntries)
+        .where(inTerm(term))
+        .all();
+      const codes = new Set<string>();
+      for (const r of rows) {
+        const code = courseRoomCode(r.courseCode);
+        if (code !== null) codes.add(code);
+      }
+      return codes;
+    },
     async countTerm(term: Term): Promise<number> {
       const row = await db.select({ n: count() }).from(routineEntries).where(inTerm(term)).get();
       return row?.n ?? 0;
@@ -71,4 +90,36 @@ export function routineRepo(db: Db, ownerId: number) {
       return rows.length;
     },
   };
+}
+
+/**
+ * Which of these users have this course room in their routine for the term: the answer to "may a
+ * mention or reply notification reach them", from the same entries that decide who is in the room
+ * (CSE225 and CSE225L are one room). It names only the users it is given and returns nothing about
+ * a section, faculty or time. Callers keep the list short (`limits.chat.mentions`). One read on the
+ * user and term index.
+ */
+export async function routineMembersAmong(
+  db: Db,
+  term: Term,
+  roomCode: string,
+  userIds: number[],
+): Promise<Set<number>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ userId: routineEntries.userId, courseCode: routineEntries.courseCode })
+    .from(routineEntries)
+    .where(
+      and(
+        inArray(routineEntries.userId, userIds),
+        eq(routineEntries.termYear, term.year),
+        eq(routineEntries.termSeason, term.season),
+        // The theory code or its lab, which is what `courseRoomCode` folds into one room.
+        inArray(routineEntries.courseCode, [roomCode, `${roomCode}L`]),
+      ),
+    )
+    .all();
+  return new Set(
+    rows.filter((r) => courseRoomCode(r.courseCode) === roomCode).map((r) => r.userId),
+  );
 }

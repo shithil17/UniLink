@@ -14,8 +14,9 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { cutQuote, type ChatReactionKey } from "../../shared/schemas/chat";
+import type { Term } from "../../shared/terms";
 import type { Db } from "../db/client";
-import { chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
+import { chatFiles, chatMessages as t, chatMutes, chatReactions, users } from "../db/schema";
 import { limits } from "../limits";
 import { purgeRule } from "./postKit";
 import { visibleTo } from "./visibility";
@@ -30,6 +31,10 @@ export type ChatRow = {
   status: "published" | "pending_review" | "rejected";
   moderationCategory: (typeof t.moderationCategory.enumValues)[number] | null;
   createdAt: number;
+  /** When it stops showing: 24 hours for a program room, 7 days for a course room. */
+  expiresAt: number;
+  /** The room it is in: `program:<code>` or `course:<year>-<season>:<code>`. */
+  roomKey: string;
   /** Set when a mod or the author removed it. */
   deletedAt: number | null;
 };
@@ -44,6 +49,8 @@ const columns = {
   status: t.status,
   moderationCategory: t.moderationCategory,
   createdAt: t.createdAt,
+  expiresAt: t.expiresAt,
+  roomKey: t.roomKey,
   deletedAt: t.deletedAt,
 };
 
@@ -51,30 +58,33 @@ const columns = {
  * What a student sees in a room: published only, for everyone (a held or refused message lives in the
  * mod queue, even for its author), not deleted. The age limit is NOT here: see `isExpired()`.
  */
-const inRoom = (programCode: string) =>
-  and(eq(t.programCode, programCode), visibleTo(t, null), isNull(t.deletedAt));
+const inRoom = (roomKey: string) =>
+  and(eq(t.roomKey, roomKey), visibleTo(t, null), isNull(t.deletedAt));
 
-/** Whether a message is past its 24 hours. Applied in code, never in the room queries (see `recentPage`). */
-export const isExpired = (createdAt: number, now: number) =>
-  createdAt <= now - limits.chat.messageTtlMs;
+/** How long a message in this room lives: 7 days in a course room, 24 hours in a program room. */
+export const ttlOfRoom = (roomKey: string) =>
+  roomKey.startsWith("course:") ? limits.chat.courseTtlMs : limits.chat.messageTtlMs;
+
+/** Whether a message is past its end. Applied in code, never in the room queries (see `recentPage`). */
+export const isExpired = (expiresAt: number, now: number) => expiresAt <= now;
 
 /**
- * The window of the nightly purge: a message at least 24 hours old (the same boundary as
- * `isExpired()`), whatever its status or soft-delete, except one waiting in the mod queue (held and
- * not deleted). An open report is excluded by the kit's purge rule. The `created_at` condition lets
- * SQLite walk `chat_messages_created_idx`.
+ * The window of the nightly purge: a message past its `expires_at`, whatever its status or
+ * soft-delete, except one waiting in the mod queue (held and not deleted). An open report is excluded
+ * by the kit's purge rule. The `expires_at` condition lets SQLite walk `chat_messages_expires_idx`.
  */
 export function chatPurgeWindow(now: number): SQL {
   return and(
-    lte(t.createdAt, now - limits.chat.messageTtlMs),
+    lte(t.expiresAt, now),
     sql`not (${t.status} = 'pending_review' and ${t.deletedAt} is null)`,
   ) as SQL;
 }
 
 /**
  * One batch as a single statement: delete the due rows, oldest first, at most `limit`. Ordered by
- * `created_at` (then id) rather than id alone, so SQLite walks `chat_messages_created_idx` instead of
- * scanning the table in id order.
+ * `expires_at` (then id) rather than id alone, so SQLite walks `chat_messages_expires_idx` instead of
+ * scanning the table in id order. A message that still has file rows is left: its files are deleted
+ * first (bytes, then rows), so a failed storage delete can never lose the keys.
  */
 export const purgeBatchQuery = (db: Db, now: number, limit: number) =>
   db.delete(t).where(
@@ -83,8 +93,13 @@ export const purgeBatchQuery = (db: Db, now: number, limit: number) =>
       db
         .select({ id: t.id })
         .from(t)
-        .where(purgeRule("chat_message", t.id, chatPurgeWindow(now)))
-        .orderBy(asc(t.createdAt), asc(t.id))
+        .where(
+          and(
+            purgeRule("chat_message", t.id, chatPurgeWindow(now)),
+            sql`not exists (select 1 from ${chatFiles} where ${chatFiles.messageId} = ${t.id})`,
+          ),
+        )
+        .orderBy(asc(t.expiresAt), asc(t.id))
         .limit(limit),
     ),
   );
@@ -94,7 +109,49 @@ export type ReactionSummary = {
   mine: ChatReactionKey | null;
 };
 
-export type Quote = { username: string; body: string; createdAt: number };
+export type Quote = { username: string; body: string; createdAt: number; expiresAt: number };
+
+/** The newest visible message of a room, for the room list and the unread dot. */
+export type LatestMessage = {
+  id: number;
+  username: string;
+  body: string;
+  createdAt: number;
+  expiresAt: number;
+};
+
+/** The room keys of a term's course rooms sort between these two (`:` is followed by `;`). */
+const termKeyRange = (term: Term) => {
+  const prefix = `course:${term.year}-${term.season}:`;
+  return { lo: prefix, hi: `${prefix.slice(0, -1)};` };
+};
+
+/**
+ * The distinct course rooms of a term that hold any stored message, found by hopping from one
+ * `room_key` to the next on the (room_key, id) index instead of scanning every message. `latestId`
+ * is the newest visible message of each room (null when none), looked up inside the same statement.
+ * At most `max` rooms.
+ */
+const courseRoomsSql = (term: Term, max: number) => {
+  const { lo, hi } = termKeyRange(term);
+  return sql`
+    with recursive rooms(k) as (
+      select min(room_key) from chat_messages where room_key >= ${lo} and room_key < ${hi}
+      union all
+      select (select min(room_key) from chat_messages where room_key > rooms.k and room_key < ${hi})
+        from rooms where rooms.k is not null
+      limit ${max}
+    ),
+    latest(k, id) as (
+      select k, (
+        select m.id from chat_messages m
+        where m.room_key = rooms.k and m.status = 'published' and m.deleted_at is null
+        order by m.id desc limit 1
+      ) from rooms where k is not null
+    )
+    select latest.k as roomKey, c.created_at as createdAt, c.expires_at as expiresAt
+    from latest left join chat_messages c on c.id = latest.id`;
+};
 
 export function chatRepo(db: Db) {
   return {
@@ -128,14 +185,14 @@ export function chatRepo(db: Db) {
 
     /**
      * One page of a room, newest first: up to `limit` rows older than `cursor` (a message id). It walks
-     * the (program_code, id) index from the newest end with a LIMIT and leaves the age out of the SQL,
-     * so a quiet room holding thousands of expired, not yet purged rows is never scanned. Ids and
-     * `created_at` rise together, so the rows are cut at the first expired one: once a row has expired
+     * the (room_key, id) index from the newest end with a LIMIT and leaves the age out of the SQL,
+     * so a quiet room holding thousands of expired, not yet purged rows is never scanned. Within one
+     * room ids and `expires_at` rise together (one lifetime per room), so the rows are cut at the first expired one: once a row has expired
      * everything older has too, and there is no next page. Callers ask for `size + 1` rows to know
      * whether another page exists.
      */
     async recentPage(
-      programCode: string,
+      roomKey: string,
       limit: number,
       cursor: number | null,
       now: number,
@@ -144,11 +201,11 @@ export function chatRepo(db: Db) {
         .select(columns)
         .from(t)
         .innerJoin(users, eq(users.id, t.authorId))
-        .where(and(inRoom(programCode), cursor === null ? undefined : lt(t.id, cursor)))
+        .where(and(inRoom(roomKey), cursor === null ? undefined : lt(t.id, cursor)))
         .orderBy(desc(t.id))
         .limit(limit)
         .all()) as ChatRow[];
-      const firstExpired = rows.findIndex((r) => isExpired(r.createdAt, now));
+      const firstExpired = rows.findIndex((r) => isExpired(r.expiresAt, now));
       return firstExpired === -1 ? rows : rows.slice(0, firstExpired);
     },
 
@@ -158,23 +215,80 @@ export function chatRepo(db: Db) {
      * student who wrote the whole recent tail makes it walk past their own rows, a few more reads.
      */
     async latestVisibleId(
-      programCode: string,
+      roomKey: string,
       now: number,
       exceptAuthor: number | null = null,
     ): Promise<number | null> {
-      const row = await db
-        .select({ id: t.id, createdAt: t.createdAt })
-        .from(t)
-        .where(
-          and(
-            inRoom(programCode),
-            exceptAuthor === null ? undefined : ne(t.authorId, exceptAuthor),
-          ),
+      return (await this.latestInRooms([roomKey], now, exceptAuthor)).get(roomKey)?.id ?? null;
+    },
+
+    /**
+     * The newest visible, unexpired message of each room (rooms with none are left out), optionally not
+     * by `exceptAuthor`. One D1 round trip for all the rooms, a LIMIT 1 walk of the room index each.
+     *
+     * ceiling: one statement per room in the batch; a student has at most `routineEntriesMax` rooms
+     * (40), under D1's per-invocation query cap on the paid plan and close to it on the free one.
+     * Revisit if rooms per student grow or the free cap bites.
+     */
+    async latestInRooms(
+      roomKeys: string[],
+      now: number,
+      exceptAuthor: number | null = null,
+    ): Promise<Map<string, LatestMessage>> {
+      const out = new Map<string, LatestMessage>();
+      const keys = [...new Set(roomKeys)];
+      const [first, ...rest] = keys.map((key) =>
+        db
+          .select({
+            id: t.id,
+            username: users.username,
+            body: t.body,
+            createdAt: t.createdAt,
+            expiresAt: t.expiresAt,
+          })
+          .from(t)
+          .innerJoin(users, eq(users.id, t.authorId))
+          .where(and(inRoom(key), exceptAuthor === null ? undefined : ne(t.authorId, exceptAuthor)))
+          .orderBy(desc(t.id))
+          .limit(1),
+      );
+      if (!first) return out;
+      const results = await db.batch([first, ...rest]);
+      results.forEach((rows, i) => {
+        const row = rows[0];
+        if (row && !isExpired(row.expiresAt, now)) out.set(keys[i], row);
+      });
+      return out;
+    },
+
+    /**
+     * The course rooms of a term with a visible message that has not expired, newest first: what the
+     * mod room browser lists. One statement (see `courseRoomsSql`).
+     */
+    async recentCourseRooms(
+      term: Term,
+      now: number,
+    ): Promise<{ roomKey: string; latestAt: number }[]> {
+      const rows = (await db.all(courseRoomsSql(term, limits.chat.browseCoursesMax))) as {
+        roomKey: string;
+        createdAt: number | null;
+        expiresAt: number | null;
+      }[];
+      return rows
+        .flatMap((r) =>
+          r.createdAt !== null && r.expiresAt !== null && !isExpired(r.expiresAt, now)
+            ? [{ roomKey: r.roomKey, latestAt: r.createdAt }]
+            : [],
         )
-        .orderBy(desc(t.id))
-        .limit(1)
-        .get();
-      return row && !isExpired(row.createdAt, now) ? row.id : null;
+        .sort((a, b) => b.latestAt - a.latestAt || a.roomKey.localeCompare(b.roomKey));
+    },
+
+    /** The room keys of a term's course rooms that hold any stored message, however old or hidden. */
+    async courseRoomKeysWithMessages(term: Term): Promise<string[]> {
+      const rows = (await db.all(courseRoomsSql(term, limits.chat.browseCoursesMax))) as {
+        roomKey: string;
+      }[];
+      return rows.map((r) => r.roomKey);
     },
 
     /** Reaction counts per message and the viewer's own, in one grouped query over the page's ids. */
@@ -205,28 +319,16 @@ export function chatRepo(db: Db) {
     },
 
     /**
-     * The room of a message a viewer may react to: published, not deleted, not expired, and in
-     * `programCode` (null for a mod or admin, who may open any room). Null otherwise, so a message in
-     * another room looks exactly like a missing one.
+     * The room of a message that can be reacted to: published, not deleted, not expired. Null
+     * otherwise. Whether the viewer may open that room is the caller's question (`openRoomByKey`).
      */
-    async reactable(
-      id: number,
-      programCode: string | null,
-      now: number,
-    ): Promise<{ programCode: string } | null> {
+    async reactable(id: number, now: number): Promise<{ roomKey: string } | null> {
       const row = await db
-        .select({ programCode: t.programCode, createdAt: t.createdAt })
+        .select({ roomKey: t.roomKey, expiresAt: t.expiresAt })
         .from(t)
-        .where(
-          and(
-            eq(t.id, id),
-            visibleTo(t, null),
-            isNull(t.deletedAt),
-            programCode === null ? undefined : eq(t.programCode, programCode),
-          ),
-        )
+        .where(and(eq(t.id, id), visibleTo(t, null), isNull(t.deletedAt)))
         .get();
-      return row && !isExpired(row.createdAt, now) ? { programCode: row.programCode } : null;
+      return row && !isExpired(row.expiresAt, now) ? { roomKey: row.roomKey } : null;
     },
 
     /**
@@ -270,26 +372,37 @@ export function chatRepo(db: Db) {
      * The quotes of replied-to messages, by id, in one query. A message is left out (the quote reads
      * "Message unavailable") when it is missing, expired, not published, deleted or in another room.
      */
-    async quotesFor(ids: number[], programCode: string, now: number): Promise<Map<number, Quote>> {
+    async quotesFor(ids: number[], roomKey: string, now: number): Promise<Map<number, Quote>> {
       const out = new Map<number, Quote>();
       const unique = [...new Set(ids)];
       if (unique.length === 0) return out;
       const rows = await db
-        .select({ id: t.id, username: users.username, body: t.body, createdAt: t.createdAt })
+        .select({
+          id: t.id,
+          username: users.username,
+          body: t.body,
+          createdAt: t.createdAt,
+          expiresAt: t.expiresAt,
+        })
         .from(t)
         .innerJoin(users, eq(users.id, t.authorId))
-        .where(and(inArray(t.id, unique), inRoom(programCode)))
+        .where(and(inArray(t.id, unique), inRoom(roomKey)))
         .all();
       for (const r of rows) {
-        if (isExpired(r.createdAt, now)) continue;
-        out.set(r.id, { username: r.username, body: cutQuote(r.body), createdAt: r.createdAt });
+        if (isExpired(r.expiresAt, now)) continue;
+        out.set(r.id, {
+          username: r.username,
+          body: cutQuote(r.body),
+          createdAt: r.createdAt,
+          expiresAt: r.expiresAt,
+        });
       }
       return out;
     },
 
     /** A message visible in this room right now (a valid reply target). */
-    async isVisibleInRoom(id: number, programCode: string, now: number): Promise<boolean> {
-      return (await this.quotesFor([id], programCode, now)).has(id);
+    async isVisibleInRoom(id: number, roomKey: string, now: number): Promise<boolean> {
+      return (await this.quotesFor([id], roomKey, now)).has(id);
     },
 
     /**
@@ -298,18 +411,16 @@ export function chatRepo(db: Db) {
      */
     async stateOf(id: number): Promise<{
       row: ChatRow;
-      programCode: string;
       deleted: boolean;
     } | null> {
       const row = await db
-        .select({ ...columns, programCode: t.programCode, deletedAt: t.deletedAt })
+        .select(columns)
         .from(t)
         .innerJoin(users, eq(users.id, t.authorId))
         .where(eq(t.id, id))
         .get();
       if (!row) return null;
-      const { programCode, deletedAt, ...rest } = row;
-      return { row: rest as ChatRow, programCode, deleted: deletedAt !== null };
+      return { row: row as ChatRow, deleted: row.deletedAt !== null };
     },
 
     /** This author's message with this client id, whatever its status (a retry gets the same outcome). */
@@ -330,7 +441,9 @@ export function chatRepo(db: Db) {
     async insert(
       v: {
         authorId: number;
+        /** The author's program for a program room; empty for a course room. */
         programCode: string;
+        roomKey: string;
         body: string;
         replyToId: number | null;
         clientId: string;
@@ -340,7 +453,7 @@ export function chatRepo(db: Db) {
     ): Promise<{ row: ChatRow; created: boolean }> {
       const inserted = await db
         .insert(t)
-        .values({ ...v, createdAt: now, ...moderation })
+        .values({ ...v, createdAt: now, expiresAt: now + ttlOfRoom(v.roomKey), ...moderation })
         .onConflictDoNothing({ target: [t.authorId, t.clientId] })
         .returning({ id: t.id });
       const row = await this.findByClientId(v.authorId, v.clientId);
@@ -405,14 +518,19 @@ export function chatRepo(db: Db) {
       await db.delete(chatMutes).where(eq(chatMutes.userId, userId));
     },
 
-    /** A published, live, unexpired message as a report target: its author, or null. */
-    async findReportable(id: number, now: number): Promise<{ authorId: number } | null> {
+    /** A published, live, unexpired message as a report target: its author and room, or null. */
+    async findReportable(
+      id: number,
+      now: number,
+    ): Promise<{ authorId: number; roomKey: string } | null> {
       const row = await db
-        .select({ authorId: t.authorId, createdAt: t.createdAt })
+        .select({ authorId: t.authorId, roomKey: t.roomKey, expiresAt: t.expiresAt })
         .from(t)
         .where(and(eq(t.id, id), visibleTo(t, null), isNull(t.deletedAt)))
         .get();
-      return row && !isExpired(row.createdAt, now) ? { authorId: row.authorId } : null;
+      return row && !isExpired(row.expiresAt, now)
+        ? { authorId: row.authorId, roomKey: row.roomKey }
+        : null;
     },
 
     /** Report-queue labels: the short quote of each message, by id. */

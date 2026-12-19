@@ -3,15 +3,11 @@ import { badContactKinds, type ContactKind } from "../../shared/contact.ts";
 import type { reasonCategory } from "../../shared/schemas/common.ts";
 import type { ruleName } from "../../shared/schemas/moderation.ts";
 import { NSU_PROGRAM_CODES, STUDENT_ID_PATTERN } from "../../shared/studentId.ts";
-import {
-  isTrustedLink,
-  parseResourceUrl,
-  resourceUrlProblem,
-  type ResourceUrlProblem,
-} from "../../shared/resourceUrl.ts";
+import { findLinks, type Link } from "../../shared/links.ts";
+import type { ResourceUrlProblem } from "../../shared/resourceUrl.ts";
 import { parseWebp } from "../../shared/webp.ts";
 import { limits } from "../limits";
-import { BANNED_WORDS, LINK_TLDS } from "./data";
+import { BANNED_WORDS } from "./data";
 
 export type ReasonCategory = z.infer<typeof reasonCategory>;
 export type RuleName = z.infer<typeof ruleName>;
@@ -206,53 +202,6 @@ export function redactText(text: string): string {
 }
 
 // ---- URLs ----------------------------------------------------------------------------------
-
-const SCHEME_URL = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi;
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
-
-function bareDomains(): RegExp {
-  return new RegExp(
-    `(?<![\\w@.-])(?:[a-z0-9-]+\\.)+(?:${LINK_TLDS.join("|")})(?![\\w-])(?:[/?#][^\\s<>"')\\]]*)?`,
-    "gi",
-  );
-}
-
-/**
- * The link as `resourceUrlProblem` expects it: trailing punctuation off, and `https://` put in front
- * of a bare domain or a `www.` link. An `http://` link keeps its scheme, so it is refused.
- */
-function asLink(raw: string): string {
-  const cleaned = raw.replace(TRAILING_PUNCTUATION, "");
-  return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
-}
-
-type Link = { start: number; end: number; problem: ResourceUrlProblem | null; trusted: boolean };
-
-/**
- * Every link in a text, found once: trailing punctuation trimmed, span kept. A match inside a longer
- * match (the bare-domain pattern finds `x.com/a` inside `http://x.com/a`) is dropped, so the outer
- * link's verdict stands.
- */
-function findLinks(text: string): Link[] {
-  const found = [...text.matchAll(SCHEME_URL), ...text.matchAll(bareDomains())]
-    .map((m) => ({ start: m.index, end: m.index + m[0].replace(TRAILING_PUNCTUATION, "").length }))
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-  const links: Link[] = [];
-  let reach = -1;
-  for (const { start, end } of found) {
-    if (end <= reach) continue;
-    reach = end;
-    const link = asLink(text.slice(start, end));
-    const url = parseResourceUrl(link);
-    links.push({
-      start,
-      end,
-      problem: resourceUrlProblem(link),
-      trusted: url !== null && isTrustedLink(url),
-    });
-  }
-  return links;
-}
 
 /** The text with the given spans overwritten by a letter, so positions hold and no digit run spans a link. */
 function mask(text: string, links: readonly Link[]): string {

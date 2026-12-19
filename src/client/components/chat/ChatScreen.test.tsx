@@ -10,7 +10,8 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Me } from "../../../shared/schemas/auth";
-import type { ChatMessage } from "../../../shared/schemas/chat";
+import type { ChatMessage, ChatRoomRef } from "../../../shared/schemas/chat";
+import type { ChatRoomSel } from "@/lib/chatRoute";
 import { ChatScreen } from "./ChatScreen";
 
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }));
@@ -40,9 +41,11 @@ function msg(
     username,
     body,
     createdAt: NOW - (10 - id) * 60_000,
+    expiresAt: NOW + 86_400_000,
     replyTo: null,
     reactions: [],
     myReaction: null,
+    attachments: [],
     ...over,
   };
 }
@@ -62,6 +65,9 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 let items: ChatMessage[];
+/** What the room list answers; a 404 is a course room the person is not in. */
+let roomRef: ChatRoomRef;
+let denied: boolean;
 let muted: { until: number | null; reason: string } | null;
 let onPost: Handler;
 const posts: Array<Record<string, unknown>> = [];
@@ -72,6 +78,8 @@ let onPut: (reaction: string | null) => Response | Promise<Response>;
 
 beforeEach(() => {
   items = [];
+  roomRef = { kind: "program", code: "42", name: "BS in Computer Science & Engineering" };
+  denied = false;
   muted = null;
   posts.length = 0;
   deletes.length = 0;
@@ -95,17 +103,18 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       if (method === "GET" && url.startsWith("/api/chat/messages")) {
+        if (denied) return json(404, { error: "not_found", message: "Not found" });
         return json(200, {
-          programCode: "42",
-          programName: "BS in Computer Science & Engineering",
+          room: roomRef,
           muted,
           items: [...items].reverse(),
           nextCursor: null,
         });
       }
-      if (method === "GET" && url.startsWith("/api/chat/rooms")) {
+      if (method === "GET" && url.startsWith("/api/chat/rooms/browse")) {
         return json(200, {
-          rooms: [
+          courses: [],
+          programs: [
             { programCode: "42", programName: "BS in Computer Science & Engineering" },
             { programCode: "50", programName: "MS in Computer Science & Engineering" },
           ],
@@ -147,12 +156,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderChat(me: Me = ME) {
+async function renderChat(me: Me = ME, room: ChatRoomSel = { kind: "program" }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(["me"], me);
-  const root = createRootRoute({ component: () => <ChatScreen /> });
+  const root = createRootRoute({ component: () => <ChatScreen room={room} /> });
   const router = createRouter({
     routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: "/chat" })]),
     history: createMemoryHistory({ initialEntries: ["/chat"] }),
@@ -368,5 +377,56 @@ describe("ChatScreen moderation", () => {
     await renderChat(MOD);
     fireEvent.click(await screen.findByRole("button", { name: /Change room/ }));
     expect(await screen.findByRole("button", { name: /MS in Computer/ })).toBeTruthy();
+  });
+});
+
+describe("ChatScreen course rooms", () => {
+  it("asks for the course room and says messages last 7 days", async () => {
+    roomRef = { kind: "course", code: "CSE225", name: "CSE225" };
+    items = [msg(1, "alice", "hi class")];
+    await renderChat(ME, { kind: "course", code: "CSE225" });
+    await screen.findByText("hi class");
+    expect(screen.getByText("Messages and files disappear after 7 days")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "CSE225" })).toBeTruthy();
+    const urls = vi.mocked(fetch).mock.calls.map((c) => c[0] as string);
+    expect(urls.some((u) => u.startsWith("/api/chat/messages?course=CSE225"))).toBe(true);
+  });
+
+  it("keeps the 24-hour line in the program room", async () => {
+    items = [msg(1, "alice", "hi")];
+    await renderChat();
+    await screen.findByText("hi");
+    expect(screen.getByText("Messages disappear after 24 hours")).toBeTruthy();
+  });
+
+  it("says the chat is not open when the room answers 404, with a way to the routine", async () => {
+    denied = true;
+    await renderChat(ME, { kind: "course", code: "CSE327" });
+    expect(await screen.findByText("This chat isn't open to you")).toBeTruthy();
+    expect(screen.getByText("It opens when the course is in your routine this term.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open your routine" }).getAttribute("href")).toBe(
+      "/routine",
+    );
+    // No composer, so nothing can be sent to a room that is closed.
+    expect(screen.queryByLabelText("Message")).toBeNull();
+  });
+
+  it("lands in the same state when a send answers 404, and drops the unsent bubble", async () => {
+    roomRef = { kind: "course", code: "CSE225", name: "CSE225" };
+    items = [msg(1, "alice", "hi class")];
+    onPost = () => json(404, { error: "not_found", message: "Not found" });
+    await renderChat(ME, { kind: "course", code: "CSE225" });
+    await screen.findByText("hi class");
+    await write("anyone there");
+    expect(await screen.findByText("This chat isn't open to you")).toBeTruthy();
+    expect(screen.queryByText("Not sent")).toBeNull();
+  });
+
+  it("a mod's room name opens the picker with course rooms", async () => {
+    roomRef = { kind: "course", code: "CSE225", name: "CSE225" };
+    items = [msg(1, "alice", "hi")];
+    await renderChat({ ...ME, username: "mod_1", role: "mod" }, { kind: "course", code: "CSE225" });
+    fireEvent.click(await screen.findByRole("button", { name: "CSE225. Change room" }));
+    expect(await screen.findByLabelText("Search rooms")).toBeTruthy();
   });
 });

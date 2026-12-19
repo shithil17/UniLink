@@ -12,6 +12,7 @@ import {
   rejectPostConfirm,
   removableName,
   removeChatMessageConfirm,
+  voiceGoLine,
   removeReportedConfirm,
   releaseKeyConfirm,
   resolveReportConfirm,
@@ -38,6 +39,7 @@ const post: ModQueuePost = {
   id: 3,
   text: ["Found a black umbrella"],
   photos: [],
+  attachments: [],
   author: "rafi_2",
   category: "scam_or_spam",
   confidence: 0.64,
@@ -231,6 +233,34 @@ describe("removeChatMessageConfirm", () => {
     const c = removeChatMessageConfirm({ username: "sam_1", body: "hello" }, "spam");
     expect(c.effects.join(" ")).toMatch(/sees your reason/);
     expect(c.effects.join(" ")).not.toMatch(/stays in the audit log/);
+  });
+
+  it("names a message with no text by its attachment, and says they go too", () => {
+    const c = removeChatMessageConfirm(
+      { username: "sam_1", body: "", attachments: [{ kind: "image", name: "a.webp" }] },
+      "spam",
+    );
+    expect(c.facts).toContainEqual({ label: "Message", value: "Photo" });
+    expect(c.effects.join(" ")).toMatch(/photos and files/);
+  });
+});
+
+describe("voice notes in a removal", () => {
+  const voice = { kind: "voice" as const, name: "Voice note.m4a" };
+
+  it("says a removed voice note goes, in words that fit it", () => {
+    const c = removeChatMessageConfirm(
+      { username: "sam_1", body: "", attachments: [voice] },
+      "rude",
+    );
+    expect(c.facts).toContainEqual({ label: "Message", value: "Voice note" });
+    expect(c.effects).toContain("The voice note is removed with it.");
+    expect(c.effects.join(" ")).not.toMatch(/photos and files/);
+  });
+
+  it("says the same for the author's own delete", () => {
+    expect(voiceGoLine([voice], "deleted")).toBe("The voice note is deleted with it.");
+    expect(voiceGoLine([{ kind: "file", name: "a.pdf" }], "deleted")).toBeNull();
   });
 });
 

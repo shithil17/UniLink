@@ -13,6 +13,7 @@ import {
   type RoutineEntry,
 } from "../../../shared/schemas/routine";
 import { currentTerm, type Term } from "../../../shared/terms";
+import { chatBroadcasterFromEnv } from "../../adapters/chatBroadcaster";
 import { getDb, type Db } from "../../db/client";
 import { limits } from "../../limits";
 import { requireUser } from "../../middleware/auth";
@@ -20,6 +21,7 @@ import { rateLimit, rateLimitedResponse } from "../../middleware/rateLimit";
 import type { AppEnv } from "../../middleware/types";
 import { routineRepo, type RoutineRow } from "../../repos/routine";
 import { validateJson, validateQuery } from "../../validate";
+import { closeLostCourseRooms } from "../chat/service";
 import { isKnownCourseCode, loadCurriculum } from "../courses/curriculum";
 
 const toEntry = (r: RoutineRow): RoutineEntry => ({
@@ -36,6 +38,19 @@ const toEntry = (r: RoutineRow): RoutineEntry => ({
 
 /** The signed-in user's id. `requireUser` runs first, so a missing user cannot happen. */
 const userId = (c: Context<AppEnv>) => c.get("user")?.id ?? 0;
+
+/**
+ * Adding a course opens its chat and removing the last entry for it closes it: the course rooms the
+ * student has in the current term, read before a write so the sockets of the ones the write took away
+ * can be closed after it.
+ */
+const roomsBefore = (c: Context<AppEnv>, db: Db) =>
+  routineRepo(db, userId(c)).roomCodes(currentTerm());
+
+const closeLost = (c: Context<AppEnv>, db: Db, before: ReadonlySet<string>) => {
+  const me = c.get("user");
+  return me ? closeLostCourseRooms(chatBroadcasterFromEnv(c.env), db, me, before) : undefined;
+};
 
 const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
 
@@ -145,6 +160,7 @@ export const routineRoutes = new Hono<AppEnv>()
     const end = endMinutes ?? current.endMinutes;
     if (end <= start) return badTimes(c);
 
+    const before = patch.courseCode !== undefined ? await roomsBefore(c, db) : new Set<string>();
     const row = await repo.update(id, {
       ...(patch.courseCode !== undefined && { courseCode: patch.courseCode }),
       ...(patch.section !== undefined && { section: patch.section }),
@@ -154,6 +170,7 @@ export const routineRoutes = new Hono<AppEnv>()
       ...(patch.room !== undefined && { room: patch.room }),
       ...(patch.initials !== undefined && { facultyInitials: patch.initials }),
     });
+    if (row && patch.courseCode !== undefined) await closeLost(c, db, before);
     return row ? c.json(toEntry(row)) : notFound(c);
   })
   // Registered before "/:id" so it is never read as an id. Clears the whole term, the current one by default.
@@ -161,7 +178,9 @@ export const routineRoutes = new Hono<AppEnv>()
     const db = getDb(c.env.DB);
     const limited = await writeLimited(c, db);
     if (limited) return limited;
+    const before = await roomsBefore(c, db);
     const deleted = await routineRepo(db, userId(c)).clearTerm(termOf(c.req.valid("query")));
+    await closeLost(c, db, before);
     return c.json({ deleted });
   })
   .delete("/:id", async (c) => {
@@ -170,6 +189,8 @@ export const routineRoutes = new Hono<AppEnv>()
     const db = getDb(c.env.DB);
     const limited = await writeLimited(c, db);
     if (limited) return limited;
+    const before = await roomsBefore(c, db);
     if (!(await routineRepo(db, userId(c)).deleteOwn(id))) return notFound(c);
+    await closeLost(c, db, before);
     return c.json({ ok: true });
   });

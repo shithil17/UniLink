@@ -9,9 +9,11 @@ const message: ChatMessage = {
   username: "ann",
   body: "hi",
   createdAt: 1,
+  expiresAt: 2,
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
 };
 
 const ids = (
@@ -92,5 +94,25 @@ describe("message actions by role", () => {
     expect(muteRow("mod", "admin")?.disabled).toBe(true);
     expect(muteRow("admin", "mod")?.disabled).toBeFalsy();
     expect(muteRow("admin", "admin")?.disabled).toBe(true);
+  });
+});
+
+describe("a message with no text", () => {
+  it("has no Copy action, and keeps the rest", () => {
+    const actions = buildMessageActions(
+      { ...message, body: "" },
+      {
+        mine: true,
+        viewerRole: "student",
+        onReply: vi.fn(),
+        onCopy: vi.fn(),
+        onDelete: vi.fn(),
+        onReport: vi.fn(),
+        onRemove: vi.fn(),
+        onMute: vi.fn(),
+        onUnmute: vi.fn(),
+      },
+    );
+    expect(actions.map((a) => a.id)).toEqual(["reply", "delete"]);
   });
 });

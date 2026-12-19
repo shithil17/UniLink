@@ -32,7 +32,10 @@ const msg = (id: number, over: Partial<ChatMessage> = {}): ChatMessage => ({
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
   ...over,
+  // A message made with another createdAt expires 24 hours after it unless the case says otherwise.
+  expiresAt: over.expiresAt ?? (over.createdAt ?? NOW - 1000) + CHAT_MESSAGE_TTL_MS,
 });
 const ids = (items: ChatMessage[]) => items.map((m) => m.id);
 const state = (items: ChatMessage[], nextCursor: string | null = null): ChatState => ({
@@ -87,7 +90,15 @@ describe("a restored old message", () => {
 describe("removeMessage", () => {
   it("drops the message and makes loaded quotes of it unavailable", () => {
     const quoted = msg(2, {
-      replyTo: { id: 1, message: { username: "ann", body: "m1", createdAt: NOW } },
+      replyTo: {
+        id: 1,
+        message: {
+          username: "ann",
+          body: "m1",
+          createdAt: NOW,
+          expiresAt: NOW + CHAT_MESSAGE_TTL_MS,
+        },
+      },
     });
     const next = removeMessage([msg(1), quoted], 1);
     expect(ids(next)).toEqual([2]);
@@ -173,7 +184,12 @@ describe("expiry", () => {
     const quotes = msg(2, {
       replyTo: {
         id: 1,
-        message: { username: "ann", body: "m1", createdAt: NOW - CHAT_MESSAGE_TTL_MS },
+        message: {
+          username: "ann",
+          body: "m1",
+          createdAt: NOW - CHAT_MESSAGE_TTL_MS,
+          expiresAt: NOW,
+        },
       },
     });
     const fresh = msg(3);
@@ -184,10 +200,28 @@ describe("expiry", () => {
     expect(dropExpired(same, NOW)).toBe(same);
   });
 
+  it("follows each message's own expiry, so a 7-day course message outlives a 24-hour one", () => {
+    const week = 7 * CHAT_MESSAGE_TTL_MS;
+    const course = msg(1, {
+      createdAt: NOW - CHAT_MESSAGE_TTL_MS,
+      expiresAt: NOW - CHAT_MESSAGE_TTL_MS + week,
+    });
+    expect(dropExpired([course], NOW)).toEqual([course]);
+    expect(nextExpiry([course])).toBe(NOW - CHAT_MESSAGE_TTL_MS + week);
+  });
+
   it("finds the next expiry across messages and quotes", () => {
     const quote = msg(2, {
       createdAt: NOW,
-      replyTo: { id: 1, message: { username: "a", body: "x", createdAt: NOW - 5000 } },
+      replyTo: {
+        id: 1,
+        message: {
+          username: "a",
+          body: "x",
+          createdAt: NOW - 5000,
+          expiresAt: NOW - 5000 + CHAT_MESSAGE_TTL_MS,
+        },
+      },
     });
     expect(nextExpiry([msg(1, { createdAt: NOW - 100 }), quote])).toBe(
       NOW - 5000 + CHAT_MESSAGE_TTL_MS,
@@ -354,6 +388,7 @@ const pending = (n: number, over: Partial<PendingMessage> = {}): PendingMessage 
   body: "hello",
   replyToId: null,
   replyTo: null,
+  attachments: [],
   createdAt: NOW,
   status: "sending",
   ...over,
@@ -384,7 +419,10 @@ describe("older pages", () => {
 
   it("makes a quote of the removed message unavailable in the fetched rows", () => {
     const quoted = msg(4, {
-      replyTo: { id: 3, message: { username: "a", body: "x", createdAt: NOW } },
+      replyTo: {
+        id: 3,
+        message: { username: "a", body: "x", createdAt: NOW, expiresAt: NOW + CHAT_MESSAGE_TTL_MS },
+      },
     });
     const next = prependOlder(
       state([msg(10)], "c"),

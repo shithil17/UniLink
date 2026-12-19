@@ -9,6 +9,7 @@ import {
   chatMessage,
   type ChatEvent,
 } from "../../../shared/schemas/chat";
+import { programRoomKey } from "../../../shared/chatRooms";
 import { fakeChatBroadcaster, neverThrowing } from "../../adapters/chatBroadcaster";
 import { getDb } from "../../db/client";
 import { chatMessages } from "../../db/schema";
@@ -303,9 +304,11 @@ describe("live delivery", () => {
     const event = JSON.parse(text);
     expect(chatMessage.parse(event.message).myReaction).toBeNull();
     expect(Object.keys(event.message).sort()).toEqual([
+      "attachments",
       "body",
       "clientId",
       "createdAt",
+      "expiresAt",
       "id",
       "myReaction",
       "reactions",
@@ -447,45 +450,54 @@ describe("a socket accepted just after a logout or ban", () => {
   it("is closed by the re-check once its session is gone, and left alone while it is valid", async () => {
     const a = await connect(ann);
     const sessionId = await sessionOf(ann);
-    const me = { id: ann.id, role: "student" as const, sessionId };
-    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, BS_CSE);
+    const me = { id: ann.id, role: "student" as const, sessionId, programCode: BS_CSE };
+    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, {
+      key: programRoomKey(BS_CSE),
+    });
     await settle();
     expect(a.closed).toBeNull();
 
     // The logout landed after the session check and before the accept: its close found no socket.
     await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sessionId).run();
-    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, BS_CSE);
+    await recheckSocketSession(db(), chatBroadcasterFromEnv(env), me, {
+      key: programRoomKey(BS_CSE),
+    });
     await vi.waitFor(() => expect(a.closed?.code).toBe(CHAT_SOCKET_CLOSED_CODE));
   });
 
   it("is closed when the user was banned or lost the role it connected with", async () => {
     const fake = fakeChatBroadcaster();
     const sessionId = await sessionOf(ann);
-    const me = { id: ann.id, role: "student" as const, sessionId };
+    const me = { id: ann.id, role: "student" as const, sessionId, programCode: BS_CSE };
     await env.DB.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
       .bind(Date.now(), ann.id)
       .run();
-    await recheckSocketSession(db(), fake, me, BS_CSE);
-    expect(fake.closed).toEqual([{ userId: ann.id, programCodes: [BS_CSE] }]);
+    await recheckSocketSession(db(), fake, me, { key: programRoomKey(BS_CSE) });
+    expect(fake.closed).toEqual([{ userId: ann.id, roomKeys: [programRoomKey(BS_CSE)] }]);
 
     const mod = await person("mod");
-    const modMe = { id: mod.id, role: "mod" as const, sessionId: await sessionOf(mod) };
+    const modMe = {
+      id: mod.id,
+      role: "mod" as const,
+      sessionId: await sessionOf(mod),
+      programCode: null,
+    };
     await env.DB.prepare("UPDATE users SET role = 'student' WHERE id = ?").bind(mod.id).run();
-    await recheckSocketSession(db(), fake, modMe, MS_CSE);
-    expect(fake.closed.at(-1)).toEqual({ userId: mod.id, programCodes: [MS_CSE] });
+    await recheckSocketSession(db(), fake, modMe, { key: programRoomKey(MS_CSE) });
+    expect(fake.closed.at(-1)).toEqual({ userId: mod.id, roomKeys: [programRoomKey(MS_CSE)] });
   });
 });
 
 describe("closeChatSockets", () => {
   it("covers a student's own room, or every program for a mod or on request", async () => {
     const fake = fakeChatBroadcaster();
-    await closeChatSockets(fake, { id: 1, role: "student", programCode: BS_CSE });
-    await closeChatSockets(fake, { id: 2, role: "mod", programCode: BS_CSE });
-    await closeChatSockets(fake, { id: 3, role: "student", programCode: BS_CSE }, true);
-    await closeChatSockets(fake, { id: 4, role: "student", programCode: null });
-    expect(fake.closed[0].programCodes).toEqual([BS_CSE]);
-    expect(fake.closed[1].programCodes.length).toBeGreaterThan(30);
-    expect(fake.closed[2].programCodes).toEqual(fake.closed[1].programCodes);
+    await closeChatSockets(fake, db(), { id: 1, role: "student", programCode: BS_CSE });
+    await closeChatSockets(fake, db(), { id: 2, role: "mod", programCode: BS_CSE });
+    await closeChatSockets(fake, db(), { id: 3, role: "student", programCode: BS_CSE }, true);
+    await closeChatSockets(fake, db(), { id: 4, role: "student", programCode: null });
+    expect(fake.closed[0].roomKeys).toEqual([programRoomKey(BS_CSE)]);
+    expect(fake.closed[1].roomKeys.length).toBeGreaterThan(30);
+    expect(fake.closed[2].roomKeys).toEqual(fake.closed[1].roomKeys);
     expect(fake.closed).toHaveLength(3);
   });
 });
@@ -502,10 +514,12 @@ describe("announceChatMessage and the broadcaster guarantee", () => {
         .values({
           authorId: ann.id,
           programCode: BS_CSE,
+          roomKey: programRoomKey(BS_CSE),
           body: "announce me",
           clientId: crypto.randomUUID(),
           status: opts.status ?? "published",
           createdAt: opts.createdAt ?? Date.now(),
+          expiresAt: (opts.createdAt ?? Date.now()) + limits.chat.messageTtlMs,
           deletedAt: opts.deletedAt ?? null,
         })
         .returning({ id: chatMessages.id })
@@ -521,7 +535,7 @@ describe("announceChatMessage and the broadcaster guarantee", () => {
     for (const id of [live, hidden, deleted, expired]) await announceChatMessage(db(), fake, id);
     await announceChatMessage(db(), fake, 999_999);
 
-    expect(fake.broadcasts.map((b) => b.programCode)).toEqual([BS_CSE, BS_CSE, BS_CSE, BS_CSE]);
+    expect(fake.broadcasts.map((b) => b.roomKey)).toEqual(Array(4).fill(programRoomKey(BS_CSE)));
     expect(fake.broadcasts[0].event).toMatchObject({
       type: "message",
       message: { id: live, body: "announce me", myReaction: null },

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { MessageAttachments } from "@/components/chat/Attachments";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { timeAgo } from "@/lib/inbox";
@@ -51,11 +52,17 @@ export function PostRow({
         </p>
         <p className="shrink-0 text-[13px] text-faint">{postKindLabel(post.targetType)}</p>
       </div>
-      <div className="space-y-1 text-[15px] leading-[1.4] break-words whitespace-pre-wrap text-ink">
-        {post.text.map((field, i) => (
-          <p key={i}>{field}</p>
-        ))}
-      </div>
+      {post.text.length > 0 ? (
+        <div className="space-y-1 text-[15px] leading-[1.4] break-words whitespace-pre-wrap text-ink">
+          {post.text.map((field, i) => (
+            <p key={i}>{field}</p>
+          ))}
+        </div>
+      ) : null}
+      <MessageAttachments
+        attachments={post.attachments}
+        author={post.author ?? "a removed account"}
+      />
       {post.photos.length > 0 ? (
         <ul className="flex flex-wrap gap-2" aria-label="Photos">
           {post.photos.map((key) => (
@@ -154,6 +161,10 @@ export function ReportRow({ report, now }: { report: ModReport; now: number }) {
         </time>
       </div>
       <p className="text-[15px] leading-[1.4] break-words text-ink">{report.reason}</p>
+      <MessageAttachments
+        attachments={report.attachments}
+        author={report.targetAuthor ?? "a removed account"}
+      />
       <p className="text-[13px] text-faint">Reported by {report.reporter ?? "a removed account"}</p>
       {report.resolveNote ? (
         <p className="text-[13px] text-soft">Note: {report.resolveNote}</p>

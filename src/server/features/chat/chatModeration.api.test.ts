@@ -10,6 +10,7 @@ import {
   type ChatEvent,
   type ChatMuteLength,
 } from "../../../shared/schemas/chat";
+import { programRoomKey } from "../../../shared/chatRooms";
 import { app } from "../../app";
 import { getDb } from "../../db/client";
 import { chatMessages, chatMutes } from "../../db/schema";
@@ -56,10 +57,12 @@ async function seed(
     .values({
       authorId: author.id,
       programCode: BS_CSE,
+      roomKey: programRoomKey(BS_CSE),
       body,
       clientId: crypto.randomUUID(),
       status: opts.status ?? "published",
       createdAt: opts.createdAt ?? Date.now(),
+      expiresAt: (opts.createdAt ?? Date.now()) + limits.chat.messageTtlMs,
     })
     .returning({ id: chatMessages.id })
     .get();
@@ -210,7 +213,10 @@ describe("reports and removals reach the room", () => {
 
     await db()
       .update(chatMessages)
-      .set({ createdAt: Date.now() - limits.chat.messageTtlMs - HOUR })
+      .set({
+        createdAt: Date.now() - limits.chat.messageTtlMs - HOUR,
+        expiresAt: Date.now() - HOUR,
+      })
       .where(eq(chatMessages.id, old));
     const log = await auditRows();
     const removals = (
@@ -387,8 +393,8 @@ describe("mute and unmute", () => {
     expect((await call("GET", "/api/mod/chat/messages/99999/author", mod.token)).status).toBe(404);
   });
 
-  it("keeps the room list to mods and admins", async () => {
-    expect((await call("GET", "/api/chat/rooms", ann.token)).status).toBe(403);
-    expect((await call("GET", "/api/chat/rooms", mod.token)).status).toBe(200);
+  it("keeps the room browser to mods and admins", async () => {
+    expect((await call("GET", "/api/chat/rooms/browse", ann.token)).status).toBe(403);
+    expect((await call("GET", "/api/chat/rooms/browse", mod.token)).status).toBe(200);
   });
 });

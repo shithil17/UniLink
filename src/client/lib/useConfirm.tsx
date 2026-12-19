@@ -3,7 +3,10 @@ import { ConfirmSheet } from "@/components/mod/ConfirmSheet";
 import { errorMessage } from "./api";
 import type { ConfirmRequest } from "./modConfirm";
 
-type Asked = { request: ConfirmRequest; pending: boolean; error: string | null };
+/** A request, plus what to do when it is turned down (Cancel, Escape or a drag down). */
+export type AskedRequest = ConfirmRequest & { onCancel?: () => void };
+
+type Asked = { request: AskedRequest; pending: boolean; error: string | null };
 
 /**
  * Drives the confirm sheet. `ask(request)` opens it; render `element` once, inside the action's own
@@ -16,9 +19,11 @@ export function useConfirm() {
   // A tap handler and a re-render can race; the ref makes a second tap a no-op at once.
   const sending = useRef(false);
 
-  const ask = (request: ConfirmRequest) => setAsked({ request, pending: false, error: null });
+  const ask = (request: AskedRequest) => setAsked({ request, pending: false, error: null });
   const cancel = () => {
-    if (!sending.current) setAsked(null);
+    if (sending.current) return;
+    asked?.request.onCancel?.();
+    setAsked(null);
   };
   const confirm = async () => {
     if (!asked || sending.current) return;

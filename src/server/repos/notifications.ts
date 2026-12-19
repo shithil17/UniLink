@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { notifications } from "../db/schema";
 import { limits } from "../limits";
@@ -16,14 +16,51 @@ export type NewNotification = Pick<
  */
 export function notificationsRepo(db: Db) {
   return {
-    /** Inserts all rows in one D1 batch, chunked to stay under the bound-parameter cap. */
-    async insertMany(rows: NewNotification[]): Promise<void> {
+    /**
+     * Inserts all rows in one D1 batch, chunked to stay under the bound-parameter cap, and returns
+     * the user ids that got a row. A row the unique indexes refuse (a second unread course chat
+     * mention in the same room) is skipped without failing the batch, and its user is not returned.
+     */
+    async insertMany(rows: NewNotification[]): Promise<number[]> {
       const inserts = [];
       for (let i = 0; i < rows.length; i += limits.notifyChunkRows) {
-        inserts.push(db.insert(notifications).values(rows.slice(i, i + limits.notifyChunkRows)));
+        inserts.push(
+          db
+            .insert(notifications)
+            .values(rows.slice(i, i + limits.notifyChunkRows))
+            .onConflictDoNothing()
+            .returning({ userId: notifications.userId }),
+        );
       }
       const [first, ...rest] = inserts;
-      if (first) await db.batch([first, ...rest]);
+      if (!first) return [];
+      return (await db.batch([first, ...rest])).flat().map((r) => r.userId);
+    },
+    /**
+     * Rooms (as `roomKey`) where the owner has an unread course chat mention or reply. Reads only
+     * the partial unique index of those rows, so it is at most one row per room and never touches the
+     * rest of the inbox.
+     */
+    async unreadChatRoomKeys(ownerId: number): Promise<string[]> {
+      const rows = await db.all<{ roomKey: string }>(sql`
+        select json_extract(${notifications.payload}, '$.roomKey') as roomKey
+        from ${notifications} indexed by notifications_chat_unread_uq
+        where ${notifications.userId} = ${ownerId}
+          and ${notifications.type} = 'chat_mentioned'
+          and ${notifications.readAt} is null`);
+      return rows.map((r) => r.roomKey);
+    },
+    /** Marks the owner's unread mention and reply rows for one room read; returns how many changed. */
+    async markChatRoomRead(ownerId: number, roomKey: string, now: number): Promise<number> {
+      const rows = await db.all<{ id: number }>(sql`
+        update ${notifications} indexed by notifications_chat_unread_uq
+        set read_at = ${now}
+        where ${notifications.userId} = ${ownerId}
+          and ${notifications.type} = 'chat_mentioned'
+          and ${notifications.readAt} is null
+          and json_extract(${notifications.payload}, '$.roomKey') = ${roomKey}
+        returning id`);
+      return rows.length;
     },
     /** One page of the owner's notifications, newest first. `beforeId` is the last id of the previous page. */
     async listPage(

@@ -90,15 +90,18 @@ function useSelectedIndex(api: CarouselApi, initial = 0) {
   return selected;
 }
 
+/** What the lightbox needs of a photo. `src` is where it loads from; a post photo leaves it out and loads by `key`. */
+export type LightboxPhoto = { key: string; width: number; height: number; src?: string };
+
 /** A photo that fades in once loaded, over a placeholder box that is already its size. */
-function FadeImage({ photo, alt, eager }: { photo: PostPhoto; alt: string; eager?: boolean }) {
+function FadeImage({ photo, alt, eager }: { photo: LightboxPhoto; alt: string; eager?: boolean }) {
   const [loaded, setLoaded] = useState(false);
   return (
     <img
       ref={(el) => {
         if (el?.complete && el.naturalWidth > 0) setLoaded(true);
       }}
-      src={photoUrl(photo.key)}
+      src={photo.src ?? photoUrl(photo.key)}
       width={photo.width}
       height={photo.height}
       alt={alt}
@@ -369,7 +372,11 @@ export function PhotoGallery({
   );
 }
 
-function Lightbox({
+/**
+ * The full-screen photo viewer: previous and next by button, arrow key or swipe, Close or Escape, focus
+ * kept inside and given back to `returnFocus` on close. Shared by post photos and chat photos.
+ */
+export function Lightbox({
   open,
   onClose,
   returnFocus,
@@ -381,7 +388,7 @@ function Lightbox({
   onClose: (index: number) => void;
   /** The element that gets focus back on close: the deck card of the photo the lightbox ended on. */
   returnFocus: (index: number) => HTMLElement | null;
-  photos: readonly PostPhoto[];
+  photos: readonly LightboxPhoto[];
   start: number;
   label: string;
 }) {

@@ -30,25 +30,41 @@ describe("tokenizeBody", () => {
     ]);
   });
 
-  it("makes only explicit https links that pass the link rule into links, without trailing punctuation", () => {
-    expect(kinds("see https://www.northsouth.edu/x.pdf, ok? (https://example.com/a_(b)).")).toEqual(
-      [
-        "see ",
-        "link:https://www.northsouth.edu/x.pdf",
-        ", ok? (",
-        "link:https://example.com/a_(b)",
-        ").",
-      ],
-    );
+  it("makes https, www. and bare addresses into links, text as typed, trailing punctuation outside", () => {
+    expect(
+      kinds("see https://www.northsouth.edu/x.pdf, ok? (www.nsu.edu). drive.google.com/a!"),
+    ).toEqual([
+      "see ",
+      "link:https://www.northsouth.edu/x.pdf",
+      ", ok? (",
+      "link:www.nsu.edu",
+      "). ",
+      "link:drive.google.com/a",
+      "!",
+    ]);
+    const link = tokenizeBody("www.nsu.edu", null)[0];
+    expect(link).toEqual({ kind: "link", text: "www.nsu.edu", href: "https://www.nsu.edu/" });
   });
 
-  it("leaves http links, shorteners, bare domains and other schemes as text", () => {
+  it("keeps balanced brackets in a link and leaves the outer bracket out", () => {
+    expect(kinds("(https://example.com/a_(b)). https://en.wikipedia.org/wiki/Foo_(bar)")).toEqual([
+      "(",
+      "link:https://example.com/a_(b)",
+      "). ",
+      "link:https://en.wikipedia.org/wiki/Foo_(bar)",
+    ]);
+  });
+
+  it("leaves http links, shorteners, refused hosts, files and emails as text", () => {
     for (const text of [
       "http://example.com",
       "https://bit.ly/abc",
-      "example.com",
+      "main.py",
       "javascript:alert(1)",
       "https://127.0.0.1/x",
+      "someone@www.nsu.edu",
+      "a@nsu.edu",
+      "me.co@x.com",
     ]) {
       expect(tokenizeBody(text, null).every((s) => s.kind === "text")).toBe(true);
     }
@@ -96,9 +112,11 @@ const m = (id: number, username: string, createdAt: number): ChatMessage => ({
   username,
   body: "x",
   createdAt,
+  expiresAt: createdAt + 1,
   replyTo: null,
   reactions: [],
   myReaction: null,
+  attachments: [],
 });
 
 describe("buildRows", () => {
@@ -153,6 +171,7 @@ describe("buildRows", () => {
           body: "x",
           replyToId: null,
           replyTo: null,
+          attachments: [],
           createdAt: NOW,
           status: "sending",
         },

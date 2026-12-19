@@ -1,11 +1,20 @@
 import { z } from "zod";
+import {
+  attachmentPreview,
+  CHAT_FILE_KINDS,
+  CHAT_FILES_PER_MESSAGE,
+  type ChatFileKind,
+} from "../chatFiles";
+import { voicePeaks } from "../voicePeaks";
 import { id, instant } from "./common";
 
 // Shared by the composer, the room and the server, so the numbers live here and `limits.ts`
 // re-exports them with their ceiling comments.
 export const CHAT_MESSAGE_MAX_LENGTH = 500;
-/** A message lasts this long from when it was sent. The client drops messages as they expire. */
+/** A program room message lasts this long from when it was sent. Each message carries its own `expiresAt`. */
 export const CHAT_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
+/** A course room message lasts this long from when it was sent. */
+export const COURSE_CHAT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** The largest page the list route serves; a resync asks for it when it walks back over held rows. */
 export const CHAT_PAGE_MAX_SIZE = 50;
 /** The most older pages one resync walks back over (see `limits.chat.resyncMaxPages`). */
@@ -59,6 +68,10 @@ export const chatReactionCounts = z.array(
   z.object({ reaction: chatReactionKey, count: z.number().int().positive() }),
 );
 
+/** `PUT /rooms/notifications?course=`: the desired state, so a retry or a double tap cannot flip it back. */
+export const chatNotificationsInput = z.object({ on: z.boolean() });
+export const chatNotificationsResult = z.object({ on: z.boolean() });
+
 /** `PUT /messages/:id/reaction`: the reaction the person wants on the message, or null for none. The desired state, so a retry cannot flip it. */
 export const chatReactInput = z.object({ reaction: chatReactionKey.nullable() });
 export type ChatReactInput = z.infer<typeof chatReactInput>;
@@ -70,21 +83,85 @@ export const chatReactResult = z.object({
 });
 export type ChatReactResult = z.infer<typeof chatReactResult>;
 
-/** What a person sends. The body keeps its inner line breaks; only the ends are trimmed. */
-export const chatSendInput = z.object({
-  body: z
-    .string()
-    .trim()
-    .min(1, "Write a message.")
-    .max(CHAT_MESSAGE_MAX_LENGTH, `Keep messages under ${CHAT_MESSAGE_MAX_LENGTH} characters.`),
-  /** Made by the client, unique per author: a retry after a dropped connection cannot post twice. */
-  clientId: z.uuid(),
-  replyToId: id.optional(),
+/** An attachment as a room shows it. Never the storage key; the bytes come from `GET /api/chat/files/:id`. */
+export const chatAttachment = z.object({
+  id,
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string(),
+  size: z.number().int().positive(),
+  contentType: z.string(),
+  /** A photo's pixel size, so its bubble keeps its shape while it loads. Null for other kinds. */
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  /** A voice note's length as the recorder reported it. Null for other kinds. */
+  durationMs: z.number().int().positive().nullable(),
+  /**
+   * A voice note's waveform (see `voicePeaks`), drawn before the sound is played. Display only. Null
+   * for other kinds and for notes sent without one; absent from older servers.
+   */
+  peaks: voicePeaks.nullable().optional(),
 });
+export type ChatAttachment = z.infer<typeof chatAttachment>;
+
+/**
+ * What a person sends. The body keeps its inner line breaks; only the ends are trimmed. It may be
+ * empty when files are attached; a voice note is one file and no text (the server checks that).
+ */
+export const chatSendInput = z
+  .object({
+    body: z
+      .string()
+      .trim()
+      .max(CHAT_MESSAGE_MAX_LENGTH, `Keep messages under ${CHAT_MESSAGE_MAX_LENGTH} characters.`),
+    /** Made by the client, unique per author: a retry after a dropped connection cannot post twice. */
+    clientId: z.uuid(),
+    replyToId: id.optional(),
+    /** Stored uploads of this room (course rooms only). They show in upload order. */
+    fileIds: z
+      .array(id)
+      .max(CHAT_FILES_PER_MESSAGE, `Attach up to ${CHAT_FILES_PER_MESSAGE} files.`)
+      .refine((ids) => new Set(ids).size === ids.length, "Each file can be attached once.")
+      .default([]),
+  })
+  .refine((m) => m.body.length > 0 || m.fileIds.length > 0, {
+    message: "Write a message.",
+    path: ["body"],
+  });
 export type ChatSendInput = z.infer<typeof chatSendInput>;
 
-/** `program` is read for mods and admins only; a student's room always comes from their own ID. */
-export const chatRoomQuery = z.object({ program: z.string().max(8).optional() });
+/**
+ * `POST /api/chat/uploads?course=`: sets up one upload. A voice note also carries its length and
+ * waveform. Both are display only; the server drops them for any other kind.
+ */
+export const chatUploadInit = z.object({
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string().min(1).max(255),
+  size: z.number().int().positive(),
+  durationMs: z.number().int().positive().optional(),
+  peaks: voicePeaks.optional(),
+});
+export type ChatUploadInit = z.infer<typeof chatUploadInit>;
+
+/** The answer to a set-up: `PUT` the bytes to `uploadUrl` before `expiresAt`. The name is the cleaned one that will be shown. */
+export const chatUploadIntent = z.object({
+  id,
+  kind: z.enum(CHAT_FILE_KINDS),
+  name: z.string(),
+  size: z.number().int().positive(),
+  contentType: z.string(),
+  uploadUrl: z.string(),
+  expiresAt: instant,
+});
+
+/**
+ * Which room a request is for. `course` names a course room of the current term (the server works out
+ * the room code and checks the caller is in it). Without it the request is for a program room, and
+ * `program` is read for mods and admins only: a student's program room always comes from their own ID.
+ */
+export const chatRoomQuery = z.object({
+  program: z.string().max(8).optional(),
+  course: z.string().max(16).optional(),
+});
 
 /**
  * A message as a room shows it. Never a user id, email, full name or student ID. The quote in
@@ -97,14 +174,20 @@ export const chatMessage = z.object({
   username: z.string(),
   body: z.string(),
   createdAt: instant,
+  /** When it stops showing; the client drops it then (24 hours in a program room, 7 days in a course room). */
+  expiresAt: instant,
   replyTo: z
     .object({
       id,
-      message: z.object({ username: z.string(), body: z.string(), createdAt: instant }).nullable(),
+      message: z
+        .object({ username: z.string(), body: z.string(), createdAt: instant, expiresAt: instant })
+        .nullable(),
     })
     .nullable(),
   reactions: chatReactionCounts,
   myReaction: chatReactionKey.nullable(),
+  /** Stored files, photos and voice notes, in upload order. Empty for a text message. */
+  attachments: z.array(chatAttachment),
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
 
@@ -113,17 +196,51 @@ export const chatMuteState = z.object({ until: instant.nullable(), reason: z.str
 export type ChatMuteState = z.infer<typeof chatMuteState>;
 
 /** Newest first. `nextCursor` is the id of the last (oldest) item; pass it back for older messages. */
+export const chatRoomKind = z.enum(["program", "course"]);
+
+/** The room a page belongs to: `name` is the program's name, or the course code. */
+export const chatRoomRef = z.object({
+  kind: chatRoomKind,
+  code: z.string(),
+  name: z.string(),
+  /**
+   * Course rooms, on the first page, for a person whose routine has the course: whether they turned
+   * mention and reply notifications off here. Absent for a program room, for an older page, and for a
+   * mod or admin who is not in the course (they have nothing to switch).
+   */
+  notificationsOff: z.boolean().optional(),
+});
+export type ChatRoomRef = z.infer<typeof chatRoomRef>;
+
 export const chatPage = z.object({
-  programCode: z.string(),
-  programName: z.string(),
+  room: chatRoomRef,
   muted: chatMuteState.nullable(),
   items: z.array(chatMessage),
   nextCursor: z.string().nullable(),
 });
 
-export const chatRooms = z.object({
-  rooms: z.array(z.object({ programCode: z.string(), programName: z.string() })),
+/** `GET /rooms/browse` (mods and admins): every program, and the current-term course rooms with a recent message. No member information. */
+export const chatRoomsBrowse = z.object({
+  programs: z.array(z.object({ programCode: z.string(), programName: z.string() })),
+  courses: z.array(z.object({ code: z.string(), latestAt: instant })),
 });
+
+/** `GET /rooms`: the caller's own rooms, with the newest message of each for the list preview. */
+export const chatRoomListItem = z.object({
+  kind: chatRoomKind,
+  code: z.string(),
+  name: z.string(),
+  latest: z
+    .object({
+      id,
+      username: z.string(),
+      preview: z.string(),
+      createdAt: instant,
+      expiresAt: instant,
+    })
+    .nullable(),
+});
+export const chatRoomList = z.object({ rooms: z.array(chatRoomListItem) });
 
 export const chatSendResult = z.discriminatedUnion("status", [
   z.object({ status: z.literal("published"), message: chatMessage }),
@@ -159,6 +276,17 @@ export function cutQuote(body: string): string {
         .join("")
         .trimEnd()}…`
     : flat;
+}
+
+/**
+ * The one line that stands for a message in a quote, the room list and the report queue: its text
+ * cut short, or "Photo", "Voice note" or the file name when it has none.
+ */
+export function messagePreview(
+  body: string,
+  attachments: readonly { kind: ChatFileKind; name: string }[],
+): string {
+  return cutQuote(body) || cutQuote(attachmentPreview(attachments));
 }
 
 /**

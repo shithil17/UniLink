@@ -175,6 +175,7 @@ describe("a held post", () => {
         id,
         text: ["Selling a calculator"],
         photos: [],
+        attachments: [],
         author: author.username,
         category: "fine",
         confidence: null,

@@ -42,7 +42,7 @@ const chatTab: MainTab = {
   to: "/chat",
   label: "Chat",
   inBar: false,
-  hint: "Talk with students in your program",
+  hint: "Program and course chats",
 };
 const lostFoundTab: MainTab = {
   to: "/lostfound",
